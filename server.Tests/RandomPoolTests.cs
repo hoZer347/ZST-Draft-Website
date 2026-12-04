@@ -3,6 +3,7 @@ using System.Text.Json;
 using DraftLeague.Web.Data;
 using DraftLeague.Web.Models;
 using DraftLeague.Web.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Match = DraftLeague.Web.Models.Match;
 
@@ -90,6 +91,13 @@ public class RandomPoolTests : DraftScenarioBase
         Source = PasteSource.Discord, SourceKey = key, Export = export,
     };
 
+    private async Task<Tier> CurrentPoolTierAsync(string mon)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await Seasons.CurrentPool(db).Where(p => p.Name == mon).Select(p => p.Tier).SingleAsync();
+    }
+
     private async Task<JsonElement> PoolAsync() =>
         await Factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/showdown/random-pool");
 
@@ -102,7 +110,7 @@ public class RandomPoolTests : DraftScenarioBase
         var garchomp = Assert.Single(mons, m => Str(m, "slug") == "garchomp");
         Assert.Equal("A", Str(garchomp, "tier"));
         var gengar = Assert.Single(mons, m => Str(m, "slug") == "gengar");
-        Assert.Equal("C", Str(gengar, "tier"));
+        Assert.Equal((await CurrentPoolTierAsync("Gengar")).ToString(), Str(gengar, "tier"));
         Assert.DoesNotContain(mons, m => Str(m, "slug") == "pikachu");
     }
 

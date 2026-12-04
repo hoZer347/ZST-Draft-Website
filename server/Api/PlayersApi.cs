@@ -269,13 +269,17 @@ public static class PlayersApi
                     p.Tier,
                 })
                 .ToListAsync(ct);
+            var recentTiers = await PokemonTiers.MostRecentAsync(db, ct);
             var mons = new List<object>();
             var seen = new HashSet<string>();
             foreach (var p in picks)
             {
                 var key = string.IsNullOrEmpty(p.Sprite) ? p.Name : p.Sprite.ToLowerInvariant();
                 if (seen.Add(key))
-                    mons.Add(new { slug = key, name = p.Name, tier = p.Tier.ToString() });
+                {
+                    var tier = recentTiers.TryGetValue(p.Name, out var recent) ? recent : p.Tier;
+                    mons.Add(new { slug = key, name = p.Name, tier = tier.ToString() });
+                }
             }
 
             var exports = await db.TeamPastes

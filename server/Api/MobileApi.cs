@@ -232,7 +232,7 @@ public static class MobileApi
         // Accrued battle stats for every drafted mon that has played, scraped from
         // the replays. `season` is a league id or "all"; omitted, the current season.
         // `regular` and `playoffs` leave those games out when false. One row per
-        // pick, each with its season.
+        // pick, each with its season: `tier` is that season's, `currentTier` the Pokemon's most recent.
         api.MapGet("/stats", async (
             string? season,
             bool? regular,
@@ -251,12 +251,14 @@ public static class MobileApi
                 regular ?? true,
                 playoffs ?? true,
                 ct);
+            var recentTiers = await PokemonTiers.MostRecentAsync(db, ct);
             return Results.Ok(rows.Select(r => new
             {
                 pokemon = r.Pokemon,
                 dex = r.Dex,
                 sprite = r.Sprite,
                 tier = r.Tier,
+                currentTier = recentTiers.TryGetValue(r.Pokemon, out var recent) ? recent.ToString() : r.Tier,
                 tera = r.Tera,
                 teamId = r.TeamId,
                 mine = r.Mine,

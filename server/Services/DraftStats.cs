@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DraftLeague.Web.Data;
+using DraftLeague.Web.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace DraftLeague.Web.Services;
@@ -75,6 +76,13 @@ public static class DraftStats
 
         var cmp = StringComparer.OrdinalIgnoreCase;
 
+        // Across seasons a mon shows its most recent tier; one season keeps that season's tier.
+        var recentTiers = leagueIds.Count > 1
+            ? await PokemonTiers.MostRecentAsync(db, ct)
+            : new Dictionary<string, Tier>(cmp);
+        string? TierShown(string name, string? seasonTier) =>
+            recentTiers.TryGetValue(name, out var recent) ? recent.ToString() : seasonTier;
+
         // Every drafted mon (name -> its sprite, tier, dex, who drafted it, where it
         // went in the draft, and that coach's id for the "mine" flag). A later season's pick wins.
         var drafted = new Dictionary<string, (string? Sprite, string Tier, int Dex, string? Trainer, Position PickPos, string CoachId)>(cmp);
@@ -132,9 +140,9 @@ public static class DraftStats
             draftedSeasons.TryGetValue(name, out var seasons) ? seasons.Sum(season => RejectionsIn(season, name)) : 0;
 
         (string? Sprite, string? Tier, int Dex) MetaOf(string name) =>
-            drafted.TryGetValue(name, out var d) ? (d.Sprite, d.Tier, d.Dex)
-            : rejMeta.TryGetValue(name, out var r) ? r
-            : (null, null, 0);
+            drafted.TryGetValue(name, out var d) ? (d.Sprite, TierShown(name, d.Tier), d.Dex)
+            : rejMeta.TryGetValue(name, out var r) ? (r.Sprite, TierShown(name, r.Tier), r.Dex)
+            : (null, TierShown(name, null), 0);
 
         // Tera types among CHOSEN picks.
         var teraPicked = picks
@@ -153,7 +161,7 @@ public static class DraftStats
             .Select(x =>
             {
                 var d = drafted[x.Name];
-                return new { name = x.Name, sprite = d.Sprite, dexNumber = d.Dex, tier = d.Tier, trainer = d.Trainer, mine = Mine(d.CoachId), times = x.Times };
+                return new { name = x.Name, sprite = d.Sprite, dexNumber = d.Dex, tier = TierShown(x.Name, d.Tier), trainer = d.Trainer, mine = Mine(d.CoachId), times = x.Times };
             })
             .ToList();
 
@@ -179,7 +187,7 @@ public static class DraftStats
             .Where(x => x.Rej > 0)
             .OrderByDescending(x => x.Rej).ThenByDescending(x => x.PickPos).ThenBy(x => x.Name, cmp)
             .Take(MaxListed)
-            .Select(x => new { name = x.Name, sprite = x.Sprite, dexNumber = x.Dex, tier = x.Tier, trainer = x.Trainer, rejections = x.Rej, mine = Mine(x.CoachId) })
+            .Select(x => new { name = x.Name, sprite = x.Sprite, dexNumber = x.Dex, tier = TierShown(x.Name, x.Tier), trainer = x.Trainer, rejections = x.Rej, mine = Mine(x.CoachId) })
             .ToList();
 
         // Undraftables: pool mons that never appeared in a single offer, not
@@ -195,8 +203,8 @@ public static class DraftStats
             .Where(p => !string.IsNullOrEmpty(p.Name) && !appeared.Contains(p.Name))
             .GroupBy(p => p.Name, cmp)
             .Select(g => g.OrderByDescending(p => RankOf(p.LeagueId)).First())
-            .OrderBy(p => p.Tier).ThenBy(p => p.Name, StringComparer.Ordinal)
-            .Select(p => new { name = p.Name, sprite = p.Sprite, dexNumber = p.DexNumber, tier = p.Tier.ToString(), trainer = (string?)null })
+            .OrderBy(p => recentTiers.TryGetValue(p.Name, out var recent) ? recent : p.Tier).ThenBy(p => p.Name, StringComparer.Ordinal)
+            .Select(p => new { name = p.Name, sprite = p.Sprite, dexNumber = p.DexNumber, tier = TierShown(p.Name, p.Tier.ToString()), trainer = (string?)null })
             .ToList();
 
         var teraMostPicked = teraPicked
