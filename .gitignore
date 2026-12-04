@@ -40,6 +40,9 @@ app/.flutter-plugins-dependencies
 Thumbs.db
 .DS_Store
 
+# ── Python ────────────────────────────────────────────────
+__pycache__/
+
 # ── Claude scratch files ──────────────────────────────────
 tmpclaude*
 
