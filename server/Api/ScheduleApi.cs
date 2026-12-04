@@ -303,8 +303,8 @@ public static class ScheduleApi
             var created = new List<(Match Match, SnapMatch Snap)>();
             foreach (var s in snap.Matches)
             {
-                // A scrims log never counts as a league result, so its fixture comes back unplayed.
-                var sm = s.ReplayLog is not null && ReplayScorer.IsScrims(s.ReplayLog)
+                // A practice-format log never counts as a league result, so its fixture comes back unplayed.
+                var sm = s.ReplayLog is not null && ReplayScorer.IsPracticeFormat(s.ReplayLog)
                     ? s with
                     {
                         Result = nameof(MatchResult.Pending), HomeScore = null, AwayScore = null, ReplayUrl = null,

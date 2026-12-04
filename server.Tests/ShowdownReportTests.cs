@@ -471,6 +471,23 @@ public class ShowdownReportTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task A_random_zst_game_is_never_recorded_as_a_league_result()
+    {
+        var seed = await SeedAsync();
+        var random = await ReportAsync("|tier|[Gen 9 Champions] NatDex Random ZST\n" + Log, AliceBuildV1, BobBuildV1);
+        random.EnsureSuccessStatusCode();
+        Assert.False((await random.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("recorded").GetBoolean());
+
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var match = await db.Matches.FirstAsync(m => m.Id == seed.Match.Id);
+        Assert.Equal(MatchResult.Pending, match.Result);
+        Assert.Null(match.HomeTeamExport);
+        var home = await db.Teams.FirstAsync(t => t.Id == seed.Home.Id);
+        Assert.Equal(0, home.Wins);
+    }
+
+    [Fact]
     public async Task Recording_the_last_regular_game_opens_the_playoffs()
     {
         var seed = await SeedAsync();

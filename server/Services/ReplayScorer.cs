@@ -81,8 +81,8 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
     public async Task<Result> ScoreLogAsync(Match match, string log, CancellationToken ct = default)
     {
         var parsed = ParseLog(log);
-        if (IsScrims(parsed))
-            return new(false, "Scrims are practice games, so they aren't recorded as league results.");
+        if (IsPracticeFormat(parsed))
+            return new(false, "Scrims and Random ZST are practice games, so they aren't recorded as league results.");
         if (parsed.Winner is null && !parsed.Tie)
             return new(false, "The replay doesn't look finished, no winner is recorded.");
 
@@ -243,11 +243,14 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
     public static Dictionary<string, string> PlayersBySide(string log) =>
         new(ParseLog(log).Players);
 
-    /// <summary>Whether a battle log is a Scrims practice game, which is never a league result.</summary>
-    public static bool IsScrims(string log) => IsScrims(ParseLog(log));
+    private static readonly string[] PracticeFormats = ["scrims", "random zst"];
 
-    private static bool IsScrims(Parsed parsed) =>
-        parsed.Format?.Contains("scrims", StringComparison.OrdinalIgnoreCase) == true;
+    /// <summary>Whether a battle log is a practice game (Scrims or Random ZST), which is never a league result.</summary>
+    public static bool IsPracticeFormat(string log) => IsPracticeFormat(ParseLog(log));
+
+    private static bool IsPracticeFormat(Parsed parsed) =>
+        parsed.Format is not null
+        && PracticeFormats.Any(f => parsed.Format.Contains(f, StringComparison.OrdinalIgnoreCase));
 
     // ── log parsing ──────────────────────────────────────────────────────
 
