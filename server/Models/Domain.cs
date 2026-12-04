@@ -42,6 +42,10 @@ public class League
     /// schedule is generated over. Set before the draft starts.</summary>
     public int SeasonWeeks { get; set; } = DefaultSeasonWeeks;
 
+    /// <summary>A past season played off the site and imported as history. Its results
+    /// are final: the site never seeds, schedules or generates games for it.</summary>
+    public bool Imported { get; set; }
+
     public List<Team> Teams { get; set; } = [];
     public List<PokemonEntry> Pool { get; set; } = [];
     public List<TierRule> TierRules { get; set; } = [];
@@ -554,4 +558,13 @@ public class Match
     /// <summary>Discord id of the coach who submitted the replay, and when.</summary>
     public string? ReportedByCoachId { get; set; }
     public DateTimeOffset? ReportedAt { get; set; }
+
+    /// <summary>Discord id of the person who played each side, the team's coach unless
+    /// someone else stood in. Null until the game is recorded.</summary>
+    public string? HomePlayerId { get; set; }
+    public string? AwayPlayerId { get; set; }
+
+    /// <summary>The Showdown name each side played under, from the battle log.</summary>
+    public string? HomePlayerName { get; set; }
+    public string? AwayPlayerName { get; set; }
 }

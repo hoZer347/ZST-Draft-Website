@@ -1,4 +1,5 @@
 using DraftLeague.Web.Data;
+using DraftLeague.Web.Models;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,8 +7,8 @@ namespace DraftLeague.Web.Tests;
 
 /// <summary>
 /// The patcher brings a database built by an older model up to date: a table the
-/// model added is created with its indexes, and a column it added is appended,
-/// with the existing rows kept.
+/// model added is created with its indexes, a column it added is appended, and an
+/// index it added or redefined is built to match, with the existing rows kept.
 /// </summary>
 public class SchemaPatcherTests : IDisposable
 {
@@ -50,5 +51,84 @@ public class SchemaPatcherTests : IDisposable
 
             SchemaPatcher.Apply(db);
         }
+    }
+
+    private static string? IndexSql(AppDbContext db, string name) =>
+        db.Database.SqlQueryRaw<string>("SELECT sql AS Value FROM sqlite_master WHERE type = 'index' AND name = {0}", name)
+            .ToList().SingleOrDefault();
+
+    private static int SchemaVersion(AppDbContext db) =>
+        db.Database.SqlQueryRaw<int>("SELECT schema_version AS Value FROM pragma_schema_version").ToList().Single();
+
+    [Fact]
+    public void An_index_the_model_redefined_is_rebuilt_to_match()
+    {
+        using (var db = Open())
+        {
+            db.Database.EnsureCreated();
+            db.Database.ExecuteSqlRaw("DROP INDEX \"IX_Picks_PokemonEntryId\"");
+            db.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX \"IX_Picks_PokemonEntryId\" ON \"Picks\" (\"PokemonEntryId\")");
+            var league = new League { Name = "Old", OwnerId = "owner", Draft = new Draft() };
+            var team = new Team { Name = "Team", CoachId = "coach", CoachName = "Coach" };
+            league.Teams.Add(team);
+            db.Leagues.Add(league);
+            db.SaveChanges();
+            db.Picks.Add(new Pick
+            {
+                DraftId = league.Draft.Id, TeamId = team.Id, PickNumber = 1, Tier = Tier.C,
+                PokemonEntry = new PokemonEntry { LeagueId = league.Id, Name = "Pikachu", Tier = Tier.C },
+                ReplacedAt = DateTimeOffset.UtcNow,
+            });
+            db.SaveChanges();
+        }
+
+        using (var db = Open())
+        {
+            SchemaPatcher.Apply(db);
+
+            Assert.Contains("\"ReplacedAt\" IS NULL", IndexSql(db, "IX_Picks_PokemonEntryId"));
+            var retired = db.Picks.Single();
+            Pick Again(int number) => new()
+            {
+                DraftId = retired.DraftId, TeamId = retired.TeamId, PokemonEntryId = retired.PokemonEntryId,
+                PickNumber = number, Tier = Tier.C,
+            };
+            db.Picks.Add(Again(2));
+            db.SaveChanges();
+            db.Picks.Add(Again(3));
+            Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+        }
+    }
+
+    [Fact]
+    public void A_missing_index_is_created_and_one_the_model_does_not_know_is_left_alone()
+    {
+        using (var db = Open())
+        {
+            db.Database.EnsureCreated();
+            db.Database.ExecuteSqlRaw("DROP INDEX \"IX_Picks_DraftId_PickNumber\"");
+            db.Database.ExecuteSqlRaw("CREATE INDEX \"IX_Custom\" ON \"Teams\" (\"Name\")");
+        }
+
+        using (var db = Open())
+        {
+            SchemaPatcher.Apply(db);
+
+            var indexes = Names(db, "SELECT name AS Value FROM sqlite_master WHERE type = 'index'");
+            Assert.Contains("IX_Picks_DraftId_PickNumber", indexes);
+            Assert.Contains("IX_Custom", indexes);
+        }
+    }
+
+    [Fact]
+    public void A_database_already_in_line_with_the_model_is_not_touched()
+    {
+        using var db = Open();
+        db.Database.EnsureCreated();
+        var before = SchemaVersion(db);
+
+        SchemaPatcher.Apply(db);
+
+        Assert.Equal(before, SchemaVersion(db));
     }
 }

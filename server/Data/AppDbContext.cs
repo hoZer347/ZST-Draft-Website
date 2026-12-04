@@ -85,11 +85,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HasIndex(p => new { p.LeagueId, p.Name })
             .IsUnique();
 
-        // The core draft invariant: a pokemon cannot be drafted twice.
-        // Filtered so the many undrafted rows (NULL) don't collide.
+        // The core draft invariant: a pokemon has at most one active pick. A pick
+        // retired by a swap (ReplacedAt set) frees its mon to be picked again.
         b.Entity<Pick>()
             .HasIndex(p => p.PokemonEntryId)
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("\"ReplacedAt\" IS NULL");
 
         b.Entity<Pick>()
             .HasIndex(p => new { p.DraftId, p.PickNumber })
