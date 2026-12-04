@@ -134,7 +134,7 @@ const LOCK_IDENTITY = `<style>.ps-popup button[name="logout"], .ps-popup button[
 // custom game) are defined in showdown-config/custom-formats.js; the self-hosted
 // client only surfaces our custom formats + random battles, so a built-in custom
 // game would never appear here. The teambuilder's own format list is unaffected.
-const FORMAT_ALLOW = ['gen9championsnatdexzstseason4', 'gen9championsnatdexscrims'];
+const FORMAT_ALLOW = ['gen9championsnatdexzstseason4', 'gen9championsnatdexscrims', 'gen9championsnatdexrandomzst'];
 // FORMAT_ALLOW as a { formatid: 1 } object literal, for the injected scripts.
 const FORMAT_ALLOW_SET = JSON.stringify(FORMAT_ALLOW.reduce((o, id) => (o[id] = 1, o), {}));
 const FORMAT_DEFAULT = 'gen9championsnatdexzstseason4';

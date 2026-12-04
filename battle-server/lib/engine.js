@@ -65,6 +65,37 @@ function installCustomFormats(dir) {
   }
 }
 
+const ZST_MOD_SCRIPTS = "exports.Scripts = { inherit: 'champions', gen: 9 };\n";
+
+/** Write dest with content unless it already holds exactly that. True if it changed. */
+function writeIfChanged(dest, content) {
+  let have = null;
+  try { have = fs.readFileSync(dest, 'utf8'); } catch { /* not installed yet */ }
+  if (have === content) return false;
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, content);
+  return true;
+}
+
+/**
+ * Install the Random ZST format's engine side: its team generator
+ * (showdown-config/random-zst-teams.js, found by sim/teams.ts getGenerator under
+ * data/random-battles/<mod>/teams) and the `championszst` mod, which inherits champions
+ * so the format gets every Champions mechanic. Same idempotent, best-effort contract as
+ * installCustomFormats.
+ */
+function installRandomZst(dir) {
+  const src = path.join(__dirname, '..', 'showdown-config', 'random-zst-teams.js');
+  try {
+    const teams = writeIfChanged(path.join(dir, 'dist', 'data', 'random-battles', 'championszst', 'teams.js'), fs.readFileSync(src, 'utf8'));
+    const scripts = writeIfChanged(path.join(dir, 'dist', 'data', 'mods', 'championszst', 'scripts.js'), ZST_MOD_SCRIPTS);
+    return teams || scripts;
+  } catch (e) {
+    console.warn('[engine] could not install Random ZST:', e.message);
+    return false;
+  }
+}
+
 // Stock Showdown only lets an unregistered name sign in again once its previous
 // session has disconnected (and only from the same IP). Coaches are all unregistered
 // (name-only /trn login), so opening a second tab, e.g. the site's Teambuilder link
@@ -102,7 +133,7 @@ function installSameNameMerge(dir) {
 function engineDir({ requireChampions = false } = {}) {
   const candidates = [process.env.SHOWDOWN_DIR, cacheDir(), packageDir()].filter(Boolean);
   const champions = candidates.find(hasChampions);
-  if (champions) { installCustomFormats(champions); return champions; }
+  if (champions) { installCustomFormats(champions); installRandomZst(champions); return champions; }
   if (requireChampions) {
     throw new Error(
       `No Pokemon Showdown build with the 'champions' mod was found (looked in: ${candidates.join(', ')}).\n` +
@@ -121,4 +152,4 @@ function requireEngine(rel, options) {
   return require(rel ? path.join(dir, rel) : dir);
 }
 
-module.exports = { engineDir, requireEngine, hasChampions, installCustomFormats, allowSameNameMerge, installSameNameMerge };
+module.exports = { engineDir, requireEngine, hasChampions, installCustomFormats, installRandomZst, allowSameNameMerge, installSameNameMerge };

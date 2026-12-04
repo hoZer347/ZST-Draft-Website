@@ -192,6 +192,8 @@ const reportEnv = {
   // Where the ZST Season 4 team validator (custom-formats.js) fetches a coach's
   // drafted roster to enforce the draft. Inherited by the validator worker.
   DRAFT_ROSTER_URL: process.env.DRAFT_ROSTER_URL || 'http://localhost:5211/api/showdown/roster',
+  // The drafted pool and stored team pastes the Random ZST team generator builds teams from.
+  DRAFT_RANDOM_POOL_URL: process.env.DRAFT_RANDOM_POOL_URL || 'http://localhost:5211/api/showdown/random-pool',
   // Every coach's drafted mons, which the Scrims validator stamps C-tier Tera types from.
   DRAFT_SEASON_ROSTER_URL: process.env.DRAFT_SEASON_ROSTER_URL || 'http://localhost:5211/api/showdown/season-roster',
 };
