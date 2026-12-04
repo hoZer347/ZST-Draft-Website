@@ -3078,16 +3078,18 @@ on('sim-random-16', () => runRandomSim(16, el.simRandom16));
 // replay, and the captured team builds. Admin-only (the endpoint enforces it).
 on('snapshot-season', async () => {
   if (leagueId == null) return;
+  const label = prompt('Snapshot label (optional)', '');
+  if (label == null) return;
   el.snapshotSeason.disabled = true;
   try {
-    const res = await Auth.authFetch(`/api/leagues/${leagueId}/snapshot`);
+    const res = await Auth.authFetch(`/api/leagues/${leagueId}/snapshot?label=${encodeURIComponent(label)}`);
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const data = await res.json();
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `draft-snapshot-league${leagueId}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = data.fileName;
     document.body.append(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
     const withPaste = data.matches.filter((mt) => mt.homeTeamExport || mt.awayTeamExport).length;
