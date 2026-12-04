@@ -1,0 +1,234 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DraftLeague.Web.Data;
+using DraftLeague.Web.Models;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DraftLeague.Web.Tests;
+
+/// <summary>
+/// Draft Stats per season: a past season with three picks and a skip, and the current
+/// one with two picks, seeded by hand so every list has one right answer.
+/// </summary>
+public class DraftStatsSeasonTests : IAsyncLifetime
+{
+    private const string Me = "me-coach";
+    private const string MyName = "Me";
+    private const string OldCoach = "Old Coach";
+    private const string NewCoach = "New Coach";
+    private const string AllSeasons = "all";
+    private const int UnknownSeason = 987654;
+    private static readonly TimeSpan PastSeasonAge = TimeSpan.FromDays(400);
+
+    private readonly DraftLeagueFactory _factory = new();
+    private int _pastId;
+    private int _currentId;
+
+    public async Task InitializeAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Leagues.ExecuteDeleteAsync();
+
+        var past = new League
+        {
+            Name = "Past", OwnerId = "owner", Imported = true,
+            CreatedAt = DateTimeOffset.UtcNow - PastSeasonAge,
+        };
+        var current = new League { Name = "Current", OwnerId = "owner" };
+        db.Leagues.AddRange(past, current);
+        await db.SaveChangesAsync();
+        (_pastId, _currentId) = (past.Id, current.Id);
+
+        var pastPool = Pool(past, ("Gengar", Tier.A), ("Snorlax", Tier.B), ("Pikachu", Tier.C), ("Eevee", Tier.C),
+            ("Zapdos", Tier.S), ("Mew", Tier.S));
+        var currentPool = Pool(current, ("Gengar", Tier.A), ("Snorlax", Tier.B), ("Pikachu", Tier.B), ("Ditto", Tier.C),
+            ("Mew", Tier.S), ("Abra", Tier.C));
+        db.Pokemon.AddRange(pastPool.Values.Concat(currentPool.Values));
+
+        var oldTeam = new Team { LeagueId = past.Id, Name = OldCoach, CoachName = OldCoach, CoachId = "old-coach" };
+        var newTeam = new Team { LeagueId = current.Id, Name = NewCoach, CoachName = NewCoach, CoachId = "new-coach" };
+        var myTeam = new Team { LeagueId = current.Id, Name = MyName, CoachName = MyName, CoachId = Me };
+        db.Teams.AddRange(oldTeam, newTeam, myTeam);
+        var pastDraft = new Draft { LeagueId = past.Id, State = DraftState.Complete };
+        var currentDraft = new Draft { LeagueId = current.Id, State = DraftState.Complete };
+        db.Drafts.AddRange(pastDraft, currentDraft);
+        await db.SaveChangesAsync();
+
+        db.Picks.AddRange(
+            Picked(pastDraft, oldTeam, 1, pastPool["Gengar"], null, Passed(pastPool["Snorlax"])),
+            Picked(pastDraft, oldTeam, 2, pastPool["Pikachu"], "Water", Passed(pastPool["Eevee"], "Fire")),
+            Picked(pastDraft, oldTeam, 3, pastPool["Zapdos"], null),
+            Picked(currentDraft, newTeam, 1, currentPool["Snorlax"], null, Passed(currentPool["Mew"])),
+            Picked(currentDraft, myTeam, 2, currentPool["Pikachu"], "Fire", Passed(currentPool["Gengar"])));
+        db.DraftSkips.Add(new DraftSkip
+        {
+            DraftId = pastDraft.Id, TeamId = oldTeam.Id, AfterPickNumber = 1,
+            OtherOptions = Options(Passed(pastPool["Snorlax"]), Passed(pastPool["Eevee"], "Ice")),
+        });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync() => await ((IAsyncLifetime)_factory).DisposeAsync();
+
+    private static Dictionary<string, PokemonEntry> Pool(League league, params (string Name, Tier Tier)[] mons) =>
+        mons.ToDictionary(m => m.Name, m => new PokemonEntry
+        {
+            LeagueId = league.Id, Name = m.Name, Tier = m.Tier, Sprite = m.Name.ToLowerInvariant(), DexNumber = 1,
+        });
+
+    private static object Passed(PokemonEntry mon, string? teraType = null) =>
+        new { name = mon.Name, sprite = mon.Sprite, dexNumber = mon.DexNumber, tier = mon.Tier.ToString(), teraType };
+
+    private static string Options(params object[] passed) => JsonSerializer.Serialize(passed);
+
+    private static Pick Picked(Draft draft, Team team, int number, PokemonEntry mon, string? teraType, params object[] passed) =>
+        new()
+        {
+            DraftId = draft.Id, TeamId = team.Id, PickNumber = number, PokemonEntry = mon, Tier = mon.Tier,
+            TeraType = teraType, OtherOptions = passed.Length == 0 ? null : Options(passed),
+        };
+
+    private async Task<JsonElement> StatsAsync(string query)
+    {
+        var client = await _factory.SignedInAsAsync(Me);
+        return await client.GetFromJsonAsync<JsonElement>($"/api/draft-stats{query}");
+    }
+
+    private static List<string> Names(JsonElement stats, string list) =>
+        stats.GetProperty("pokemon").GetProperty(list).EnumerateArray()
+            .Select(e => e.GetProperty("name").GetString()!).ToList();
+
+    private static JsonElement Row(JsonElement stats, string list, string name) =>
+        stats.GetProperty("pokemon").GetProperty(list).EnumerateArray()
+            .Single(e => e.GetProperty("name").GetString() == name);
+
+    private static List<(string Type, int Count)> Tera(JsonElement stats, string list) =>
+        stats.GetProperty("tera").GetProperty(list).EnumerateArray()
+            .Select(e => (e.GetProperty("type").GetString()!, e.GetProperty("count").GetInt32())).ToList();
+
+    [Fact]
+    public async Task With_no_season_asked_for_it_is_the_current_seasons_draft()
+    {
+        var stats = await StatsAsync("");
+
+        Assert.Equal(_currentId, stats.GetProperty("leagueId").GetInt32());
+        Assert.Equal(2, stats.GetProperty("totalPicks").GetInt32());
+        Assert.Equal(["Snorlax", "Pikachu"], Names(stats, "instantPicks"));
+        Assert.Equal(["Mew", "Gengar"], Names(stats, "mostRejected"));
+        Assert.False(Row(stats, "mostRejected", "Gengar").GetProperty("drafted").GetBoolean());
+        Assert.Empty(Names(stats, "putMeInCoach"));
+        Assert.Equal(["Abra", "Ditto"], Names(stats, "undraftables"));
+        Assert.True(Row(stats, "instantPicks", "Pikachu").GetProperty("mine").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_past_season_shows_only_its_own_draft()
+    {
+        var stats = await StatsAsync($"?season={_pastId}");
+
+        Assert.Equal(_pastId, stats.GetProperty("leagueId").GetInt32());
+        Assert.Equal(3, stats.GetProperty("totalPicks").GetInt32());
+        Assert.Equal(["Gengar", "Pikachu", "Zapdos"], Names(stats, "instantPicks"));
+        Assert.Equal(["Snorlax", "Eevee"], Names(stats, "mostRejected"));
+        Assert.Equal(2, Row(stats, "mostRejected", "Snorlax").GetProperty("rejections").GetInt32());
+        Assert.Empty(Names(stats, "putMeInCoach"));
+        Assert.Equal(["Mew"], Names(stats, "undraftables"));
+        var pikachu = Row(stats, "instantPicks", "Pikachu");
+        Assert.Equal(OldCoach, pikachu.GetProperty("trainer").GetString());
+        Assert.Equal("C", pikachu.GetProperty("tier").GetString());
+        Assert.False(pikachu.GetProperty("mine").GetBoolean());
+        Assert.Equal([("Water", 1)], Tera(stats, "mostPicked"));
+        Assert.Equal([("Fire", 1), ("Ice", 1)], Tera(stats, "mostRejected"));
+    }
+
+    [Fact]
+    public async Task The_league_route_gives_the_same_answer_as_its_season()
+    {
+        var client = await _factory.SignedInAsAsync(Me);
+
+        var byLeague = await client.GetStringAsync($"/api/leagues/{_pastId}/draft-stats");
+        var bySeason = await client.GetStringAsync($"/api/draft-stats?season={_pastId}");
+
+        Assert.Equal(byLeague, bySeason);
+    }
+
+    [Fact]
+    public async Task All_seasons_add_up_and_order_by_season_before_place_in_the_draft()
+    {
+        var stats = await StatsAsync($"?season={AllSeasons}");
+
+        Assert.Equal(_currentId, stats.GetProperty("leagueId").GetInt32());
+        Assert.Equal(5, stats.GetProperty("totalPicks").GetInt32());
+        Assert.Equal(["Zapdos", "Pikachu"], Names(stats, "instantPicks"));
+        Assert.Equal(["Snorlax", "Eevee", "Mew", "Gengar"], Names(stats, "mostRejected"));
+        Assert.Equal(["Snorlax", "Gengar"], Names(stats, "putMeInCoach"));
+        Assert.Equal(["Abra", "Ditto"], Names(stats, "undraftables"));
+    }
+
+    [Fact]
+    public async Task Across_seasons_a_mon_is_one_row_with_its_latest_seasons_drafter_and_tier()
+    {
+        var stats = await StatsAsync($"?season={AllSeasons}");
+
+        var pikachu = Row(stats, "instantPicks", "Pikachu");
+        Assert.Equal(MyName, pikachu.GetProperty("trainer").GetString());
+        Assert.Equal("B", pikachu.GetProperty("tier").GetString());
+        Assert.True(pikachu.GetProperty("mine").GetBoolean());
+        var snorlax = Row(stats, "mostRejected", "Snorlax");
+        Assert.True(snorlax.GetProperty("drafted").GetBoolean());
+        Assert.Equal(NewCoach, snorlax.GetProperty("trainer").GetString());
+        Assert.Equal(2, snorlax.GetProperty("rejections").GetInt32());
+        var gengar = Row(stats, "putMeInCoach", "Gengar");
+        Assert.Equal(OldCoach, gengar.GetProperty("trainer").GetString());
+        Assert.Equal(1, gengar.GetProperty("rejections").GetInt32());
+    }
+
+    [Fact]
+    public async Task Across_seasons_tera_counts_are_sums()
+    {
+        var stats = await StatsAsync($"?season={AllSeasons}");
+
+        Assert.Equal([("Fire", 1), ("Water", 1)], Tera(stats, "mostPicked"));
+        Assert.Equal([("Fire", 1), ("Ice", 1)], Tera(stats, "mostRejected"));
+        var rates = stats.GetProperty("tera").GetProperty("pickRate").EnumerateArray()
+            .ToDictionary(e => e.GetProperty("type").GetString()!, e => e.GetProperty("rate").GetDouble());
+        Assert.Equal(1.0, rates["Water"]);
+        Assert.Equal(0.5, rates["Fire"]);
+        Assert.Equal(0.0, rates["Ice"]);
+    }
+
+    [Fact]
+    public async Task An_unknown_season_is_not_found()
+    {
+        var client = await _factory.SignedInAsAsync(Me);
+
+        var res = await client.GetAsync($"/api/draft-stats?season={UnknownSeason}");
+
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_swapped_in_mon_is_not_a_draft_pick()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var draft = await db.Drafts.SingleAsync(d => d.LeagueId == _pastId);
+            var team = await db.Teams.SingleAsync(t => t.LeagueId == _pastId);
+            var mew = await db.Pokemon.SingleAsync(p => p.LeagueId == _pastId && p.Name == "Mew");
+            db.Picks.Add(new Pick
+            {
+                DraftId = draft.Id, TeamId = team.Id, PickNumber = 4, PokemonEntry = mew, Tier = mew.Tier, WasReroll = true,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await StatsAsync($"?season={_pastId}");
+
+        Assert.Equal(3, stats.GetProperty("totalPicks").GetInt32());
+        Assert.DoesNotContain("Mew", Names(stats, "instantPicks"));
+    }
+}
