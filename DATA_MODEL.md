@@ -40,8 +40,10 @@ erDiagram
   `NotificationRecord.UserId` all hold it). `Username`/`AvatarHash` are display-only. `AvatarHash` is a Discord hash, or a full `https://` URL (used as is; set by `/dev/token?name=&avatar=`).
   `IsAdmin` gates start/abort/rollback. **RefreshToken**: long-lived, hashed.
 - **League**: one season, with its own `Pool`, `Teams`, `TierRules`, one `Draft`.
-  The highest `Id` is the current season; older leagues are history
-  (`GET /api/seasons`, `POST /api/admin/seasons` starts the next).
+  The newest by `CreatedAt` (then `Id`) is the current season; older leagues are history
+  (`GET /api/seasons`, `POST /api/admin/seasons` starts the next). `Imported` marks a
+  season built from collected history (README, Past seasons): its `CreatedAt` is the
+  day its draft began, and nothing may change it afterwards.
   `PickTimerSeconds` (default 300) is the per-pick clock.
 - **TierRule**: per-tier format, unique per `(LeagueId, Tier)`. `SlotsPerTeam` (how
   many of this tier a team drafts) and `OptionsOffered` (how many random options a
@@ -61,7 +63,9 @@ erDiagram
   can't reroll; cleared on every advance/rollback/abort.
 - **Pick**: authoritative record, `PickNumber`, `TeamId`, `PokemonEntryId`, `Tier`,
   `WasAutoPick`, `MadeAt`. `WasReroll` marks a pick a reroll added; `ReplacedAt` is
-  set on the pick it replaced, which then leaves the active roster.
+  set on the pick it replaced, which then leaves the active roster. A mon has at most
+  one active pick (`PokemonEntryId` is unique among picks with no `ReplacedAt`), so
+  one a team gave up can be picked again.
 - **Reroll**: the post-draft round, `State` (`NotStarted → Running → Complete`). An
   abort returns it to `NotStarted`, keeping each entry that has a `DroppedPick`.
   **RerollEntry**: one per seeded team, `Seed`, the locked `DroppedPick` and its
@@ -144,6 +148,9 @@ back to 5s polling if the socket drops.
 Once a draft completes, the season adds more entities and endpoints (see
 [server/Api/ScheduleApi.cs](server/Api/ScheduleApi.cs)): a **Match** per round-robin
 fixture, per-mon **PokemonStat** aggregates (every game), and stored replay logs.
+A played Match keeps who played it: `HomePlayerId`/`AwayPlayerId` (Discord ids, the
+two coaches unless someone stood in) and `HomePlayerName`/`AwayPlayerName` (the
+Showdown names on the log).
 **PlayoffStat** holds the same counters for playoff games alone and
 `Team.PlayoffBattleTurns` the playoff share of `BattleTurns`, so stats without
 playoffs are the total less that share. Playoffs add

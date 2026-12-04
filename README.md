@@ -65,7 +65,7 @@ dotnet run --urls http://localhost:5211
 
 On first run it creates `draftleague.db` (SQLite, via `EnsureCreated`, then
 [SchemaPatcher](server/Data/SchemaPatcher.cs) adds any table or column a newer
-model has that an existing DB lacks) and, in
+model has that an existing DB lacks, and rebuilds an index the model redefined) and, in
 Development, seeds a "Test Season 1" league: the tier rules and the full Pokedex
 pool, plus an empty draft. Teams and the snake order are built from whoever is
 signed in when an admin presses Start (there is no fixed coach roster). Open
@@ -225,20 +225,72 @@ played. Before seeding, the Playoffs tab shows the bracket the current standings
 would make. Playoff games share the Schedule tab's reveal set, and "Show all results"
 opens every hidden one at once.
 
-**Seasons.** Each season is its own league, and the newest league is the current one
-the whole site runs. An admin's "New season" button starts the next one
-([Seasons](server/Services/Seasons.cs)): a new league with the current one's tier
-rules, settings and pool (none of it drafted) and a fresh draft, refused while a draft
-is under way. The Stats tab's season filter shows the current season, any past one,
-or all of them combined (one row per coach and mon, tier and team from its latest
-season), and its Playoffs box leaves playoff games out:
-`GET /api/stats?season=<id|all>&playoffs=false`, both optional. The Scoreboard counts regular-season games only.
+**Seasons.** Each season is its own league, and the newest league (by the day it
+began) is the current one the whole site runs. An admin's "New season" button starts
+the next one ([Seasons](server/Services/Seasons.cs)): a new league with the current
+one's tier rules, settings and pool (none of it drafted) and a fresh draft, refused
+while a draft is under way. The Stats tab's season filter shows the current season,
+any past one, or all of them combined (one row per coach and mon, tier and team from
+its latest season), and its Playoffs box leaves playoff games out:
+`GET /api/stats?season=<id|all>&playoffs=false`, both optional. The Draft Stats tab
+has the same season choice (`GET /api/draft-stats?season=<id|all>`). The Scoreboard
+counts regular-season games only.
 
-**Power rankings.** The Power Rankings tab ranks teams RPI-style
-([PowerRankings](server/Services/PowerRankings.cs)) over played regular-season games:
-25% win rate, 50% opponents' win rate (excluding their games against the team), 25%
-opponents' opponents' win rate. A draw is half a win, a schedule with nothing to
-average counts as .500, and ties fall back to the standings.
+**Past seasons.** A season played before the site existed is imported from a folder
+of its collected history ([SeasonHistoryImporter](server/Services/SeasonHistoryImporter.cs)):
+`<History:Root>/<slug>/season.json` plus the replay files it names. `History:Root`
+defaults to `%LOCALAPPDATA%\DraftLeague\seasons`, and the tools in `tools/history/`
+build the folders (see `.claude/skills/season-history/SKILL.md`). An admin lists them
+with `GET /api/admin/seasons/importable` and builds one with
+`POST /api/admin/seasons/import/{slug}`: the pool, the teams, the draft with every
+pick, pass and rejected option, the swaps made after it, and every game, scored and
+scraped from its replay by the code that handles a live report. A game's declared
+result must equal what its replay shows, and one broken rule refuses the whole file
+with every problem named. Importing again rebuilds that season alone; the current
+season and any season played on the site are never overwritten. An imported season
+is final: reporting or removing a result, a draft start, rollback or abort, a reroll
+and a snapshot restore all answer 409.
+
+```jsonc
+{
+  "schema": 1, "slug": "zst-1", "name": "ZST 1",
+  "startedAt": "2024-07-06T22:21:25Z",          // the season's place in the order, before the current one
+  "weeks": 11,
+  "tierRules": [{ "tier": "S", "slotsPerTeam": 1, "optionsOffered": 3 }],
+  "pool": [{ "name": "Corviknight", "tier": "A", "dex": 823, "sprite": "corviknight",
+             "hp": 98, "atk": 87, "def": 105, "spAtk": 53, "spDef": 85, "speed": 67,
+             "type1": "Flying", "type2": "Steel", "ability1": "Pressure", "ability2": "Unnerve", "hiddenAbility": "Mirror Armor" }],
+  "teams": [{ "key": "PAL", "name": "Pallet Town", "coachId": "<Discord id>", "coachName": "ash",
+              "playoffSeed": 1, "skipsRemaining": 2 }],
+  "draft": {
+    "slots": ["CER", "PAL", "PAL", "CER"],        // every turn in order, one team key each
+    "picks": [{ "number": 1, "team": "CER", "pokemon": "Corviknight", "tier": "A", "teraType": null,
+                "madeAt": "2024-07-07T00:13:44Z", "auto": false,
+                "passed": [{ "name": "Cinderace", "teraType": null }] }],
+    "skips": [{ "team": "PAL", "afterPick": 12, "madeAt": "2024-07-08T01:02:03Z", "auto": false,
+                "passed": [{ "name": "Chi-Yu", "teraType": null }] }]
+  },
+  "swaps": [{ "team": "CER", "dropped": "Tapu Lele", "added": "Urshifu-R", "tier": "S", "teraType": null,
+              "at": "2024-10-28T18:09:00Z" }],    // stored as a reroll leaves them; `added` may be another team's mon
+  "matches": [{
+    "week": 1, "playoffRound": null, "playoffSlot": null,
+    "home": "PAL", "away": "CER", "result": "HomeWin", "homeScore": 6, "awayScore": 0,
+    "replay": "replays/regular-season/<replay id>.json",   // null records the declared result alone, with no stats
+    "playedAt": "2024-07-24T18:00:00Z",           // optional
+    "homePlayer": { "id": "<Discord id>", "name": "<Showdown name>" },   // optional: the coach and the log's name otherwise
+    "awayPlayer": null
+  }]
+}
+```
+
+**Power rankings.** The Power Rankings tab ranks people, not teams, RPI-style
+([PowerRankings](server/Services/PowerRankings.cs)) over the played regular-season
+games of every season (`GET /api/power-rankings`): 25% win rate, 50% opponents' win
+rate (excluding their games against the player), 25% opponents' opponents' win rate.
+Every game records who played it, `Match.HomePlayerId`/`AwayPlayerId` (the coaches'
+Discord ids unless someone stood in) with their Showdown names, so a person's seasons
+add up under one id. A draw is half a win, a schedule with nothing to average counts
+as .500, and ties fall back to the all-time record.
 
 **The Champions mod.** Every league format runs on Pokemon Champions (Regulation
 M-B), so megas, including the ones vanilla Showdown never shipped, are native to
@@ -291,12 +343,13 @@ never be committed to this public repo), is in [AUTH_SETUP.md](AUTH_SETUP.md).
 
 ## Tests
 
-Three suites, all runnable offline:
+Four suites, all runnable offline:
 
 ```powershell
 cd server.Tests   ; dotnet test        # xUnit: draft engine, scoring, replay scraper, endpoints, watchdog
 cd web            ; npm test           # node:test: pool/MVP logic, sprite fallback, teambuilder, auth
 cd battle-server  ; npm test           # node:test: team packing, formats, custom megas, sim battles
+cd tools/history  ; python -m unittest discover -s tests   # unittest: the past-season tools
 ```
 
 The replay-scraper attribution rules and the icon-fallback chain in particular

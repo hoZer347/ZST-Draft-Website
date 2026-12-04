@@ -15,6 +15,7 @@
 - Never leave `server/.server-paused` behind (it silently keeps the server down); if :5211 is off, delete any stale one first.
 - Config or appsettings-only changes still need `deploy-run.ps1` (config lives in `run/` too) but no rebuild.
 - Never recreate the DB: it holds the live season. New tables and columns are added by `server/Data/SchemaPatcher.cs`.
+- Past seasons are pulled, organised and imported with the [season-history](.claude/skills/season-history/SKILL.md) skill. Their sheet ids, Discord ids and chat stay in the data root, never in this public repo.
 
 ## Battle servers
 
