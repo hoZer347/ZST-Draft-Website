@@ -83,6 +83,7 @@ async function signedIn() {
   if (el.logout) el.logout.hidden = visitor;
   // Not every Discord account has an avatar, and this element survives a
   // sign-out, so the empty case has to clear it rather than leave the last one.
+  el.avatar.onerror = () => { el.avatar.hidden = true; el.avatar.removeAttribute('src'); };
   if (user.avatarUrl) { el.avatar.src = user.avatarUrl; el.avatar.hidden = false; }
   else { el.avatar.hidden = true; el.avatar.removeAttribute('src'); }
 
@@ -194,6 +195,7 @@ async function loadPlayers() {
     avatar.alt = '';
     if (p.avatarUrl) avatar.src = p.avatarUrl;
     else avatar.classList.add('player-avatar--blank');
+    avatar.onerror = () => { avatar.removeAttribute('src'); avatar.classList.add('player-avatar--blank'); };
 
     const name = document.createElement('span');
     name.className = 'player-name';
@@ -2816,18 +2818,8 @@ function standingsCard(rows, myTeamId = null) {
     rank.textContent = `${i + 1}`;
 
     // The trainer's Discord avatar, just after their position. Synthetic coaches
-    // (dummies / sim) and anyone without an avatar get a blank slot so rows align.
-    const avatar = document.createElement('span');
-    avatar.className = 'standings-avatar';
-    if (r.avatarUrl) {
-      const img = document.createElement('img');
-      img.src = r.avatarUrl;
-      img.alt = '';
-      img.loading = 'lazy';
-      avatar.appendChild(img);
-    } else {
-      avatar.classList.add('standings-avatar--blank');
-    }
+    // (dummies / sim) and an avatar that fails to load get a blank slot so rows align.
+    const avatar = avatarBubble(r.avatarUrl, 'standings-avatar');
 
     const name = document.createElement('span');
     name.className = 'standings-name';
