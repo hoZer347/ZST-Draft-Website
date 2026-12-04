@@ -40,6 +40,8 @@ erDiagram
   `NotificationRecord.UserId` all hold it). `Username`/`AvatarHash` are display-only. `AvatarHash` is a Discord hash, or a full `https://` URL (used as is; set by `/dev/token?name=&avatar=`).
   `IsAdmin` gates start/abort/rollback. **RefreshToken**: long-lived, hashed.
 - **League**: one season, with its own `Pool`, `Teams`, `TierRules`, one `Draft`.
+  The highest `Id` is the current season; older leagues are history
+  (`GET /api/seasons`, `POST /api/admin/seasons` starts the next).
   `PickTimerSeconds` (default 300) is the per-pick clock.
 - **TierRule**: per-tier format, unique per `(LeagueId, Tier)`. `SlotsPerTeam` (how
   many of this tier a team drafts) and `OptionsOffered` (how many random options a
@@ -141,7 +143,10 @@ back to 5s polling if the socket drops.
 
 Once a draft completes, the season adds more entities and endpoints (see
 [server/Api/ScheduleApi.cs](server/Api/ScheduleApi.cs)): a **Match** per round-robin
-fixture, per-mon **PokemonStat** aggregates, and stored replay logs. Playoffs add
+fixture, per-mon **PokemonStat** aggregates (every game), and stored replay logs.
+**PlayoffStat** holds the same counters for playoff games alone and
+`Team.PlayoffBattleTurns` the playoff share of `BattleTurns`, so stats without
+playoffs are the total less that share. Playoffs add
 `Team.PlayoffSeed` (frozen once the regular season is complete) and
 `Match.PlayoffRound`/`PlayoffSlot` (null for regular-season games; a best-of-three
 series is the slot's games in Id order), see

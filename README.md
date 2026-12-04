@@ -224,6 +224,15 @@ played. Before seeding, the Playoffs tab shows the bracket the current standings
 would make. Playoff games share the Schedule tab's reveal set, and "Show all results"
 opens every hidden one at once.
 
+**Seasons.** Each season is its own league, and the newest league is the current one
+the whole site runs. An admin's "New season" button starts the next one
+([Seasons](server/Services/Seasons.cs)): a new league with the current one's tier
+rules, settings and pool (none of it drafted) and a fresh draft, refused while a draft
+is under way. The Stats tab's season filter shows the current season, any past one,
+or all of them combined (one row per coach and mon, tier and team from its latest
+season), and its Playoffs box leaves playoff games out:
+`GET /api/stats?season=<id|all>&playoffs=false`, both optional.
+
 **Power rankings.** The Power Rankings tab ranks teams RPI-style
 ([PowerRankings](server/Services/PowerRankings.cs)) over played regular-season games:
 25% win rate, 50% opponents' win rate (excluding their games against the team), 25%
