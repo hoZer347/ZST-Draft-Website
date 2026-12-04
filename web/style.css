@@ -62,7 +62,7 @@ header {
 
 h1 { grid-area: 1 / 2; margin: 0; font-size: 18px; letter-spacing: -0.01em; text-align: center; }
 
-.header-right { grid-area: 1 / 3; justify-self: end; display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.header-right { grid-area: 1 / 3; justify-self: end; display: flex; align-items: center; gap: 12px; margin-left: auto; white-space: nowrap; }
 
 .account { display: flex; align-items: center; gap: 8px; }
 .avatar { width: 24px; height: 24px; border-radius: 50%; }
@@ -299,6 +299,11 @@ main {
   main { padding: 14px; gap: 12px; }
 }
 
+/* Too tight for the ready button beside the title, so it takes its own row. */
+@media (max-width: 460px) {
+  .ready-btn { order: 1; flex-basis: 100%; }
+}
+
 /* Big confirm-participation toggle in the header. Green "Ready up" flips to an
    outlined "Leave draft" once you're in. Hidden once the draft starts. */
 .ready-btn {
@@ -313,6 +318,7 @@ main {
   border: 1px solid transparent;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
 }
 .ready-btn:hover { filter: brightness(1.08); }
 .ready-btn.ready-in {
