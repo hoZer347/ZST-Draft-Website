@@ -90,6 +90,7 @@ public static class DraftStats
         var rejMeta = new Dictionary<string, (string? Sprite, string? Tier, int Dex)>(cmp);
         var lastRejection = new Dictionary<string, Position>(cmp);
         var teraRejected = new Dictionary<string, int>(cmp);
+        var rejectionsBySeason = new Dictionary<int, Dictionary<string, int>>();
 
         void Scan(string? optionsJson, Position position)
         {
@@ -103,6 +104,9 @@ public static class DraftStats
                 if (!string.IsNullOrEmpty(o.Name))
                 {
                     rejections[o.Name] = rejections.GetValueOrDefault(o.Name) + 1;
+                    if (!rejectionsBySeason.TryGetValue(position.Season, out var inSeason))
+                        rejectionsBySeason[position.Season] = inSeason = new Dictionary<string, int>(cmp);
+                    inSeason[o.Name] = inSeason.GetValueOrDefault(o.Name) + 1;
                     if (!rejMeta.ContainsKey(o.Name)) rejMeta[o.Name] = (o.Sprite, o.Tier, o.DexNumber);
                     lastRejection[o.Name] = lastRejection.TryGetValue(o.Name, out var last) && last.CompareTo(position) >= 0
                         ? last : position;
@@ -116,6 +120,17 @@ public static class DraftStats
         foreach (var (pos, p) in picks) Scan(p.OtherOptions, pos);
         foreach (var (pos, s) in skips) Scan(s.OtherOptions, pos);
 
+        var draftedSeasons = picks
+            .Where(x => !string.IsNullOrEmpty(x.P.Name))
+            .GroupBy(x => x.P.Name, cmp)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Pos.Season).ToHashSet(), cmp);
+
+        int RejectionsIn(int season, string name) =>
+            rejectionsBySeason.TryGetValue(season, out var inSeason) ? inSeason.GetValueOrDefault(name) : 0;
+
+        int RejectionsWhenDrafted(string name) =>
+            draftedSeasons.TryGetValue(name, out var seasons) ? seasons.Sum(season => RejectionsIn(season, name)) : 0;
+
         (string? Sprite, string? Tier, int Dex) MetaOf(string name) =>
             drafted.TryGetValue(name, out var d) ? (d.Sprite, d.Tier, d.Dex)
             : rejMeta.TryGetValue(name, out var r) ? r
@@ -127,12 +142,19 @@ public static class DraftStats
             .GroupBy(x => x.P.TeraType!, cmp)
             .ToDictionary(g => g.Key, g => g.Count(), cmp);
 
-        // Instant picks: drafted, yet never once passed over. Ordered purely by
-        // how early they went in the draft (earliest pick first).
-        var instantPicks = drafted
-            .Where(d => rejections.GetValueOrDefault(d.Key) == 0)
-            .OrderBy(d => d.Value.PickPos).ThenBy(d => d.Key, cmp)
-            .Select(d => new { name = d.Key, sprite = d.Value.Sprite, dexNumber = d.Value.Dex, tier = d.Value.Tier, trainer = d.Value.Trainer, mine = Mine(d.Value.CoachId) })
+        // Instant picks: a pick whose mon was never passed over in that pick's season.
+        // A mon is listed once with how many seasons it was an instant pick (times),
+        // ordered by times (most first), then its earliest instant pick, then name.
+        var instantPicks = picks
+            .Where(x => !string.IsNullOrEmpty(x.P.Name) && RejectionsIn(x.Pos.Season, x.P.Name) == 0)
+            .GroupBy(x => x.P.Name, cmp)
+            .Select(g => (Name: g.Key, Times: g.Count(), First: g.Min(x => x.Pos)))
+            .OrderByDescending(x => x.Times).ThenBy(x => x.First).ThenBy(x => x.Name, cmp)
+            .Select(x =>
+            {
+                var d = drafted[x.Name];
+                return new { name = x.Name, sprite = d.Sprite, dexNumber = d.Dex, tier = d.Tier, trainer = d.Trainer, mine = Mine(d.CoachId), times = x.Times };
+            })
             .ToList();
 
         // Most rejected across everything (drafted or not). Ties break on how early
@@ -150,9 +172,10 @@ public static class DraftStats
             .ToList();
 
         // Put Me In Coach!!!: the most-passed-over mons that still got drafted.
+        // A mon's count is its rejections only from seasons in which it was drafted.
         // Ties break on how LATE they were finally taken (latest pick first).
         var putMeInCoach = drafted
-            .Select(d => new { Name = d.Key, d.Value.Sprite, d.Value.Tier, d.Value.Dex, d.Value.Trainer, d.Value.PickPos, d.Value.CoachId, Rej = rejections.GetValueOrDefault(d.Key) })
+            .Select(d => new { Name = d.Key, d.Value.Sprite, d.Value.Tier, d.Value.Dex, d.Value.Trainer, d.Value.PickPos, d.Value.CoachId, Rej = RejectionsWhenDrafted(d.Key) })
             .Where(x => x.Rej > 0)
             .OrderByDescending(x => x.Rej).ThenByDescending(x => x.PickPos).ThenBy(x => x.Name, cmp)
             .Take(MaxListed)

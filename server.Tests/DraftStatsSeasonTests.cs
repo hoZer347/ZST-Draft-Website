@@ -162,9 +162,9 @@ public class DraftStatsSeasonTests : IAsyncLifetime
 
         Assert.Equal(_currentId, stats.GetProperty("leagueId").GetInt32());
         Assert.Equal(5, stats.GetProperty("totalPicks").GetInt32());
-        Assert.Equal(["Zapdos", "Pikachu"], Names(stats, "instantPicks"));
+        Assert.Equal(["Pikachu", "Gengar", "Zapdos", "Snorlax"], Names(stats, "instantPicks"));
         Assert.Equal(["Snorlax", "Eevee", "Mew", "Gengar"], Names(stats, "mostRejected"));
-        Assert.Equal(["Snorlax", "Gengar"], Names(stats, "putMeInCoach"));
+        Assert.Empty(Names(stats, "putMeInCoach"));
         Assert.Equal(["Abra", "Ditto"], Names(stats, "undraftables"));
     }
 
@@ -181,9 +181,6 @@ public class DraftStatsSeasonTests : IAsyncLifetime
         Assert.True(snorlax.GetProperty("drafted").GetBoolean());
         Assert.Equal(NewCoach, snorlax.GetProperty("trainer").GetString());
         Assert.Equal(2, snorlax.GetProperty("rejections").GetInt32());
-        var gengar = Row(stats, "putMeInCoach", "Gengar");
-        Assert.Equal(OldCoach, gengar.GetProperty("trainer").GetString());
-        Assert.Equal(1, gengar.GetProperty("rejections").GetInt32());
     }
 
     [Fact]
@@ -208,6 +205,48 @@ public class DraftStatsSeasonTests : IAsyncLifetime
         var res = await client.GetAsync($"/api/draft-stats?season={UnknownSeason}");
 
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Across_seasons_an_instant_pick_counts_each_season_it_went_unrejected()
+    {
+        var stats = await StatsAsync($"?season={AllSeasons}");
+
+        Assert.Equal(2, Row(stats, "instantPicks", "Pikachu").GetProperty("times").GetInt32());
+        Assert.Equal(1, Row(stats, "instantPicks", "Snorlax").GetProperty("times").GetInt32());
+    }
+
+    [Fact]
+    public async Task Put_me_in_coach_counts_only_rejections_from_seasons_the_mon_was_drafted()
+    {
+        const int UndraftedSeasonRejections = 2;
+        const int DraftedSeasonRejections = 3;
+        const string Mon = "Ditto";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var pastDraft = await db.Drafts.SingleAsync(d => d.LeagueId == _pastId);
+            var currentDraft = await db.Drafts.SingleAsync(d => d.LeagueId == _currentId);
+            var oldTeam = await db.Teams.SingleAsync(t => t.LeagueId == _pastId);
+            var myTeam = await db.Teams.SingleAsync(t => t.LeagueId == _currentId && t.CoachId == Me);
+            var ditto = await db.Pokemon.SingleAsync(p => p.LeagueId == _currentId && p.Name == Mon);
+            var passedDitto = Options(Passed(ditto));
+            for (var i = 0; i < UndraftedSeasonRejections; i++)
+                db.DraftSkips.Add(new DraftSkip { DraftId = pastDraft.Id, TeamId = oldTeam.Id, AfterPickNumber = 2, OtherOptions = passedDitto });
+            for (var i = 0; i < DraftedSeasonRejections; i++)
+                db.DraftSkips.Add(new DraftSkip { DraftId = currentDraft.Id, TeamId = myTeam.Id, AfterPickNumber = 2, OtherOptions = passedDitto });
+            db.Picks.Add(Picked(currentDraft, myTeam, 3, ditto, null));
+            await db.SaveChangesAsync();
+        }
+
+        var all = await StatsAsync($"?season={AllSeasons}");
+        var current = await StatsAsync($"?season={_currentId}");
+        var past = await StatsAsync($"?season={_pastId}");
+
+        Assert.Equal(DraftedSeasonRejections, Row(all, "putMeInCoach", Mon).GetProperty("rejections").GetInt32());
+        Assert.Equal(DraftedSeasonRejections, Row(current, "putMeInCoach", Mon).GetProperty("rejections").GetInt32());
+        Assert.DoesNotContain(Mon, Names(past, "putMeInCoach"));
+        Assert.Equal(UndraftedSeasonRejections + DraftedSeasonRejections, Row(all, "mostRejected", Mon).GetProperty("rejections").GetInt32());
     }
 
     [Fact]

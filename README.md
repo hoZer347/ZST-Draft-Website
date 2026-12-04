@@ -235,6 +235,8 @@ added together across coaches and seasons unless the Combine box is unticked. It
 Playoffs box leaves playoff games out:
 `GET /api/stats?season=<id|all>&playoffs=false`, both optional, one row per pick. The
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
+Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
+under All, Instant picks counts the seasons it was drafted without one.
 The Scoreboard counts regular-season games only.
 
 **Past seasons.** A season played before the site existed is imported from a folder
