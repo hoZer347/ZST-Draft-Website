@@ -18,6 +18,7 @@ public class RandomPoolTests : DraftScenarioBase
     private const string OldPaste = "Garchomp @ Choice Scarf\nAbility: Rough Skin\n- Earthquake\n";
     private const string NewPaste = "Garchomp @ Life Orb\nAbility: Rough Skin\n- Dragon Claw\n";
     private const string GengarPaste = "Gengar @ Focus Sash\nAbility: Cursed Body\n- Shadow Ball\n";
+    private const string DiscordPaste = "Gengar @ Life Orb\nAbility: Cursed Body\n- Sludge Bomb\n";
     private static readonly DateTimeOffset OldSeasonStart = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset NewSeasonStart = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -37,7 +38,11 @@ public class RandomPoolTests : DraftScenarioBase
         db.Matches.Add(Fixture(oldSeason, OldPaste, GengarPaste));
         db.Matches.Add(Fixture(newSeason, null, NewPaste));
         db.Matches.Add(Fixture(newSeason, null, null));
+        db.TeamPastes.Add(Collected(oldSeason, "discord:gengar", DiscordPaste));
+        db.TeamPastes.Add(Collected(newSeason, "discord:garchomp", NewPaste));
         await db.SaveChangesAsync();
+        await TeamPasteStore.SyncBattleAsync(db, oldSeason.League.Id, CancellationToken.None);
+        await TeamPasteStore.SyncBattleAsync(db, newSeason.League.Id, CancellationToken.None);
     }
 
     private sealed record Season(League League, Draft Draft, Team Home, Team Away)
@@ -79,6 +84,12 @@ public class RandomPoolTests : DraftScenarioBase
         HomeTeamExport = homeExport, AwayTeamExport = awayExport,
     };
 
+    private static TeamPaste Collected(Season season, string key, string export) => new()
+    {
+        LeagueId = season.League.Id, CoachId = "bob", CoachName = "Bob",
+        Source = PasteSource.Discord, SourceKey = key, Export = export,
+    };
+
     private async Task<JsonElement> PoolAsync() =>
         await Factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/showdown/random-pool");
 
@@ -96,12 +107,13 @@ public class RandomPoolTests : DraftScenarioBase
     }
 
     [Fact]
-    public async Task The_pool_carries_every_stored_paste_newest_season_first()
+    public async Task The_pool_carries_every_stored_paste_once_newest_season_first()
     {
         await SeedTwoSeasonsAsync();
         var pastes = (await PoolAsync()).GetProperty("pastes").EnumerateArray().Select(p => p.GetString()).ToList();
 
-        Assert.Equal([NewPaste, OldPaste, GengarPaste], pastes);
+        Assert.Equal(NewPaste, pastes[0]);
+        Assert.Equal([OldPaste, GengarPaste, DiscordPaste], pastes.Skip(1).Order());
     }
 
     [Fact]

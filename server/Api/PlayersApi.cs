@@ -278,19 +278,13 @@ public static class PlayersApi
                     mons.Add(new { slug = key, name = p.Name, tier = p.Tier.ToString() });
             }
 
-            var exports = await db.Matches
-                .Where(m => m.HomeTeamExport != null || m.AwayTeamExport != null)
-                .OrderByDescending(m => m.League.CreatedAt)
-                .ThenByDescending(m => m.LeagueId)
-                .ThenByDescending(m => m.Id)
-                .Select(m => new { m.HomeTeamExport, m.AwayTeamExport })
+            var exports = await db.TeamPastes
+                .OrderByDescending(p => p.League.CreatedAt)
+                .ThenByDescending(p => p.LeagueId)
+                .ThenByDescending(p => p.Id)
+                .Select(p => p.Export)
                 .ToListAsync(ct);
-            var pastes = new List<string>();
-            foreach (var m in exports)
-            {
-                if (m.HomeTeamExport is not null) pastes.Add(m.HomeTeamExport);
-                if (m.AwayTeamExport is not null) pastes.Add(m.AwayTeamExport);
-            }
+            var pastes = exports.Distinct().ToList();
 
             return Results.Ok(new { mons, pastes });
         });

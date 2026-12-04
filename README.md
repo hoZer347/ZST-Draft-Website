@@ -187,7 +187,7 @@ server-built teams ([random-zst-teams.js](battle-server/showdown-config/random-z
 each side gets 6 Pokemon, all 12 different species, drawn from every mon ever drafted
 (`/api/showdown/random-pool`), at most 1 S, 2 A, 3 B and 4 C per side. A mon's tier is
 the one from the most recent season it was drafted in. Its set comes from the stored
-team pastes, nickname included, so a drafted mon nobody has a paste for is left out. Only C-tier mons
+[team pastes](DATA_MODEL.md#team-pastes), nickname included, so a drafted mon nobody has a paste for is left out. Only C-tier mons
 may Terastallize.
 
 A forme a mon changes into mid-battle through a signature
