@@ -56,8 +56,11 @@ public class VisitorTests(DraftLeagueFactory factory) : IClassFixture<DraftLeagu
     [InlineData("/api/stats")]
     [InlineData("/api/leagues/1/schedule")]
     [InlineData("/api/leagues/1/scoreboard")]
-    [InlineData("/api/leagues/1/power-rankings")]
+    [InlineData("/api/power-rankings")]
     [InlineData("/api/leagues/1/draft-stats")]
+    [InlineData("/api/draft-stats")]
+    [InlineData("/api/draft-stats?season=all")]
+    [InlineData("/api/seasons")]
     public async Task Visitor_can_read_the_league(string path)
     {
         var client = await VisitingAsync();
