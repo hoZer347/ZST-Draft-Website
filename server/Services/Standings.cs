@@ -14,11 +14,16 @@ public record StandingRow(
 /// team id as the final stable tiebreak. KO differential is counted per game from
 /// each side's faints, so an opponent's self-KO still moves it; KOs are the team's
 /// credited Kills, which the scraper withholds for a self-KO. Both KO figures count
-/// playoff games too, which can't move playoff seeds frozen before the playoffs began.
+/// playoff games too unless <c>includePlayoffs</c> is false, which can't move playoff
+/// seeds frozen before the playoffs began.
 /// </summary>
 public static class Standings
 {
-    public static async Task<List<StandingRow>> RankAsync(AppDbContext db, int leagueId, CancellationToken ct = default)
+    public static async Task<List<StandingRow>> RankAsync(
+        AppDbContext db,
+        int leagueId,
+        CancellationToken ct = default,
+        bool includePlayoffs = true)
     {
         var teams = await db.Teams
             .Where(t => t.LeagueId == leagueId)
@@ -30,10 +35,21 @@ public static class Standings
             .GroupBy(s => s.Pick.TeamId)
             .Select(g => new { TeamId = g.Key, Kills = g.Sum(s => s.Kills) })
             .ToDictionaryAsync(x => x.TeamId, x => x.Kills, ct);
+        if (!includePlayoffs)
+        {
+            var playoffKills = await db.PlayoffStats
+                .Where(s => s.Pick.Team.LeagueId == leagueId)
+                .GroupBy(s => s.Pick.TeamId)
+                .Select(g => new { TeamId = g.Key, Kills = g.Sum(s => s.Kills) })
+                .ToListAsync(ct);
+            foreach (var p in playoffKills)
+                killsByTeam[p.TeamId] = killsByTeam.GetValueOrDefault(p.TeamId) - p.Kills;
+        }
 
         var played = await db.Matches
             .Where(m => m.LeagueId == leagueId && m.Result != MatchResult.Pending
-                        && m.ReplayLog != null && m.ReplayHomeSide != null)
+                        && m.ReplayLog != null && m.ReplayHomeSide != null
+                        && (includePlayoffs || m.PlayoffRound == null))
             .Select(m => new { m.HomeTeamId, m.AwayTeamId, m.ReplayHomeSide, m.ReplayLog })
             .ToListAsync(ct);
 

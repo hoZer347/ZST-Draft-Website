@@ -38,7 +38,8 @@ public class ScoreboardTests : IAsyncLifetime
     // that is all the stored log needs. Home is p1. The result only has to be
     // something other than Pending (the endpoint skips those); the standings' W-L
     // comes from the seeded Team record, not from these games.
-    private void AddGame(AppDbContext db, League league, Team home, Team away, int homeFaints, int awayFaints)
+    private void AddGame(AppDbContext db, League league, Team home, Team away, int homeFaints, int awayFaints,
+        int? playoffRound = null)
     {
         var log = string.Join("\n",
             Enumerable.Repeat("|faint|p1a: Home", homeFaints)
@@ -47,7 +48,7 @@ public class ScoreboardTests : IAsyncLifetime
         {
             LeagueId = league.Id, HomeTeam = home, AwayTeam = away, Week = 1,
             Result = homeFaints <= awayFaints ? MatchResult.HomeWin : MatchResult.AwayWin,
-            ReplayLog = log, ReplayHomeSide = "p1",
+            ReplayLog = log, ReplayHomeSide = "p1", PlayoffRound = playoffRound,
         });
     }
 
@@ -55,7 +56,7 @@ public class ScoreboardTests : IAsyncLifetime
     // the endpoint sums direct+indirect for dealt/taken and ranks healing on
     // HpHealed alone (non-self team healing), so these become the values it ranks
     // on. HpRecovered is set alongside to prove it is NOT counted as healing.
-    private void AddMon(AppDbContext db, Draft draft, League league, Team team, string name,
+    private Pick AddMon(AppDbContext db, Draft draft, League league, Team team, string name,
         int k, int d, int activeTurns, double dealt, double taken, double heal, int gp = 1)
     {
         var entry = new PokemonEntry
@@ -75,6 +76,7 @@ public class ScoreboardTests : IAsyncLifetime
             // constant on every mon so, if it ever leaked in, the ranking would change.
             HpRecovered = 1000,
         });
+        return pick;
     }
 
     private async Task<(int leagueId, Draft draft, League league)> NewLeagueAsync(AppDbContext db)
@@ -243,6 +245,57 @@ public class ScoreboardTests : IAsyncLifetime
         Assert.Equal(3, standings[1].GetProperty("totalFaints").GetInt32()); // but it is still the loser's faint
         Assert.Equal(2, standings[0].GetProperty("koDiff").GetInt32());     // +2, not the +1 kill credit gives
         Assert.Equal(-2, standings[1].GetProperty("koDiff").GetInt32());    // and the two sides mirror
+    }
+
+    [Fact]
+    public async Task Playoff_games_and_stats_are_left_out()
+    {
+        int leagueId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var (id, draft, league) = await NewLeagueAsync(db);
+            leagueId = id;
+
+            var a = AddTeam(db, league, "A", wins: 1, losses: 0, battleTurns: 30);
+            var b = AddTeam(db, league, "B", wins: 0, losses: 1, battleTurns: 30);
+            a.PlayoffBattleTurns = 20;
+            b.PlayoffBattleTurns = 20;
+            await db.SaveChangesAsync();
+
+            AddGame(db, league, a, b, homeFaints: 1, awayFaints: 2);
+            AddGame(db, league, a, b, homeFaints: 6, awayFaints: 0, playoffRound: 1);
+            var a1 = AddMon(db, draft, league, a, "a1", k: 2, d: 7, activeTurns: 25, dealt: 0, taken: 0, heal: 0, gp: 2);
+            AddMon(db, draft, league, b, "b1", k: 7, d: 2, activeTurns: 25, dealt: 0, taken: 0, heal: 0, gp: 2);
+            var playoffOnly = AddMon(db, draft, league, b, "b2", k: 3, d: 0, activeTurns: 10, dealt: 0, taken: 0, heal: 0);
+            db.PlayoffStats.Add(new PlayoffStat { Pick = a1, GamesPlayed = 1, Kills = 0, Deaths = 6, ActiveTurns = 20 });
+            db.PlayoffStats.Add(new PlayoffStat
+            {
+                Pick = db.Picks.Local.Single(p => p.PokemonEntry.Name == "b1"),
+                GamesPlayed = 1, Kills = 3, Deaths = 0, ActiveTurns = 15,
+            });
+            db.PlayoffStats.Add(new PlayoffStat { Pick = playoffOnly, GamesPlayed = 1, Kills = 3, ActiveTurns = 10 });
+            await db.SaveChangesAsync();
+        }
+
+        var sb = await ScoreboardAsync(leagueId);
+        var standings = sb.GetProperty("standings").EnumerateArray().ToList();
+
+        Assert.Equal("A", standings[0].GetProperty("trainer").GetString());
+        Assert.Equal(1, standings[0].GetProperty("koDiff").GetInt32());
+        Assert.Equal(1, standings[0].GetProperty("totalFaints").GetInt32());
+        Assert.Equal(2, standings[0].GetProperty("totalKos").GetInt32());
+        Assert.Equal(4, standings[1].GetProperty("totalKos").GetInt32());
+
+        var plusMinus = sb.GetProperty("leaders").GetProperty("plusMinus").EnumerateArray().ToList();
+        Assert.Equal(new[] { "b1", "a1" }, plusMinus.Select(e => e.GetProperty("pokemon").GetString()).ToArray());
+        Assert.Equal(2, plusMinus[0].GetProperty("value").GetDouble());
+        Assert.Equal(1, plusMinus[1].GetProperty("value").GetDouble());
+
+        var presence = sb.GetProperty("leaders").GetProperty("presence").EnumerateArray().ToList();
+        Assert.Equal(1.0, presence[0].GetProperty("value").GetDouble(), 3);
+        Assert.Equal(0.5, presence[1].GetProperty("value").GetDouble(), 3);
+        Assert.Equal(1, standings[0].GetProperty("mvp").GetProperty("faints").GetInt32());
     }
 
     [Fact]

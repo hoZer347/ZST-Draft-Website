@@ -374,50 +374,49 @@ public static class ScheduleApi
             return Results.Ok(new { teams = teamMap.Count, picks = matchedPicks, missedPicks, matches = created.Count, recorded });
         });
 
-        // The scoreboard: team standings plus a handful of per-mon stat leaders. The
-        // leaders are the stored PokemonStat rows rolled up into rankings, the same
-        // numbers the Stats tab shows; the standings pair each team's match record
-        // with the KO columns counted off its games' faints.
+        // The scoreboard: team standings plus a handful of per-mon stat leaders, regular
+        // season only. The leaders are the Stats tab's rows with playoffs left out; the
+        // standings pair each team's match record with the KO columns counted off its
+        // regular-season games' faints.
         api.MapGet("/leagues/{leagueId:int}/scoreboard", async (
             int leagueId, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
         {
             var league = await db.Leagues.FirstOrDefaultAsync(l => l.Id == leagueId, ct);
             if (league is null) return Results.NotFound();
 
-            var ranked = await Standings.RankAsync(db, leagueId, ct);
+            var ranked = await Standings.RankAsync(db, leagueId, ct, includePlayoffs: false);
 
             // The caller's own team, so the client can highlight their standings row
             // and their mons in the leaderboards.
             var myTeamId = ranked.FirstOrDefault(t => t.CoachId == me.DiscordId())?.TeamId;
             var avatars = await TeamAvatarsAsync(db, ranked.Select(t => (t.TeamId, t.CoachId)), ct);
 
-            // Every played mon in the league, with the raw fields the leaderboards and
-            // each team's MVP are built from. Mirrors /api/stats.
-            var mons = await db.PokemonStats
-                .Where(s => s.Pick.Team.LeagueId == leagueId && s.GamesPlayed > 0)
+            // Every mon that played a regular-season game, with the raw fields the
+            // leaderboards and each team's MVP are built from. Mirrors /api/stats?playoffs=false.
+            var mons = (await SeasonStats.LoadAsync(db, [leagueId], null, includePlayoffs: false, ct))
                 .Select(s => new
                 {
-                    teamId = s.Pick.TeamId,
-                    pokemon = s.Pick.PokemonEntry.Name,
-                    sprite = s.Pick.PokemonEntry.Sprite,
-                    dex = s.Pick.PokemonEntry.DexNumber,
-                    tier = s.Pick.Tier.ToString(),
-                    tera = s.Pick.TeraType,
-                    trainer = s.Pick.Team.CoachName,
+                    teamId = s.TeamId,
+                    pokemon = s.Pokemon,
+                    sprite = s.Sprite,
+                    dex = s.Dex,
+                    tier = s.Tier,
+                    tera = s.Tera,
+                    trainer = s.Trainer,
                     activeTurns = s.ActiveTurns,
-                    teamTurns = s.Pick.Team.BattleTurns,
-                    k = s.Kills,
-                    d = s.Deaths,
-                    dealt = s.DamageDealtDirect + s.DamageDealtIndirect,
-                    taken = s.DamageTakenDirect + s.DamageTakenIndirect,
+                    teamTurns = s.TeamTurns,
+                    k = s.K,
+                    d = s.D,
+                    dealt = s.DealtDirect + s.DealtIndirect,
+                    taken = s.TakenDirect + s.TakenIndirect,
                     // Non-self team healing: HP restored to ALLIES only (Pollen Puff on
                     // an ally, Life Dew, ally Grassy Terrain). Excludes self-recovery
                     // (Rest/Recover/Leftovers/drain = HpRecovered) and healing given to
                     // enemies (HpHealedEnemy). Matches the Stats tab's "Ally-heal" column
                     // with "Healing to enemies" unchecked.
-                    heal = s.HpHealed,
+                    heal = s.Healed,
                 })
-                .ToListAsync(ct);
+                .ToList();
 
             // Each team's MVP: the mon with the best KO differential (k - d), same
             // measure the team-page MVP badge uses. Only teams that have played

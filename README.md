@@ -231,7 +231,7 @@ rules, settings and pool (none of it drafted) and a fresh draft, refused while a
 is under way. The Stats tab's season filter shows the current season, any past one,
 or all of them combined (one row per coach and mon, tier and team from its latest
 season), and its Playoffs box leaves playoff games out:
-`GET /api/stats?season=<id|all>&playoffs=false`, both optional.
+`GET /api/stats?season=<id|all>&playoffs=false`, both optional. The Scoreboard counts regular-season games only.
 
 **Power rankings.** The Power Rankings tab ranks teams RPI-style
 ([PowerRankings](server/Services/PowerRankings.cs)) over played regular-season games:
