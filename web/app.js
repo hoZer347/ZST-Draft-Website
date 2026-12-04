@@ -3473,7 +3473,29 @@ on('stop-view-as', () => { Auth.stopImpersonating(); location.reload(); });
 // assets, and it cost them a full Discord re-auth every time. Cache-busting is the
 // `?v=` on each asset in index.html; signing out is the Sign out button.
 
+// zst.loomhozer.ca#ZST 4 shows that season's frozen site in place of this one,
+// and changing the fragment swaps between them.
+function showArchive(archive) {
+  document.title = `${archive.name}: Draft League`;
+  const frame = document.createElement('iframe');
+  frame.className = 'archive-frame';
+  frame.title = archive.name;
+  frame.src = archive.url;
+  document.body.replaceChildren(frame);
+}
+
+function watchArchiveFragment(shown) {
+  window.addEventListener('hashchange', () => {
+    const wanted = archiveFor(location.hash, window.DRAFT_CONFIG.archives);
+    if (wanted?.url !== shown?.url) location.reload();
+  });
+}
+
 (async function boot() {
+  const archive = archiveFor(location.hash, window.DRAFT_CONFIG.archives);
+  watchArchiveFragment(archive);
+  if (archive) { showArchive(archive); return; }
+
   // Before anything reads the URL: an admin's ?invite=… is stashed and stripped
   // so it survives the round trip through Discord.
   const invited = !!Auth.captureInvite();

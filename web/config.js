@@ -28,6 +28,12 @@ window.DRAFT_CONFIG = {
       : location.hostname.endsWith('loomhozer.ca')
         ? 'showdown.loomhozer.ca'
         : 'REPLACE-ME.example.com:8787',
+
+  // Past seasons' sites, frozen on their own branch and server, by the URL
+  // fragment that opens them in place: zst.loomhozer.ca#ZST 4.
+  archives: {
+    'ZST 4': location.hostname.endsWith('loomhozer.ca') ? 'https://zst4.loomhozer.ca' : 'http://localhost:5212',
+  },
 };
 
 // There is deliberately no teamId or userId here. Identity comes from the
