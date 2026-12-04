@@ -2978,7 +2978,10 @@ function renderDraftStats() {
   grid.className = 'dstat-grid';
   grid.append(
     monListCard('Instant picks', d.pokemon.instantPicks,
-      'Drafted the moment they were offered, never once passed over.', { count: false }),
+      'Drafted the moment they were offered, never once passed over.',
+      draftStatsSeason === ALL_SEASONS
+        ? { value: (r) => r.times, valueTitle: (n) => `Instant pick in ${n} season${n === 1 ? '' : 's'}` }
+        : { count: false }),
     monListCard('Most rejected', d.pokemon.mostRejected,
       'How many times each mon was offered but passed over.'),
     monListCard('Put Me In Coach!!!', d.pokemon.putMeInCoach,
@@ -3005,6 +3008,8 @@ function monListCard(title, rows, hint, opts = {}) {
   if (!rows || !rows.length) { card.append(muted('None yet.')); return card; }
   const ol = document.createElement('ol');
   ol.className = 'dstat-list';
+  const valueOf = opts.value || ((r) => r.rejections);
+  const valueTitle = opts.valueTitle || ((n) => `Passed over ${n} time${n === 1 ? '' : 's'}`);
   for (const r of rows) {
     const li = document.createElement('li');
     // Highlight mons on the logged-in coach's own team.
@@ -3027,11 +3032,12 @@ function monListCard(title, rows, hint, opts = {}) {
     }
     li.append(who);
 
-    if (opts.count !== false && r.rejections != null) {
+    const n = opts.count === false ? null : valueOf(r);
+    if (n != null) {
       const val = document.createElement('span');
       val.className = 'dstat-value';
-      val.textContent = `×${r.rejections}`;
-      val.title = `Passed over ${r.rejections} time${r.rejections === 1 ? '' : 's'}`;
+      val.textContent = `×${n}`;
+      val.title = valueTitle(n);
       li.append(val);
     }
     ol.append(li);
