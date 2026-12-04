@@ -101,9 +101,9 @@ public class SeasonsTests : DraftScenarioBase
         rows.EnumerateArray().Single(r => r.GetProperty("pokemon").GetString() == "Pikachu");
 
     [Fact]
-    public async Task Stats_show_the_current_season_by_default_a_past_one_by_id_and_every_season_combined()
+    public async Task Stats_show_the_current_season_by_default_a_past_one_by_id_and_every_season_side_by_side()
     {
-        int oldId;
+        int oldId, currentId;
         using (var scope = Factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -113,7 +113,7 @@ public class SeasonsTests : DraftScenarioBase
             await PlayAsync(db, recorder, old);
             var current = await SeedLeagueAsync(db, NewSeason, Tier.S);
             await PlayAsync(db, recorder, current);
-            oldId = old.LeagueId;
+            (oldId, currentId) = (old.LeagueId, current.LeagueId);
         }
         var client = await Factory.SignedInAsAsync(Coach);
 
@@ -121,22 +121,24 @@ public class SeasonsTests : DraftScenarioBase
         Assert.Equal(1, Int(now, "gp"));
         Assert.Equal("S", Str(now, "tier"));
         Assert.Equal($"Alice {NewSeason}", Str(now, "team"));
+        Assert.Equal((currentId, NewSeason), (Int(now, "seasonId"), Str(now, "season")));
 
         var past = PikachuRow(await client.GetFromJsonAsync<JsonElement>($"/api/stats?season={oldId}"));
         Assert.Equal(2, Int(past, "gp"));
         Assert.Equal(2, Int(past, "k"));
         Assert.Equal("C", Str(past, "tier"));
+        Assert.Equal((oldId, OldSeason), (Int(past, "seasonId"), Str(past, "season")));
 
-        var all = await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all");
-        Assert.Equal(2, all.GetArrayLength());
-        var both = PikachuRow(all);
-        Assert.Equal(3, Int(both, "gp"));
-        Assert.Equal(3, Int(both, "k"));
-        Assert.Equal(3, Int(both, "w"));
-        Assert.Equal(3 * LogTurns, Int(both, "teamTurns"));
-        Assert.Equal("S", Str(both, "tier"));
-        Assert.Equal($"Alice {NewSeason}", Str(both, "team"));
-        Assert.True(both.GetProperty("mine").GetBoolean());
+        var all = (await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all")).EnumerateArray().ToList();
+        Assert.Equal(4, all.Count);
+        var pikachus = all.Where(r => Str(r, "pokemon") == "Pikachu").ToDictionary(r => Str(r, "season")!);
+        var then = pikachus[OldSeason];
+        Assert.Equal((oldId, 2, 2, 2, 2 * LogTurns), (Int(then, "seasonId"), Int(then, "gp"), Int(then, "k"), Int(then, "w"), Int(then, "teamTurns")));
+        Assert.Equal(("C", $"Alice {OldSeason}"), (Str(then, "tier"), Str(then, "team")));
+        var latest = pikachus[NewSeason];
+        Assert.Equal((currentId, 1, 1, 1, LogTurns), (Int(latest, "seasonId"), Int(latest, "gp"), Int(latest, "k"), Int(latest, "w"), Int(latest, "teamTurns")));
+        Assert.Equal(("S", $"Alice {NewSeason}"), (Str(latest, "tier"), Str(latest, "team")));
+        Assert.All(pikachus.Values, row => Assert.True(row.GetProperty("mine").GetBoolean()));
     }
 
     [Fact]
@@ -311,7 +313,7 @@ public class SeasonsTests : DraftScenarioBase
     }
 
     [Fact]
-    public async Task Combined_stats_take_a_mons_tier_and_team_from_its_latest_season_not_its_highest_id()
+    public async Task Under_every_season_a_past_season_added_later_keeps_its_own_rows_tier_and_team()
     {
         using (var scope = Factory.Services.CreateScope())
         {
@@ -323,11 +325,38 @@ public class SeasonsTests : DraftScenarioBase
         }
         var client = await Factory.SignedInAsAsync(Coach);
 
-        var both = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all"));
+        var pikachus = (await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all")).EnumerateArray()
+            .Where(r => Str(r, "pokemon") == "Pikachu").ToDictionary(r => Str(r, "season")!);
 
-        Assert.Equal(2, Int(both, "gp"));
-        Assert.Equal("S", Str(both, "tier"));
-        Assert.Equal($"Alice {NewSeason}", Str(both, "team"));
+        Assert.Equal([ImportedSeason, NewSeason], pikachus.Keys.Order());
+        var past = pikachus[ImportedSeason];
+        Assert.Equal((1, "C", $"Alice {ImportedSeason}"), (Int(past, "gp"), Str(past, "tier"), Str(past, "team")));
+        var now = pikachus[NewSeason];
+        Assert.Equal((1, "S", $"Alice {NewSeason}"), (Int(now, "gp"), Str(now, "tier"), Str(now, "team")));
+    }
+
+    [Fact]
+    public async Task Leaving_playoffs_out_under_every_season_takes_each_seasons_own_playoff_games_off()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var (current, imported) = await SeedCurrentThenImportedAsync(db);
+            await PlayAsync(db, recorder, current);
+            await PlayAsync(db, recorder, current, playoffRound: 1);
+            await PlayAsync(db, recorder, imported, playoffRound: 1);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var with = (await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all")).EnumerateArray()
+            .Where(r => Str(r, "pokemon") == "Pikachu").ToDictionary(r => Str(r, "season")!, r => Int(r, "gp"));
+        var without = (await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all&playoffs=false")).EnumerateArray()
+            .Where(r => Str(r, "pokemon") == "Pikachu").ToDictionary(r => Str(r, "season")!, r => Int(r, "gp"));
+
+        Assert.Equal((2, 1), (with[NewSeason], with[ImportedSeason]));
+        Assert.Equal(1, without[NewSeason]);
+        Assert.DoesNotContain(ImportedSeason, without.Keys);
     }
 
     [Fact]

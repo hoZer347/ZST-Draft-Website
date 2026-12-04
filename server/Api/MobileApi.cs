@@ -231,7 +231,7 @@ public static class MobileApi
 
         // Accrued battle stats for every drafted mon that has played, scraped from
         // the replays. `season` is a league id or "all"; omitted, the current season.
-        // One row per pick, or per coach and mon when seasons are combined.
+        // One row per pick, each with its season.
         api.MapGet("/stats", async (string? season, bool? playoffs, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
         {
             var leagueIds = await SeasonStats.LeagueIdsAsync(db, season, ct);
@@ -249,6 +249,8 @@ public static class MobileApi
                 mine = r.Mine,
                 trainer = r.Trainer,
                 team = r.Team,
+                seasonId = r.LeagueId,
+                season = r.LeagueName,
                 activeTurns = r.ActiveTurns,
                 playedTurns = r.PlayedTurns,
                 teamTurns = r.TeamTurns,
