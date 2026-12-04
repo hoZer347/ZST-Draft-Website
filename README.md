@@ -35,6 +35,7 @@ tunnel maps them to public subdomains:
 | Public URL | Local | Serves |
 | --- | --- | --- |
 | `dev.loomhozer.ca` / `zst.loomhozer.ca` | `:5211` | web app + REST API (same-origin, no CORS) |
+| `zst4.loomhozer.ca` | `:5212` | the ZST 4 archive, shown in place at `zst.loomhozer.ca#ZST 4` (see [DEPLOY.md](DEPLOY.md)) |
 | `showdown.loomhozer.ca` | `:8787` | the Showdown battle server |
 | `play.loomhozer.ca` | `:8791` | the self-hosted Showdown client + Teambuilder |
 | `loomhozer.ca` / `www.loomhozer.ca` | `:8082` | the personal site (a separate repo, `Desktop\Website`) |

@@ -9,6 +9,7 @@ that box and keep the processes up."
 | Process | Local | Public (Cloudflare tunnel `loom-tunnel`) |
 | --- | --- | --- |
 | .NET server (web app + API + SignalR) | `:5211` | `dev.loomhozer.ca`, `zst.loomhozer.ca` |
+| ZST 4 archive (the `ZST-4` branch, `Desktop\ZST 4`) | `:5212` | `zst4.loomhozer.ca` |
 | Showdown battle server (`battle-server`) | `:8787` | `showdown.loomhozer.ca` |
 | Showdown client / Teambuilder | `:8791` | `play.loomhozer.ca` |
 | pay-page (unrelated project, `C:\Users\3hoze\pay-page`) | `:8080` | `justfuckingpayme.com`, `www.justfuckingpayme.com` |
@@ -68,6 +69,18 @@ deploy there. `restart-node.ps1 <port>` restarts the Node servers (:8787, :8791)
 way, through a `.node-restart-requested` flag. Config/appsettings-only changes still
 need `deploy-run.ps1` (config lives in `run/` too) but no `dotnet build`. See CLAUDE.md
 for the full handshake and the `.server-paused` caveat.
+
+### The ZST 4 archive
+
+`zst.loomhozer.ca#ZST 4` shows Season 4 as it ran: the page sees the fragment and fills
+the window with an iframe of `zst4.loomhozer.ca` (`archives` in `web/config.js`). That is
+the `ZST-4` branch checked out in `Desktop\ZST 4`, beside this repo
+([archive-site.ps1](server/archive-site.ps1)), running `run\DraftLeagueArchive.exe` on
+:5212 with its own copy of the Season 4 Final database. Its `battle-server\client` is a
+junction to this repo's. The watchdog keeps it up once that exe exists. Promote an
+archive build with `deploy-run.ps1 -Archive`, which pauses only the archive
+(`.archive-paused`). The branch turns its daily snapshots off (`Snapshots:Daily`), since
+they would overwrite the live league's under the same names.
 
 `deploy-live.ps1` takes the watchdog, `config.yml` and the Node servers live. The watchdog
 stamps each launch in `server/.live` with its pid, start time and code hash. The script
