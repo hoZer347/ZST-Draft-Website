@@ -34,6 +34,9 @@ Sheet ids, Discord ids, message links and anything said in chat stay in the data
   discord/swaps-<slug>.json      by hand: roster changes after the draft
   discord/timeline.json          by hand: dates, playoff series and rulings, each with its message link
   replays/cache/                 every replay downloaded once: <id>.json, .log, .html, _index.json
+  pastes/cache/                  every pokepaste downloaded once: <id>.json
+  pastes/screenshots/            #pastes screenshots transcribed: <message id>.txt
+  pastes/pastes.json, report.md  every team paste kept, the games each was used in, and the gaps
   backups/                       a copy of the live database taken before each import
 ```
 
@@ -54,6 +57,8 @@ Sheet ids, Discord ids, message links and anything said in chat stay in the data
 - `players.py`: `players.json`.
 - `assemble.py`: stage 3 for every season with a `sheet.json` (or the slugs given), built by `season_sources.py`
   (the sources and the pool), `season_draft.py` (picks, skips, turn order) and `season_matches.py` (games, replays).
+- `pastes_download.py`: every pokepaste linked in `#pastes`, `#match-results` and the sheets, into `pastes/cache/`.
+- `pastes_match.py <database.db>`: `pastes/pastes.json` and `pastes/report.md` (see Team pastes).
 - `check_stats.py <database.db> <slug>...`: after an import, the site's per-mon games, kills and deaths against the
   sheet's own scrape.
 
@@ -235,3 +240,24 @@ python tools/history/check_stats.py server/verify.db zst-1
 
 The import replaces only its own season and can be run again. It refuses the whole file, naming every problem,
 when a replay's outcome disagrees with the declared result or a mon is not in the pool.
+
+## Team pastes
+
+Every pokepaste posted in `#pastes` is a paste, plus any that only `#match-results` or a sheet names. A team posted
+as a `#pastes` screenshot is one once transcribed by hand to `pastes/screenshots/<message id>.txt` (a Showdown
+export; `discord_attachments.py` saves the image). The same team posted twice is two pastes. `pastes_match.py` reads a copy of the database, never writes it, and links each game
+side to the paste of the six its replay shows (a mon's form or mega counts as the mon):
+
+- `team`: the coach's own posting, or anyone's within 48 hours of the game, nearest first; one game per posting.
+- `results` / `sheet`: the paste the `#match-results` row or the sheet gives that game, preferred over time.
+- `again`: the same six posted again beside a game that already has one.
+- `reused`: a side still empty takes its coach's earlier posting of the same six.
+- `time`: a game with no replay takes the coach's one posting from 12 hours before to 72 after it that fits the
+  roster, and none when there are several.
+
+A paste is discarded (listed with why, never stored) when it was never fetched, holds fewer than six sets, or
+was replaced by the same person within an hour by the same team or by the one a game used. `report.md` lists every
+side with no paste and why, every discard, every paste no game used, and every link over 24 hours from its game.
+
+Import on the copy first, as above, then on live once approved: `POST /api/admin/pastes/import`. It links a
+paste to a match by season, week, playoff slot and coaches, so a season import re-links that season by itself.

@@ -162,6 +162,37 @@ auto-reported from the Showdown server to `/api/showdown/report`, scored, and sc
 into stats by [ReplayStatsScraper](server/Services/ReplayStatsScraper.cs). See the
 README for that pipeline.
 
+## Team pastes
+
+Every team export a coach used, kept per season ([TeamPasteStore](server/Services/TeamPasteStore.cs)):
+
+- **TeamPaste**: one export, with its `Source` (`Discord`, `Sheet`, `MatchResults`, or
+  `Battle` for the teams a recorded match was played with), a unique `SourceKey`, the
+  coach (`CoachId`, `CoachName`), who posted it and when (`AuthorId`, `AuthorName`,
+  `PostedAt`), `Url` (none for a transcribed screenshot), `Title`, `Label`, `MessageUrl` and the verbatim `Export`.
+- **TeamPasteSet**: one mon of the export, parsed: `Slot`, `Species`, `SpeciesId` (a
+  leading Mega/Primal becomes the suffix form, `slowbromega`), `BaseSpeciesId` (no form
+  or mega), item, ability, Tera type, nature, EVs, IVs, level, moves and its `Text`.
+- **TeamPasteGame**: the pastes brought to a match side (`home`/`away`), `How` it was
+  tied (`Team`, `Results`, `Sheet`, `Again`, `Reused`, `Time`, `Battle`); unique per
+  paste, match and side. Deleting a match drops its links, not the paste.
+
+The collected pastes come from `<data root>/pastes/pastes.json` (written by
+`tools/history/pastes_match.py`; the data root is the parent of `History:Root`). An
+import upserts each paste by key, deletes collected pastes the file no longer lists, and
+links each game to its match by season, week, playoff round and slot, both coaches and
+the game's position among those matches. It also re-runs after a snapshot restore and a
+history import. Battle pastes (`battle:<matchId>:<side>`) follow the matches' exports and
+are synced on every recorded report and season reset.
+
+| Method | Route | Who |
+| --- | --- | --- |
+| POST | `/api/admin/pastes/import` | admin; 404 without the file, 400 on bad JSON or schema |
+| GET | `/api/pastes?season=&coach=&species=&matchId=&source=` | any signed-in |
+
+`season` is a league name or id, `coach` a Discord id, `species` matches any set's
+species or base species.
+
 ## Frontend layout conventions
 
 - **No page-level horizontal scrollbar at any width.** The root clips horizontal
