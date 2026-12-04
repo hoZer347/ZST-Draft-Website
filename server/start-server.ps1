@@ -18,6 +18,7 @@ $alive = Join-Path $root '.watchdog.alive'
 $watch = Join-Path $root 'keep-server-up.ps1'
 . (Join-Path $root 'port-check.ps1')
 . (Join-Path $root 'live-code.ps1')
+. (Join-Path $root 'archive-site.ps1')
 
 Write-Host "Draft League: booting the local stack" -ForegroundColor Cyan
 Write-Host "  root: $root"
@@ -28,12 +29,16 @@ if (Test-Path $pause) {
     Remove-Item $pause -Force
     Write-Host "  cleared a stale .server-paused flag" -ForegroundColor Yellow
 }
+if (Test-Path $archivePause) {
+    Remove-Item $archivePause -Force
+    Write-Host "  cleared a stale .archive-paused flag" -ForegroundColor Yellow
+}
 
 # deploy-run.ps1 hands its deploy here when it can't reach a session-0 stack.
 $deploy = Join-Path $root '.deploy-requested'
 if (Test-Path $deploy) {
     try {
-        & (Join-Path $root 'deploy-run.ps1')
+        & (Join-Path $root 'deploy-run.ps1') -Archive:((Get-Content $deploy -Raw) -match 'archive')
     } catch {
         Write-Host "  requested deploy failed: $($_.Exception.Message)" -ForegroundColor Red
     } finally {

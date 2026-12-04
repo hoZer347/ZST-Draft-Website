@@ -82,11 +82,14 @@ $global:stub = @{ Killed = @(); ExitCode = 0 }
 
 function global:taskkill { $global:stub.Killed += ,$args[-1]; $global:LASTEXITCODE = $global:stub.ExitCode }
 function global:taskkill.exe { taskkill @args }
-function global:Stop-Process { $global:stub.Killed += ,'Stop-Process' }
+function global:Stop-Process {
+    param([Parameter(ValueFromPipeline)]$InputObject, $Id, [switch]$Force)
+    process { $global:stub.Killed += ,$(if ($InputObject.Name) { $InputObject.Name } else { 'Stop-Process' }) }
+}
 function global:Get-WmiObject { $global:stub.Nodes }
 function global:Get-CimInstance { $global:stub.Nodes }
 function global:Get-Process {
-    param($Id, $ErrorAction, $Name)
+    param($Name, $Id, $ErrorAction)
     if ($Name) { return @($global:stub.Processes | Where-Object { $_.Name -eq $Name }) }
     if ($Id -eq $PID) { return [pscustomobject]@{ SessionId = $global:stub.Session } }
     if ($Id) { return @($global:stub.Processes | Where-Object { $_.Id -eq $Id }) }
@@ -326,7 +329,8 @@ try {
         'battle-server\client\caches\pokemon-showdown\dist\sim', '.cloudflared') {
         $null = New-Item -ItemType Directory -Path (Join-Path $tree $dir)
     }
-    foreach ($file in 'keep-server-up.ps1', 'port-check.ps1', 'live-code.ps1', 'deploy-live.ps1', 'start-server.ps1') {
+    foreach ($file in 'keep-server-up.ps1', 'port-check.ps1', 'live-code.ps1', 'deploy-live.ps1', 'start-server.ps1',
+        'archive-site.ps1', 'deploy-run.ps1') {
         Copy-Item (Join-Path $root $file) $treeServer
     }
     Set-Content (Join-Path $treeServer 'port-check.ps1') 'function Test-Listening([int]$port) { & $global:stub.PortAnswers $port }'
@@ -416,6 +420,13 @@ try {
         Assert-That (-not (Test-Path $tunnelRequest)) 'a failed deploy leaves no request behind'
 
         Reset-Deploy
+        $archiveSite = Join-Path $treeServer 'archive-site.ps1'
+        $realArchiveSite = Get-Content $archiveSite -Raw
+        Set-Content $archiveSite "$realArchiveSite " -NoNewline
+        Assert-That ((Get-StaleReason 'watchdog') -like '*changed*') 'an edited archive-site.ps1 makes the watchdog stale'
+        Set-Content $archiveSite $realArchiveSite -NoNewline
+
+        Reset-Deploy
         Set-Content $tunnelConfig 'protocol: quic'
         Assert-That ((Get-StaleReason 'tunnel') -like '*changed*') 'an edited tunnel config makes the tunnel stale'
         $stub.Battles = 1
@@ -463,6 +474,55 @@ try {
         Reset-Deploy
         $stub.PortAnswers = { param($port) $port -ne 8791 }
         Assert-That ((Invoke-Deploy) -eq 1) 'a port that stops answering fails the deploy'
+
+        #region the archive is checked once it is set up
+
+        $archiveRun = Join-Path $sandbox 'ZST 4\server\run'
+        $null = New-Item -ItemType Directory -Path $archiveRun
+        Set-Content (Join-Path $archiveRun 'DraftLeagueArchive.exe') ''
+        try {
+            Reset-Deploy
+            Assert-That ((Invoke-Deploy) -eq 0) 'an answering archive passes'
+
+            Reset-Deploy
+            $stub.PortAnswers = { param($port) $port -ne 5212 }
+            Assert-That ((Invoke-Deploy) -eq 1) 'an archive that stops answering fails the deploy'
+        } finally {
+            Remove-Item (Join-Path $sandbox 'ZST 4') -Recurse -Force
+        }
+
+        Reset-Deploy
+        $stub.PortAnswers = { param($port) $port -ne 5212 }
+        Assert-That ((Invoke-Deploy) -eq 0) 'a missing archive is not checked'
+
+        #endregion
+
+        #region deploy-run.ps1 -Archive leaves the live server alone
+
+        $archiveServer = Join-Path $sandbox 'ZST 4\server'
+        $archiveBuild = Join-Path $archiveServer 'bin\Debug\net9.0'
+        $null = New-Item -ItemType Directory -Path $archiveBuild
+        foreach ($file in 'DraftLeague.Web.dll', 'DraftLeague.Web.exe') { Set-Content (Join-Path $archiveBuild $file) $file }
+        $deployRun = Join-Path $treeServer 'deploy-run.ps1'
+        try {
+            $stub.Killed = @()
+            $stub.Processes = @(
+                [pscustomobject]@{ Name = 'DraftLeagueLive'; Id = $fakeProcessId },
+                [pscustomobject]@{ Name = 'DraftLeagueArchive'; Id = $fakeProcessId + 1 }
+            )
+            & $deployRun -Archive 6>$null
+            Assert-That (($stub.Killed -join ',') -eq 'DraftLeagueArchive') 'only the archive is stopped'
+            Assert-That (Test-Path (Join-Path $archiveServer 'run\DraftLeagueArchive.exe')) 'the archive runs as its own renamed exe'
+            Assert-That (-not (Test-Path (Join-Path $archiveServer 'run\DraftLeagueLive.exe'))) 'the archive never gets the live name'
+            Assert-That (-not (Test-Path (Join-Path $treeServer '.archive-paused'))) 'the archive pause flag is cleared'
+            Assert-That (-not (Test-Path (Join-Path $treeServer '.server-paused'))) 'the live server is never paused'
+            Assert-That (-not (Test-Path (Join-Path $treeServer 'run'))) 'the live run folder is untouched'
+        } finally {
+            $stub.Processes = @()
+            Remove-Item (Join-Path $sandbox 'ZST 4') -Recurse -Force
+        }
+
+        #endregion
 
         #region Start-Stamped never costs the watchdog its pass
 
@@ -534,6 +594,23 @@ try {
             $stub.Nodes = @([pscustomobject]@{ ProcessId = $fakeProcessId; CreationDate = $liveStart.AddSeconds(1) })
             & $boot 6>$null
             Assert-That (($stub.Killed.Count -eq 0) -and ($stub.Started -eq 1)) 'a reused pid is never stopped, and a watchdog starts'
+
+            $realDeployRun = Get-Content $deployRun -Raw
+            Set-Content $deployRun 'param([switch]$Archive) $global:stub.Deploys += ,[bool]$Archive'
+            try {
+                foreach ($target in 'archive', 'live') {
+                    Reset-Boot
+                    $stub.Deploys = @()
+                    Set-Content (Join-Path $treeServer '.deploy-requested') $target
+                    Set-Content (Join-Path $treeServer '.archive-paused') ''
+                    & $boot 6>$null
+                    Assert-That (($stub.Deploys -join ',') -eq "$($target -eq 'archive')") "a $target deploy request runs that deploy"
+                    Assert-That (-not (Test-Path (Join-Path $treeServer '.deploy-requested'))) "a $target deploy request is cleared"
+                    Assert-That (-not (Test-Path (Join-Path $treeServer '.archive-paused'))) 'a stale archive pause flag is cleared at boot'
+                }
+            } finally {
+                Set-Content $deployRun $realDeployRun -NoNewline
+            }
         } finally {
             Remove-Item Function:\Invoke-WebRequest, Function:\Start-Process -ErrorAction SilentlyContinue
         }

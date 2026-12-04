@@ -12,12 +12,13 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 . (Join-Path $root 'port-check.ps1')
 . (Join-Path $root 'live-code.ps1')
+. (Join-Path $root 'archive-site.ps1')
 $probe = Join-Path $battleDir 'scripts\live-probe.js'
 $logf  = Join-Path $root 'keep-server-up.log'
 $alive = Join-Path $root '.watchdog.alive'
 $tunnelRequest = Join-Path $root '.tunnel-restart-requested'
 $names = 'watchdog', 'tunnel', '8787', '8791'
-$livePorts = 5211, 8787, 8791
+$livePorts = @(5211, 8787, 8791) + @(if (Test-Path $archiveExe) { $archivePort })
 $heartbeatLimitSec = 30
 
 function Get-RelaunchCount {

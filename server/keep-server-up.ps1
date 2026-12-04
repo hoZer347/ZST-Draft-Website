@@ -63,6 +63,7 @@ $launches = @{}
 $misses = @{}
 . (Join-Path $root 'port-check.ps1')
 . (Join-Path $root 'live-code.ps1')
+. (Join-Path $root 'archive-site.ps1')
 
 function Start-Stamped([string]$name, [scriptblock]$launch) {
     $hash = ''
@@ -159,6 +160,12 @@ while ($true) {
                     Start-Process -FilePath $node -ArgumentList 'scripts\serve-client.js' -WorkingDirectory $showdownDir -WindowStyle Hidden -PassThru
                 }
             }
+        }
+
+        # Keep the ZST 4 archive up (port 5212). It has its own pause flag, so
+        # deploy-run.ps1 -Archive can unlock its run\ without stopping the live server.
+        if ((Test-Path $archiveExe) -and -not (Test-Path $archivePause)) {
+            $null = Keep-Listening $archivePort "$archiveName archive" { Start-Archive }
         }
 
         # Keep the pay-page server up (port 8080), a separate project served

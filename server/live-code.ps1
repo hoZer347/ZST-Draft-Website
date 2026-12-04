@@ -10,7 +10,7 @@ $clientFiles   = 'scripts\serve-client.js', 'lib\client-shell.js', 'lib\seed-tea
 
 function Get-LiveSources([string]$name) {
     switch ($name) {
-        'watchdog' { foreach ($file in 'keep-server-up.ps1', 'port-check.ps1', 'live-code.ps1') { Get-Item (Join-Path $PSScriptRoot $file) } }
+        'watchdog' { foreach ($file in 'keep-server-up.ps1', 'port-check.ps1', 'live-code.ps1', 'archive-site.ps1') { Get-Item (Join-Path $PSScriptRoot $file) } }
         'tunnel'   { Get-Item $tunnelConfig }
         '8787' {
             foreach ($file in $showdownFiles) { Get-Item (Join-Path $battleDir $file) }
