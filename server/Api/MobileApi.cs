@@ -321,6 +321,9 @@ public static class MobileApi
             // Live admin flag so the client shows admin controls from DB truth,
             // never a stale token.
             var isAdmin = await me.IsAdminAsync(db, ct);
+            // A past season's draft is history: no ready-up and no turn countdown.
+            var current = draft.LeagueId == await Seasons.CurrentIdAsync(db, ct);
+            var avatars = await ScheduleApi.TeamAvatarsAsync(db, draft.League.Teams.Select(t => (t.Id, t.CoachId)), ct);
 
             // Who's readied up for the (not-yet-started) draft, and whether the
             // caller is one of them / may become one.
@@ -330,7 +333,8 @@ public static class MobileApi
                 .Select(p => p.DiscordId)
                 .ToListAsync(ct);
             var myReady = myDiscordId is not null && readyIds.Contains(myDiscordId);
-            var canReady = draft.State == DraftState.NotStarted
+            var canReady = current
+                           && draft.State == DraftState.NotStarted
                            && myDiscordId is not null;
 
             // Progress is measured in actual picks, not order positions: skips and
@@ -349,7 +353,7 @@ public static class MobileApi
             // on the clock now"; null when the caller has no team, the draft isn't
             // running, or the caller's roster is already full (no turn is coming).
             int? picksUntilMyTurn = null;
-            if (myTeamId is not null && draft.State == DraftState.Running)
+            if (current && myTeamId is not null && draft.State == DraftState.Running)
             {
                 var remaining = draft.League.Teams.ToDictionary(
                     t => t.Id, t => slotsPerRoster - draft.Picks.Count(p => p.TeamId == t.Id));
@@ -371,6 +375,7 @@ public static class MobileApi
                 draft.LeagueId,
                 league = draft.League.Name,
                 state = draft.State.ToString(),
+                current,
                 pickNumber = Math.Min(picksMade + 1, totalPicks),
                 totalPicks,
                 onClockTeamId = onClock,
@@ -396,7 +401,7 @@ public static class MobileApi
                 // owe, the client renders per-team roster columns from this.
                 teams = draft.League.Teams.Select(t => new
                 {
-                    t.Id, t.Name, t.CoachName, t.CoachId, t.SkipsRemaining,
+                    t.Id, t.Name, t.CoachName, t.CoachId, t.SkipsRemaining, avatarUrl = avatars[t.Id],
                 }),
                 tierRules = draft.League.TierRules
                     .OrderBy(r => r.Tier)
