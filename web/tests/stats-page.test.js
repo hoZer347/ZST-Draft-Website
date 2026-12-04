@@ -34,7 +34,7 @@ const PICKS = [
   pick('Pikachu', ZST_1, 'alice', 'A', { gp: 4, k: 5, d: 2, w: 3, l: 1 }),
   pick('Snorlax', ZST_1, 'bob', 'S', { gp: 5, k: 2, d: 4, w: 2, l: 3 }),
   pick('Pikachu', ZST_3, 'bob', 'B', { gp: 2, k: 1, d: 2, w: 0, l: 2 }),
-  pick('Eevee', ZST_3, 'alice', 'C', { gp: 2, k: 0, d: 4, w: 0, l: 2 }),
+  pick('Eevee', ZST_3, 'alice', 'C', { gp: 2, k: 0, d: 4, w: 0, l: 2, currentTier: 'B' }),
   pick('Pikachu', ZST_4, 'alice', 'A', { gp: 3, k: 4, d: 1, w: 2, l: 1 }),
   pick('Gengar', ZST_4, 'bob', 'B', { gp: 1, k: 4, d: 0, w: 1, l: 0 }),
 ];
@@ -207,6 +207,33 @@ test('a combined row takes its tier from the newest season it was used in', asyn
 
   const [pikachu] = table(page).rendered.children[1].children;
   assert.equal(pikachu.classList.contains('tier--A'), true);
+});
+
+const rowOf = (page, pokemon) =>
+  table(page).rendered.children[1].children.find((tr) => tr.textContent.includes(pokemon));
+
+test('a combined row takes the most recent tier, a season row the tier it had then', async () => {
+  const page = await statsPage();
+
+  await choose(page, SEASON_FILTER, ALL);
+  assert.equal(rowOf(page, 'Eevee').classList.contains('tier--B'), true);
+
+  await choose(page, COMBINE, false);
+  assert.equal(rowOf(page, 'Eevee').classList.contains('tier--C'), true);
+
+  await choose(page, SEASON_FILTER, String(ZST_3.id));
+  assert.equal(rowOf(page, 'Eevee').classList.contains('tier--C'), true);
+});
+
+test('the Tier filter matches a combined row by its most recent tier', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+
+  await choose(page, TIER_FILTER, 'B');
+  assert.equal(cells(page, 'Pokémon').some(([name]) => name === 'Eevee'), true);
+
+  await choose(page, TIER_FILTER, 'C');
+  assert.equal(cells(page, 'Pokémon').some(([name]) => name === 'Eevee'), false);
 });
 
 test('the Trainer and Tier filters narrow the picks before they are combined', async () => {

@@ -67,7 +67,8 @@
   }
 
   // One row per Pokemon: counters summed over every instance, the other fields from the
-  // newest season's row, no trainer or team, and the seasons it was used in, oldest first.
+  // newest season's row except the most recent tier (currentTier), no trainer or team,
+  // and the seasons it was used in, oldest first.
   function combineByPokemon(rows, newestFirstIds) {
     const groups = new Map();
     for (const row of rows) {
@@ -86,6 +87,7 @@
         combined[counter] = group.reduce((sum, row) => sum + (row[counter] ?? 0), 0);
       return {
         ...combined,
+        tier: newest.currentTier ?? newest.tier,
         trainer: null,
         team: null,
         teamId: null,

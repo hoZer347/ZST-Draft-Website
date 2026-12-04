@@ -2412,11 +2412,12 @@ function renderStats() {
   const combined = statsCombined();
   if (combined && statsSort.key === 'trainer') statsSort = DEFAULT_STATS_SORT;
   const { key, dir } = statsSort;
+  const byTier = (r) => statsFilter.tier === 'all' || r.tier === statsFilter.tier;
   const narrowed = statsData.filter((r) =>
-    (statsFilter.tier === 'all' || r.tier === statsFilter.tier) &&
+    (combined || byTier(r)) &&
     (statsFilter.trainer === 'all' || r.trainer === statsFilter.trainer));
   const seasonIds = statsSeasonIds();
-  const filtered = combined ? combineByPokemon(narrowed, seasonIds).map(statsRow) : narrowed;
+  const filtered = combined ? combineByPokemon(narrowed, seasonIds).map(statsRow).filter(byTier) : narrowed;
   const frozen = STAT_COLS.filter((c) => FROZEN_STAT_KEYS.includes(c.key) && !(combined && c.key === 'trainer'));
   const columns = [...frozen, ...orderColumns(MOVABLE_STAT_COLS, statsColumnOrder)];
   const rows = filtered.sort((a, b) => {
@@ -2428,7 +2429,6 @@ function renderStats() {
   });
 
   const total = !combined ? statsData.length
-    : narrowed.length === statsData.length ? filtered.length
     : combineByPokemon(statsData, seasonIds).length;
   $('stats-summary').textContent = total !== filtered.length
     ? `${filtered.length} of ${total} mons · sort by any column`

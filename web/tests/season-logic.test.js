@@ -136,6 +136,15 @@ test('a combined row looks like the Pokemon did in the newest season it was used
   assert.deepEqual([pikachu.tier, pikachu.tera, pikachu.sprite, pikachu.dex, pikachu.dexNumber], ['S', null, 'new', 2, 2]);
 });
 
+test('a combined row takes the most recent tier, not the tier of its newest pick', () => {
+  const rows = [
+    statRow('Cloyster', ZST_1, 'alice', 1, { tier: 'C', currentTier: 'B' }),
+    statRow('Cloyster', ZST_2, 'bob', 1, { tier: 'C', currentTier: 'B' }),
+  ];
+
+  assert.equal(combineByPokemon(rows, NEWEST_FIRST)[0].tier, 'B');
+});
+
 test('a season the list does not know counts as the oldest', () => {
   const rows = [statRow('Pikachu', UNLISTED_SEASON, 'alice', 1, { tier: 'S' }), statRow('Pikachu', ZST_1, 'bob', 1, { tier: 'B' })];
 
