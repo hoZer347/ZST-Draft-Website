@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DraftLeague.Web.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,10 +9,29 @@ namespace DraftLeague.Web.Services;
 /// stored replay + captured team builds), shared by the download endpoint and the
 /// daily auto-snapshot background job. The restore endpoint reads exactly this shape.
 /// </summary>
-public static class SeasonSnapshot
+public static partial class SeasonSnapshot
 {
+    private const string FilePrefix = "draft-snapshot-league";
+    private const string DateFormat = "yyyy-MM-dd";
+
+    [GeneratedRegex("[^a-z0-9]+")]
+    private static partial Regex NonSlugRun();
+
+    /// <summary>The label trimmed, or null when it is blank.</summary>
+    public static string? CleanLabel(string? label) => string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+
+    /// <summary>
+    /// The snapshot's file name: named by its label when it has one (so a labelled
+    /// archive is never overwritten by a daily save), else by the Eastern date.
+    /// </summary>
+    public static string FileName(int leagueId, string? label, DateTime easternNow)
+    {
+        var slug = NonSlugRun().Replace(CleanLabel(label)?.ToLowerInvariant() ?? "", "-").Trim('-');
+        return $"{FilePrefix}{leagueId}-{(slug.Length > 0 ? slug : easternNow.ToString(DateFormat))}.json";
+    }
+
     /// <returns>The snapshot object (JSON-serialisable), or null if the league is gone.</returns>
-    public static async Task<object?> BuildAsync(AppDbContext db, int leagueId, CancellationToken ct = default)
+    public static async Task<object?> BuildAsync(AppDbContext db, int leagueId, string? label = null, CancellationToken ct = default)
     {
         var league = await db.Leagues.FirstOrDefaultAsync(l => l.Id == leagueId, ct);
         if (league is null) return null;
@@ -40,7 +60,8 @@ public static class SeasonSnapshot
 
         return new
         {
-            league = league.Name, leagueId, capturedAt = DateTimeOffset.UtcNow,
+            league = league.Name, leagueId, label = CleanLabel(label), capturedAt = DateTimeOffset.UtcNow,
+            fileName = FileName(leagueId, label, SnapshotScheduler.EasternNow()),
             teams, picks, matches,
         };
     }

@@ -45,6 +45,9 @@ public class SnapshotScheduler(IServiceProvider services, ILogger<SnapshotSchedu
         return delay > TimeSpan.Zero ? delay : TimeSpan.FromMinutes(1);
     }
 
+    /// <summary>The current US Eastern wall-clock time.</summary>
+    public static DateTime EasternNow() => TimeZoneInfo.ConvertTime(DateTime.UtcNow, EasternTz());
+
     private static TimeZoneInfo EasternTz()
     {
         try { return TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"); } // Windows id
@@ -61,13 +64,13 @@ public class SnapshotScheduler(IServiceProvider services, ILogger<SnapshotSchedu
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var leagueIds = await db.Leagues.Select(l => l.Id).ToListAsync(ct);
-        var stamp = TimeZoneInfo.ConvertTime(DateTime.UtcNow, EasternTz()).ToString("yyyy-MM-dd");
+        var easternNow = EasternNow();
         var written = new List<string>();
         foreach (var id in leagueIds)
         {
-            var snap = await SeasonSnapshot.BuildAsync(db, id, ct);
+            var snap = await SeasonSnapshot.BuildAsync(db, id, ct: ct);
             if (snap is null) continue;
-            var path = Path.Combine(Folder, $"draft-snapshot-league{id}-{stamp}.json");
+            var path = Path.Combine(Folder, SeasonSnapshot.FileName(id, null, easternNow));
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(snap, Json), ct);
             written.Add(path);
         }

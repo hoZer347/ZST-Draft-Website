@@ -218,12 +218,12 @@ public static class ScheduleApi
 
         // A snapshot of the season so far, for archiving/backup: every team's draft
         // picks, and every match's stored replay + captured team builds. Admin-only;
-        // the client downloads it as a JSON file.
+        // the client downloads it as a JSON file, named by the optional label.
         api.MapGet("/leagues/{leagueId:int}/snapshot", async (
-            int leagueId, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
+            int leagueId, string? label, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
-            var snap = await SeasonSnapshot.BuildAsync(db, leagueId, ct);
+            var snap = await SeasonSnapshot.BuildAsync(db, leagueId, label, ct);
             return snap is null ? Results.NotFound() : Results.Ok(snap);
         });
 

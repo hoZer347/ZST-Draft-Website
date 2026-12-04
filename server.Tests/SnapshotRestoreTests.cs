@@ -288,6 +288,50 @@ public class SnapshotRestoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Labelled_snapshot_carries_its_label_and_file_name_and_still_restores()
+    {
+        var leagueId = await SeedAsync(matchCount: 3, played: 2);
+        var admin = await AdminAsync();
+
+        var snap = await admin.GetFromJsonAsync<JsonElement>(
+            $"/api/leagues/{leagueId}/snapshot?label={Uri.EscapeDataString("  ZST Season 4 Final ")}");
+        Assert.Equal("ZST Season 4 Final", snap.GetProperty("label").GetString());
+        Assert.Equal($"draft-snapshot-league{leagueId}-zst-season-4-final.json", snap.GetProperty("fileName").GetString());
+
+        var r = await RestoreAsync(admin, leagueId, snap);
+        Assert.Equal(2, r.GetProperty("recorded").GetInt32());
+        var facts = await DbFactsAsync(leagueId);
+        Assert.Equal((2, 4, 2, 2), (facts.Teams, facts.Picks, facts.PlayedMatches, facts.HomeWins));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Unlabelled_snapshot_has_no_label_and_a_dated_file_name(string? label)
+    {
+        var leagueId = await SeedAsync(matchCount: 1, played: 0);
+        var admin = await AdminAsync();
+        var query = label is null ? "" : $"?label={Uri.EscapeDataString(label)}";
+
+        var snap = await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{leagueId}/snapshot{query}");
+        Assert.Equal(JsonValueKind.Null, snap.GetProperty("label").ValueKind);
+        Assert.Matches($@"^draft-snapshot-league{leagueId}-\d{{4}}-\d{{2}}-\d{{2}}\.json$", snap.GetProperty("fileName").GetString());
+    }
+
+    [Theory]
+    [InlineData("ZST Season 4 Final", "draft-snapshot-league1-zst-season-4-final.json")]
+    [InlineData("--Playoffs: Week 12!--", "draft-snapshot-league1-playoffs-week-12.json")]
+    [InlineData("Pokémon", "draft-snapshot-league1-pok-mon.json")]
+    [InlineData("!!!", "draft-snapshot-league1-2026-12-03.json")]
+    [InlineData(null, "draft-snapshot-league1-2026-12-03.json")]
+    public void File_name_is_the_label_slug_or_the_eastern_date(string? label, string expected)
+    {
+        var easternNow = new DateTime(2026, 12, 3, 23, 59, 0);
+        Assert.Equal(expected, SeasonSnapshot.FileName(1, label, easternNow));
+    }
+
+    [Fact]
     public async Task Restore_requires_admin()
     {
         var leagueId = await SeedAsync(matchCount: 1, played: 1);
