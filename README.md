@@ -246,6 +246,8 @@ per pick. Its headers after Trainer drag to reorder, and Reset restores every se
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
 under All, Instant picks counts the seasons it was drafted without one.
+A mon shown across seasons (a combined row, Draft Stats under All) takes its tier from
+the newest pool that lists it; one season's row keeps the tier it had then.
 The Scoreboard counts regular-season games only.
 
 **Past seasons.** A season played before the site existed is imported from a folder
