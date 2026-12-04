@@ -179,6 +179,64 @@ public class SeasonsTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task Leaving_the_regular_season_out_keeps_only_the_playoff_games_and_their_turns()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var s = await SeedLeagueAsync(db, NewSeason);
+            await PlayAsync(db, recorder, s);
+            await PlayAsync(db, recorder, s, playoffRound: 1);
+            await PlayAsync(db, recorder, s, playoffRound: 1);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var playoffs = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats?regular=false"));
+
+        Assert.Equal(2, Int(playoffs, "gp"));
+        Assert.Equal(2, Int(playoffs, "k"));
+        Assert.Equal(2, Int(playoffs, "w"));
+        Assert.Equal(2 * LogTurns, Int(playoffs, "teamTurns"));
+        Assert.Equal(2 * LogTurns, Int(playoffs, "playedTurns"));
+    }
+
+    [Fact]
+    public async Task A_mon_that_only_played_the_regular_season_is_left_off_without_it()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var s = await SeedLeagueAsync(db, NewSeason);
+            await PlayAsync(db, recorder, s);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var rows = await client.GetFromJsonAsync<JsonElement>("/api/stats?regular=false");
+
+        Assert.Equal(0, rows.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Leaving_both_the_regular_season_and_playoffs_out_lists_nothing()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var s = await SeedLeagueAsync(db, NewSeason);
+            await PlayAsync(db, recorder, s);
+            await PlayAsync(db, recorder, s, playoffRound: 1);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var rows = await client.GetFromJsonAsync<JsonElement>("/api/stats?regular=false&playoffs=false");
+
+        Assert.Equal(0, rows.GetArrayLength());
+    }
+
+    [Fact]
     public async Task A_mon_that_only_played_playoffs_is_left_off_without_them()
     {
         using (var scope = Factory.Services.CreateScope())

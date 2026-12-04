@@ -231,13 +231,26 @@ public static class MobileApi
 
         // Accrued battle stats for every drafted mon that has played, scraped from
         // the replays. `season` is a league id or "all"; omitted, the current season.
-        // One row per pick, each with its season.
-        api.MapGet("/stats", async (string? season, bool? playoffs, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
+        // `regular` and `playoffs` leave those games out when false. One row per
+        // pick, each with its season.
+        api.MapGet("/stats", async (
+            string? season,
+            bool? regular,
+            bool? playoffs,
+            ClaimsPrincipal me,
+            AppDbContext db,
+            CancellationToken ct) =>
         {
             var leagueIds = await SeasonStats.LeagueIdsAsync(db, season, ct);
             if (leagueIds is null) return Results.NotFound();
 
-            var rows = await SeasonStats.LoadAsync(db, leagueIds, me.DiscordId(), playoffs ?? true, ct);
+            var rows = await SeasonStats.LoadAsync(
+                db,
+                leagueIds,
+                me.DiscordId(),
+                regular ?? true,
+                playoffs ?? true,
+                ct);
             return Results.Ok(rows.Select(r => new
             {
                 pokemon = r.Pokemon,

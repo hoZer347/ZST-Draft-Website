@@ -386,7 +386,7 @@ public static class ScheduleApi
 
             // Every mon that played a regular-season game, with the raw fields the
             // leaderboards and each team's MVP are built from. Mirrors /api/stats?playoffs=false.
-            var mons = (await SeasonStats.LoadAsync(db, [leagueId], null, includePlayoffs: false, ct))
+            var mons = (await SeasonStats.LoadAsync(db, [leagueId], null, includePlayoffs: false, ct: ct))
                 .Select(s => new
                 {
                     teamId = s.TeamId,

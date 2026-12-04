@@ -153,7 +153,7 @@ two coaches unless someone stood in) and `HomePlayerName`/`AwayPlayerName` (the
 Showdown names on the log).
 **PlayoffStat** holds the same counters for playoff games alone and
 `Team.PlayoffBattleTurns` the playoff share of `BattleTurns`, so stats without
-playoffs are the total less that share. Playoffs add
+playoffs are the total less that share, and playoffs alone are that share. Playoffs add
 `Team.PlayoffSeed` (frozen once the regular season is complete) and
 `Match.PlayoffRound`/`PlayoffSlot` (null for regular-season games; a best-of-three
 series is the slot's games in Id order), see

@@ -8,8 +8,9 @@ namespace DraftLeague.Web.Services;
 /// <summary>
 /// The Stats table's rows: accrued battle stats per drafted mon, for one season
 /// or several. One row per pick, never merged across seasons; each row names its
-/// league. Playoff games count unless left out, when their share is taken off each
-/// row.
+/// league. Regular-season and playoff games each count unless left out: without
+/// playoffs their share is taken off each row, without the regular season the rows
+/// are the playoff share alone, and without both there are none.
 /// </summary>
 public static class SeasonStats
 {
@@ -75,25 +76,39 @@ public static class SeasonStats
         AppDbContext db,
         IReadOnlyList<int> leagueIds,
         string? myDiscordId,
+        bool includeRegular = true,
         bool includePlayoffs = true,
         CancellationToken ct = default)
     {
+        if (!includeRegular && !includePlayoffs)
+            return [];
+        if (!includeRegular)
+        {
+            var playoffOnly = await db.PlayoffStats
+                .Where(s => leagueIds.Contains(s.Pick.Team.LeagueId))
+                .Select(Project<PlayoffStat>(myDiscordId, includeRegular, includePlayoffs))
+                .ToListAsync(ct);
+            return playoffOnly.Where(r => r.Gp > 0).ToList();
+        }
         var rows = await db.PokemonStats
             .Where(s => leagueIds.Contains(s.Pick.Team.LeagueId))
-            .Select(Project<PokemonStat>(myDiscordId, includePlayoffs))
+            .Select(Project<PokemonStat>(myDiscordId, includeRegular, includePlayoffs))
             .ToListAsync(ct);
         if (!includePlayoffs)
         {
             var playoff = await db.PlayoffStats
                 .Where(s => leagueIds.Contains(s.Pick.Team.LeagueId))
-                .Select(Project<PlayoffStat>(myDiscordId, includePlayoffs))
+                .Select(Project<PlayoffStat>(myDiscordId, includeRegular, includePlayoffs))
                 .ToDictionaryAsync(r => r.PickId, ct);
             rows = rows.Select(r => playoff.TryGetValue(r.PickId, out var p) ? Subtract(r, p) : r).ToList();
         }
         return rows.Where(r => r.Gp > 0).ToList();
     }
 
-    private static Expression<Func<T, Row>> Project<T>(string? myDiscordId, bool includePlayoffs)
+    private static Expression<Func<T, Row>> Project<T>(
+        string? myDiscordId,
+        bool includeRegular,
+        bool includePlayoffs)
         where T : MonStatTotals =>
         s => new Row(
             s.PickId,
@@ -111,7 +126,9 @@ public static class SeasonStats
             s.Pick.Team.Name,
             s.ActiveTurns,
             s.PlayedTurns,
-            includePlayoffs ? s.Pick.Team.BattleTurns : s.Pick.Team.BattleTurns - s.Pick.Team.PlayoffBattleTurns,
+            !includeRegular ? s.Pick.Team.PlayoffBattleTurns
+                : includePlayoffs ? s.Pick.Team.BattleTurns
+                : s.Pick.Team.BattleTurns - s.Pick.Team.PlayoffBattleTurns,
             s.GamesPlayed,
             s.Starts,
             s.Finishes,
