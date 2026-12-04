@@ -17,7 +17,7 @@ const el = {
   turnCountdown: $('turn-countdown'),
   play: $('play'), rollback: $('rollback'), abort: $('abort'), simSeason: $('sim-season'),
   syncPokedex: $('sync-pokedex'), syncPokedexMsg: $('sync-pokedex-msg'),
-  snapshotSeason: $('snapshot-season'), restoreSeason: $('restore-season'), restoreFile: $('restore-file'),
+  snapshotSeason: $('snapshot-season'), newSeason: $('new-season'), restoreSeason: $('restore-season'), restoreFile: $('restore-file'),
   simRandomSeason: $('sim-random-season'), simRandom16: $('sim-random-16'),
   simBattles: $('sim-battles'), simBattlesLabel: $('sim-battles-label'),
   demoTeams: $('demo-teams'), demoTeamsLabel: $('demo-teams-label'),
@@ -58,7 +58,7 @@ function signedOut() {
   el.username.textContent = '';
   closeTeam();
   teardownDraft();
-  statsData = null; // drop cached stats so a re-login reloads them
+  resetStats(); // drop cached stats so a re-login reloads them
   scoreboardData = null; // and the scoreboard cache
   powerData = null;
   draftStatsData = null; // and the draft-analytics cache
@@ -682,8 +682,9 @@ async function resolveLeague() {
     const drafts = await res.json();
     if (!drafts.length) { showDraftError('No draft configured.'); return; }
 
-    // One draft in the mock. Teams are built at Start, so a viewer needn't own
-    // a team to open it, the server tells us our team id once it exists.
+    // The newest league's draft comes first: the site follows the current season.
+    // Teams are built at Start, so a viewer needn't own a team to open it, the
+    // server tells us our team id once it exists.
     draftId = drafts[0].id;
     leagueId = drafts[0].leagueId ?? null;
   } catch (e) {
@@ -829,6 +830,7 @@ function render(s) {
   el.simRandom16.hidden = !(isAdmin && s.state === 'NotStarted');
   // Snapshot is useful once there's a season to capture (drafting or done).
   el.snapshotSeason.hidden = !(isAdmin && s.state !== 'NotStarted');
+  el.newSeason.hidden = !isAdmin;
   el.restoreSeason.hidden = !isAdmin; // restore into any state (it wipes first)
   el.simBattlesLabel.hidden = !(isAdmin && s.state === 'NotStarted'); // the random-sim battles toggle
   el.demoTeamsLabel.hidden = !(isAdmin && s.state === 'NotStarted'); // build demo teams for every player
@@ -1930,7 +1932,7 @@ function matchMiddle(m, card, canEdit, collapsed, onToggle) {
         if (!confirm('Remove this replay? The match goes back to unplayed and its result + stats are backed out.')) return;
         remove.disabled = true;
         const res = await Auth.authFetch(`/api/matches/${m.id}/replay`, { method: 'DELETE' });
-        if (res.ok) { statsData = null; await ensureSchedule(); }
+        if (res.ok) { resetStats(); await ensureSchedule(); }
         else { remove.disabled = false; showDraftError('Failed to remove the replay.'); }
       };
       actions.append(remove);
@@ -2208,12 +2210,22 @@ function showView(name) {
 
 // ── stats page ───────────────────────────────────────────────────────────
 // A sortable league-wide table of accrued battle stats (scraped from replays),
-// one row per drafted mon, with a couple of derived columns.
+// one row per drafted mon, with a couple of derived columns. The season and
+// playoff filters refetch; the tier and trainer filters work on the loaded rows.
 
 let statsData = null;
+const statsCache = new Map(); // statsKey(season, playoffs) → rows
+let statsSeasons = null;
+let statsRequest = 0;
 let statsSort = { key: 'plusminus', dir: -1 };
-let statsFilter = { tier: 'all', trainer: 'all' };
+let statsFilter = { season: CURRENT_SEASON, playoffs: true, tier: 'all', trainer: 'all' };
 let statsFiltersWired = false;
+
+function resetStats() {
+  statsData = null;
+  statsCache.clear();
+  statsSeasons = null;
+}
 
 const STAT_COLS = [
   { key: 'pokemon', label: 'Pokémon', tip: 'The drafted Pokémon (row tinted by draft tier).' },
@@ -2263,37 +2275,58 @@ const STAT_COLS = [
 ];
 
 async function ensureStats() {
-  if (statsData) { renderStats(); return; }
   const body = $('stats-body');
-  body.innerHTML = '<p class="muted">Loading…</p>';
+  const request = ++statsRequest;
   try {
-    const res = await Auth.authFetch('/api/stats');
-    if (!res.ok) throw new Error(`Failed (${res.status})`);
-    statsData = (await res.json()).map((r) => ({
-      ...r,
-      dexNumber: r.dex,
-      // Damage to opponents (dealt*) and ally-healing (healed) come straight from
-      // the API. Friendly-fire damage and enemy-healing are their own columns now,
-      // never folded into the opponent columns.
-      allyDmg: (r.dealtAllyDirect || 0) + (r.dealtAllyIndirect || 0),
-      enemyHeal: r.healedEnemy || 0,
-      heal: r.recovered + r.healed, // total HP restored: to itself + to allies
-      ratio: (r.dealt + 1) / (r.taken + 1), // (dealt+1)/(taken+1) smoothing, no infinity
-      // Derived: +/− is KOs minus faints; win rate over games with a result.
-      plusminus: r.k - r.d,
-      winrate: (r.w + r.l) ? r.w / (r.w + r.l) : 0,
-      // Season presence: turns on the field ÷ the team's total battle turns (all
-      // games). Game presence: ÷ the turns of only the games it actually played.
-      presence: r.teamTurns > 0 ? r.activeTurns / r.teamTurns : 0,
-      gamePresence: r.playedTurns > 0 ? r.activeTurns / r.playedTurns : 0,
-    }));
+    if (!statsSeasons) await loadStatsSeasons();
+    const key = statsKey(statsFilter.season, statsFilter.playoffs);
+    if (!statsCache.has(key)) {
+      body.innerHTML = '<p class="muted">Loading…</p>';
+      const res = await Auth.authFetch(statsPath(statsFilter.season, statsFilter.playoffs));
+      if (!res.ok) throw new Error(`Failed (${res.status})`);
+      statsCache.set(key, (await res.json()).map(statsRow));
+    }
+    if (request !== statsRequest) return; // a newer filter change owns the table
+    statsData = statsCache.get(key);
     wireStatsFilters();
     renderStats();
   } catch (e) {
+    if (request !== statsRequest) return;
     body.replaceChildren(Object.assign(document.createElement('p'), {
       className: 'muted', textContent: `Couldn't load stats, ${e.message}`,
     }));
   }
+}
+
+// Fills the Season dropdown: the current season, each past one, then All.
+async function loadStatsSeasons() {
+  const res = await Auth.authFetch('/api/seasons');
+  if (!res.ok) throw new Error(`Failed (${res.status})`);
+  statsSeasons = await res.json();
+  const options = seasonOptions(statsSeasons);
+  if (!options.some((o) => o.value === statsFilter.season)) statsFilter.season = CURRENT_SEASON;
+  $('stats-filter-season').replaceChildren(...options.map((o) => new Option(o.label, o.value)));
+}
+
+function statsRow(r) {
+  return {
+    ...r,
+    dexNumber: r.dex,
+    // Damage to opponents (dealt*) and ally-healing (healed) come straight from
+    // the API. Friendly-fire damage and enemy-healing are their own columns now,
+    // never folded into the opponent columns.
+    allyDmg: (r.dealtAllyDirect || 0) + (r.dealtAllyIndirect || 0),
+    enemyHeal: r.healedEnemy || 0,
+    heal: r.recovered + r.healed, // total HP restored: to itself + to allies
+    ratio: (r.dealt + 1) / (r.taken + 1), // (dealt+1)/(taken+1) smoothing, no infinity
+    // Derived: +/− is KOs minus faints; win rate over games with a result.
+    plusminus: r.k - r.d,
+    winrate: (r.w + r.l) ? r.w / (r.w + r.l) : 0,
+    // Season presence: turns on the field ÷ the team's total battle turns (all
+    // games). Game presence: ÷ the turns of only the games it actually played.
+    presence: r.teamTurns > 0 ? r.activeTurns / r.teamTurns : 0,
+    gamePresence: r.playedTurns > 0 ? r.activeTurns / r.playedTurns : 0,
+  };
 }
 
 const TIER_RANK = { S: 0, A: 1, B: 2, C: 3 };
@@ -2304,8 +2337,9 @@ function statVal(r, key) {
   return r[key];
 }
 
-// Fills the Trainer dropdown from the loaded rows and, once, wires both filters
-// to re-render. Called after every load; the listeners attach only the first time.
+// Fills the Trainer dropdown from the loaded rows and, once, wires the filters:
+// season and playoffs refetch, tier and trainer re-render. Called after every
+// load; the listeners attach only the first time.
 function wireStatsFilters() {
   const trainerSel = $('stats-filter-trainer');
   const trainers = [...new Set(statsData.map((r) => r.trainer))].sort((a, b) => a.localeCompare(b));
@@ -2314,9 +2348,13 @@ function wireStatsFilters() {
   if (!trainers.includes(statsFilter.trainer)) statsFilter.trainer = 'all';
   trainerSel.value = statsFilter.trainer;
   $('stats-filter-tier').value = statsFilter.tier;
+  $('stats-filter-season').value = statsFilter.season;
+  $('stats-filter-playoffs').checked = statsFilter.playoffs;
 
   if (statsFiltersWired) return;
   statsFiltersWired = true;
+  $('stats-filter-season').addEventListener('change', (e) => { statsFilter.season = e.target.value; ensureStats(); });
+  $('stats-filter-playoffs').addEventListener('change', (e) => { statsFilter.playoffs = e.target.checked; ensureStats(); });
   $('stats-filter-tier').addEventListener('change', (e) => { statsFilter.tier = e.target.value; renderStats(); });
   trainerSel.addEventListener('change', (e) => { statsFilter.trainer = e.target.value; renderStats(); });
 }
@@ -3088,7 +3126,7 @@ on('sim-season', async () => {
     const res = await Auth.authFetch('/dev/simulate-season', { method: 'POST' });
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
-    statsData = null; // fresh season → drop cached stats
+    resetStats(); // fresh season → drop cached stats
     draftStatsData = null; // and the draft-analytics cache
     await refreshDraft();
     loadPlayers();
@@ -3123,7 +3161,7 @@ async function runRandomSim(teams, btn) {
     const res = await Auth.authFetch(`/dev/simulate-random-season?${q}`, { method: 'POST' });
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
-    statsData = null; // fresh season → drop cached stats
+    resetStats(); // fresh season → drop cached stats
     draftStatsData = null; // and the draft-analytics cache
     await refreshDraft();
     loadPlayers();
@@ -3175,6 +3213,24 @@ on('snapshot-season', async () => {
   }
 });
 
+// Start the next season: a new league with this one's rules and pool, which the
+// whole site then follows. Admin-only (the endpoint enforces it).
+on('new-season', async () => {
+  const name = prompt('New season name', '');
+  if (!name?.trim()) return;
+  el.newSeason.disabled = true;
+  try {
+    const res = await Auth.authFetch('/api/admin/seasons', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Failed (${res.status})`);
+    location.reload();
+  } catch (e) {
+    showDraftError(`New season failed: ${e.message}`);
+    el.newSeason.disabled = false;
+  }
+});
+
 // Restore a whole season from a snapshot JSON file: pick a file, POST it, and the
 // server wipes + rebuilds the league (teams, picks, schedule, results). Admin-only.
 async function restoreFromFile(file) {
@@ -3190,7 +3246,7 @@ async function restoreFromFile(file) {
     });
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
-    statsData = null; draftStatsData = null; scoreboardData = null; powerData = null; scheduleData = null;
+    resetStats(); draftStatsData = null; scoreboardData = null; powerData = null; scheduleData = null;
     await refreshDraft();
     loadPlayers();
     showDraftError(`Restored: ${r.teams} teams, ${r.picks} picks${r.missedPicks ? ` (${r.missedPicks} unmatched)` : ''}, ${r.matches} matches (${r.recorded} results recorded).`);
