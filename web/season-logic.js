@@ -41,10 +41,68 @@
       : `/api/draft-stats?${new URLSearchParams({ season })}`;
   }
 
+  const SUMMED_COUNTERS = [
+    'activeTurns', 'playedTurns', 'teamTurns', 'gp', 'starts', 'finishes', 'k', 'd', 'allyKos',
+    'selfKos', 'w', 'l', 'dealt', 'dealtDirect', 'dealtIndirect', 'dealtAllyDirect',
+    'dealtAllyIndirect', 'taken', 'takenDirect', 'takenIndirect', 'takenSelf', 'recovered',
+    'healed', 'healedEnemy', 'crits',
+  ];
+
+  // Position of a season in the newest-first list; a season missing from it counts as oldest.
+  function seasonRank(id, newestFirstIds) {
+    const i = newestFirstIds.indexOf(id);
+    return i < 0 ? newestFirstIds.length : i;
+  }
+
+  // One row per Pokemon: counters summed over every instance, the other fields from the
+  // newest season's row, no trainer or team, and the seasons it was used in, oldest first.
+  function combineByPokemon(rows, newestFirstIds) {
+    const groups = new Map();
+    for (const row of rows) {
+      const key = String(row.pokemon).toLowerCase();
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    return [...groups.values()].map((group) => {
+      const newest = group.reduce((best, row) =>
+        seasonRank(row.seasonId, newestFirstIds) < seasonRank(best.seasonId, newestFirstIds) ? row : best);
+      const seasons = new Map();
+      for (const row of group)
+        if (!seasons.has(row.seasonId)) seasons.set(row.seasonId, { id: row.seasonId, name: row.season });
+      const combined = { ...newest };
+      for (const counter of SUMMED_COUNTERS)
+        combined[counter] = group.reduce((sum, row) => sum + (row[counter] ?? 0), 0);
+      return {
+        ...combined,
+        trainer: null,
+        team: null,
+        teamId: null,
+        mine: group.some((row) => row.mine),
+        seasons: [...seasons.values()].sort((a, b) =>
+          seasonRank(b.id, newestFirstIds) - seasonRank(a.id, newestFirstIds)),
+      };
+    });
+  }
+
+  // The Season cell's text: every season a combined row spans, else the row's own.
+  function seasonLabel(row) {
+    return row.seasons ? row.seasons.map((s) => s.name).join(', ') : row.season;
+  }
+
+  // Larger for a newer season; a combined row sorts by its newest season, an unknown one last.
+  function seasonSortValue(row, newestFirstIds) {
+    const ids = row.seasons ? row.seasons.map((s) => s.id) : [row.seasonId];
+    const known = ids.map((id) => newestFirstIds.indexOf(id)).filter((i) => i >= 0);
+    return known.length ? newestFirstIds.length - Math.min(...known) : 0;
+  }
+
   // The cache key for one season and playoff choice.
   function statsKey(season, playoffs) {
     return `${season}|${playoffs ? 'playoffs' : 'regular'}`;
   }
 
-  return { CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey };
+  return {
+    CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey,
+    combineByPokemon, seasonLabel, seasonSortValue,
+  };
 });

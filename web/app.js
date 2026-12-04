@@ -2212,14 +2212,15 @@ function showView(name) {
 // ── stats page ───────────────────────────────────────────────────────────
 // A sortable league-wide table of accrued battle stats (scraped from replays),
 // one row per drafted mon, with a couple of derived columns. The season and
-// playoff filters refetch; the tier and trainer filters work on the loaded rows.
+// playoff filters refetch; tier, trainer and Combine work on the loaded rows.
 
 let statsData = null;
 const statsCache = new Map(); // statsKey(season, playoffs) → rows
 let statsSeasons = null;
 let statsRequest = 0;
-let statsSort = { key: 'plusminus', dir: -1 };
-let statsFilter = { season: CURRENT_SEASON, playoffs: true, tier: 'all', trainer: 'all' };
+const DEFAULT_STATS_SORT = { key: 'plusminus', dir: -1 };
+let statsSort = DEFAULT_STATS_SORT;
+let statsFilter = { season: CURRENT_SEASON, playoffs: true, tier: 'all', trainer: 'all', combine: false };
 let statsFiltersWired = false;
 
 function resetStats() {
@@ -2230,7 +2231,8 @@ function resetStats() {
 
 const STAT_COLS = [
   { key: 'pokemon', label: 'Pokémon', tip: 'The drafted Pokémon (row tinted by draft tier).' },
-  { key: 'trainer', label: 'Trainer', tip: 'The coach who drafted it.' },
+  { key: 'trainer', label: 'Trainer', text: (r) => r.trainer, tip: 'The coach who drafted it.' },
+  { key: 'season', label: 'Season', text: seasonLabel, tip: 'The season it was used in (every season, when combined).' },
   { key: 'gp', label: 'GP', num: true, tip: 'Games this mon was brought to.' },
   { key: 'presence', label: 'Season Pres.', num: true, fmt: (v) => `${Math.round(v * 100)}%`,
     tip: "Field turns ÷ team's total turns across the season. Games it skipped count as absence, rewarding usage. Teammates sum to 100% (singles) or 200% (doubles)." },
@@ -2336,15 +2338,24 @@ function statsRow(r) {
 
 const TIER_RANK = { S: 0, A: 1, B: 2, C: 3 };
 
-function statVal(r, key) {
+function statsSeasonIds() {
+  return (statsSeasons || []).map((s) => s.id);
+}
+
+function statsCombined() {
+  return statsFilter.combine && statsFilter.season === ALL_SEASONS;
+}
+
+function statVal(r, key, seasonIds) {
+  if (key === 'season') return seasonSortValue(r, seasonIds);
   if (key === 'record') return r.w + r.l; // sort the W–L column by games decided
   if (key === 'tier') return TIER_RANK[r.tier] ?? 9; // group S→A→B→C, not alphabetical
   return r[key];
 }
 
 // Fills the Trainer dropdown from the loaded rows and, once, wires the filters:
-// season and playoffs refetch, tier and trainer re-render. Called after every
-// load; the listeners attach only the first time.
+// season and playoffs refetch; tier, trainer and Combine re-render. Called after
+// every load; the listeners attach only the first time.
 function wireStatsFilters() {
   const trainerSel = $('stats-filter-trainer');
   const trainers = [...new Set(statsData.map((r) => r.trainer))].sort((a, b) => a.localeCompare(b));
@@ -2355,36 +2366,54 @@ function wireStatsFilters() {
   $('stats-filter-tier').value = statsFilter.tier;
   $('stats-filter-season').value = statsFilter.season;
   $('stats-filter-playoffs').checked = statsFilter.playoffs;
+  $('stats-filter-combine').checked = statsFilter.combine;
+  syncCombineToggle();
 
   if (statsFiltersWired) return;
   statsFiltersWired = true;
-  $('stats-filter-season').addEventListener('change', (e) => { statsFilter.season = e.target.value; ensureStats(); });
+  $('stats-filter-season').addEventListener('change', (e) => {
+    statsFilter.season = e.target.value;
+    syncCombineToggle();
+    ensureStats();
+  });
+  $('stats-filter-combine').addEventListener('change', (e) => { statsFilter.combine = e.target.checked; renderStats(); });
   $('stats-filter-playoffs').addEventListener('change', (e) => { statsFilter.playoffs = e.target.checked; ensureStats(); });
   $('stats-filter-tier').addEventListener('change', (e) => { statsFilter.tier = e.target.value; renderStats(); });
   trainerSel.addEventListener('change', (e) => { statsFilter.trainer = e.target.value; renderStats(); });
 }
 
+function syncCombineToggle() {
+  $('stats-filter-combine').closest('label').hidden = statsFilter.season !== ALL_SEASONS;
+}
+
 function renderStats() {
   const body = $('stats-body');
+  const combined = statsCombined();
+  if (combined && statsSort.key === 'trainer') statsSort = DEFAULT_STATS_SORT;
   const { key, dir } = statsSort;
-  const filtered = statsData.filter((r) =>
+  const narrowed = statsData.filter((r) =>
     (statsFilter.tier === 'all' || r.tier === statsFilter.tier) &&
     (statsFilter.trainer === 'all' || r.trainer === statsFilter.trainer));
+  const seasonIds = statsSeasonIds();
+  const filtered = combined ? combineByPokemon(narrowed, seasonIds).map(statsRow) : narrowed;
+  const columns = STAT_COLS.filter((c) => !(combined && c.key === 'trainer'));
   const rows = filtered.sort((a, b) => {
-    const av = statVal(a, key), bv = statVal(b, key);
+    const av = statVal(a, key, seasonIds), bv = statVal(b, key, seasonIds);
     let cmp = dir * (typeof av === 'string' ? av.localeCompare(bv) : av - bv);
     // Win% is noisy at low sample size, so break ties by most games played.
     if (cmp === 0 && key === 'winrate') cmp = b.gp - a.gp;
     return cmp;
   });
 
-  const filteredOut = statsData.length - filtered.length;
-  $('stats-summary').textContent = filteredOut
-    ? `${filtered.length} of ${statsData.length} mons · sort by any column`
-    : `${statsData.length} mons · sort by any column`;
+  const total = !combined ? statsData.length
+    : narrowed.length === statsData.length ? filtered.length
+    : combineByPokemon(statsData, seasonIds).length;
+  $('stats-summary').textContent = total !== filtered.length
+    ? `${filtered.length} of ${total} mons · sort by any column`
+    : `${total} mons · sort by any column`;
 
   const table = document.createElement('table');
-  table.className = 'stats-table';
+  table.className = 'stats-table' + (combined ? ' stats-table--combined' : '');
 
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
@@ -2401,11 +2430,12 @@ function renderStats() {
     renderStats();
   };
   hr.append(iconTh);
-  for (const c of STAT_COLS) {
+  for (const c of columns) {
     const th = document.createElement('th');
     th.textContent = c.label + (c.key === key ? (dir < 0 ? ' ▾' : ' ▴') : '');
     if (c.tip) th.title = c.tip;
     if (c.num) th.classList.add('num');
+    else if (c.key !== 'pokemon') th.classList.add('stats-text');
     if (c.key === key) th.classList.add('sorted');
     th.onclick = () => {
       statsSort = statsSort.key === c.key
@@ -2421,9 +2451,9 @@ function renderStats() {
   const tbody = document.createElement('tbody');
   for (const r of rows) {
     const tr = document.createElement('tr');
-    // Rows use the default zebra; the draft tier colours only the frozen Pokémon +
-    // Trainer columns (via --tc from tier--X). A mon on the signed-in coach's own
-    // team bolds its Pokémon + Trainer text instead of getting a background wash.
+    // Rows use the default zebra; the draft tier colours only the frozen columns
+    // (via --tc from tier--X). A mon on the signed-in coach's own team bolds its
+    // Pokémon + Trainer text instead of getting a background wash.
     tr.className = `stats-row tier--${r.tier}` + (r.mine ? ' stats-row--mine' : '');
 
     // The sprite is its own cell so it can stay frozen on mobile while the name and
@@ -2442,13 +2472,9 @@ function renderStats() {
     mon.append(nm);
     tr.append(mon);
 
-    const trn = document.createElement('td');
-    trn.textContent = r.trainer;
-    tr.append(trn);
-
-    for (const c of STAT_COLS.slice(2)) {
+    for (const c of columns.slice(1)) {
       const td = document.createElement('td');
-      td.className = 'num';
+      td.className = c.num ? 'num' : c.key === 'trainer' ? 'stats-text stats-trainer' : 'stats-text';
       td.textContent = c.text ? c.text(r) : c.fmt ? c.fmt(r[c.key]) : r[c.key];
       tr.append(td);
     }

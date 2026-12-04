@@ -1,7 +1,10 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey } = require('../season-logic.js');
+const {
+  CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey,
+  combineByPokemon, seasonLabel, seasonSortValue,
+} = require('../season-logic.js');
 
 // Shaped like GET /api/seasons: newest first, the newest flagged current.
 const seasons = [
@@ -54,4 +57,135 @@ test('draft stats for the current season need no parameters', () => {
 test('draft stats for a past season and for All pass the season', () => {
   assert.equal(draftStatsPath('7'), '/api/draft-stats?season=7');
   assert.equal(draftStatsPath(ALL_SEASONS), '/api/draft-stats?season=all');
+});
+
+// The counters a GET /api/stats row carries; combining adds each of them up.
+const COUNTERS = [
+  'activeTurns', 'playedTurns', 'teamTurns', 'gp', 'starts', 'finishes', 'k', 'd', 'allyKos', 'selfKos', 'w', 'l',
+  'dealt', 'dealtDirect', 'dealtIndirect', 'dealtAllyDirect', 'dealtAllyIndirect',
+  'taken', 'takenDirect', 'takenIndirect', 'takenSelf', 'recovered', 'healed', 'healedEnemy', 'crits',
+];
+
+// Season ids as /api/seasons orders them, newest first: ZST 4 is the site's own first league (id 1),
+// the three before it were imported later (ids 2 to 4).
+const ZST_1 = { id: 2, name: 'ZST 1' };
+const ZST_2 = { id: 3, name: 'ZST 2' };
+const ZST_3 = { id: 4, name: 'ZST 3' };
+const ZST_4 = { id: 1, name: 'ZST 4' };
+const NEWEST_FIRST = [ZST_4.id, ZST_3.id, ZST_2.id, ZST_1.id];
+const UNLISTED_SEASON = { id: 99, name: 'Unlisted' };
+
+// Shaped like one GET /api/stats row, every counter set to `amount`.
+function statRow(pokemon, season, trainer, amount, extra = {}) {
+  return {
+    pokemon, dex: 25, sprite: pokemon.toLowerCase(), tier: 'C', tera: null,
+    teamId: season.id, mine: false, trainer, team: `${trainer}'s team`,
+    seasonId: season.id, season: season.name,
+    ...Object.fromEntries(COUNTERS.map((key) => [key, amount])),
+    ...extra,
+  };
+}
+
+test('combining adds up every counter of a Pokemon across trainers and seasons', () => {
+  const rows = [
+    statRow('Pikachu', ZST_1, 'alice', 1),
+    statRow('Gengar', ZST_2, 'carol', 5),
+    statRow('Pikachu', ZST_4, 'bob', 2),
+    statRow('pikachu', ZST_2, 'dave', 4),
+  ];
+
+  const combined = combineByPokemon(rows, NEWEST_FIRST);
+
+  assert.deepEqual(combined.map((r) => r.pokemon), ['Pikachu', 'Gengar']);
+  for (const key of COUNTERS) {
+    assert.equal(combined[0][key], 7, key);
+    assert.equal(combined[1][key], 5, key);
+  }
+});
+
+test('a combined row looks like the Pokemon did in the newest season it was used', () => {
+  const rows = [
+    statRow('Pikachu', ZST_1, 'alice', 1, { tier: 'C', tera: 'Fire', sprite: 'old', dex: 1 }),
+    statRow('Pikachu', ZST_4, 'bob', 1, { tier: 'S', tera: null, sprite: 'new', dex: 2, dexNumber: 2 }),
+    statRow('Pikachu', ZST_3, 'carol', 1, { tier: 'A', tera: 'Water', sprite: 'middle', dex: 3 }),
+  ];
+
+  const [pikachu] = combineByPokemon(rows, NEWEST_FIRST);
+
+  assert.deepEqual([pikachu.tier, pikachu.tera, pikachu.sprite, pikachu.dex, pikachu.dexNumber], ['S', null, 'new', 2, 2]);
+});
+
+test('a season the list does not know counts as the oldest', () => {
+  const rows = [statRow('Pikachu', UNLISTED_SEASON, 'alice', 1, { tier: 'S' }), statRow('Pikachu', ZST_1, 'bob', 1, { tier: 'B' })];
+
+  assert.equal(combineByPokemon(rows, NEWEST_FIRST)[0].tier, 'B');
+});
+
+test('two rows of one season take their look from the first', () => {
+  const rows = [statRow('Pikachu', ZST_1, 'alice', 1, { tier: 'B' }), statRow('Pikachu', ZST_1, 'bob', 1, { tier: 'C' })];
+
+  assert.equal(combineByPokemon(rows, NEWEST_FIRST)[0].tier, 'B');
+});
+
+test('a combined row belongs to no trainer or team', () => {
+  const [pikachu] = combineByPokemon([statRow('Pikachu', ZST_1, 'alice', 1), statRow('Pikachu', ZST_2, 'bob', 1)], NEWEST_FIRST);
+
+  assert.deepEqual([pikachu.trainer, pikachu.team, pikachu.teamId], [null, null, null]);
+});
+
+test('a combined row is mine when any of its rows is', () => {
+  const rows = [
+    statRow('Pikachu', ZST_1, 'alice', 1),
+    statRow('Pikachu', ZST_2, 'me', 1, { mine: true }),
+    statRow('Gengar', ZST_1, 'alice', 1),
+  ];
+
+  assert.deepEqual(combineByPokemon(rows, NEWEST_FIRST).map((r) => r.mine), [true, false]);
+});
+
+test('a combined row lists its seasons once each, oldest first', () => {
+  const rows = [
+    statRow('Pikachu', ZST_4, 'alice', 1),
+    statRow('Pikachu', ZST_2, 'bob', 1),
+    statRow('Pikachu', ZST_1, 'carol', 1),
+    statRow('Pikachu', ZST_2, 'dave', 1),
+  ];
+
+  assert.deepEqual(combineByPokemon(rows, NEWEST_FIRST)[0].seasons, [ZST_1, ZST_2, ZST_4]);
+});
+
+test('a Pokemon used once still combines to a row of its own', () => {
+  const [gengar] = combineByPokemon([statRow('Gengar', ZST_3, 'carol', 5)], NEWEST_FIRST);
+
+  assert.deepEqual([gengar.gp, gengar.trainer, gengar.seasons], [5, null, [ZST_3]]);
+});
+
+test('combining leaves the loaded rows as they were', () => {
+  const rows = [statRow('Pikachu', ZST_1, 'alice', 1), statRow('Pikachu', ZST_2, 'bob', 2)];
+  const before = JSON.stringify(rows);
+
+  combineByPokemon(rows, NEWEST_FIRST);
+
+  assert.equal(JSON.stringify(rows), before);
+});
+
+test('no rows combine to none', () => {
+  assert.deepEqual(combineByPokemon([], NEWEST_FIRST), []);
+});
+
+test('the Season cell names a row\'s season, or every season of a combined row', () => {
+  const rows = [statRow('Pikachu', ZST_4, 'alice', 1), statRow('Pikachu', ZST_1, 'bob', 1)];
+
+  assert.equal(seasonLabel(rows[0]), 'ZST 4');
+  assert.equal(seasonLabel(combineByPokemon(rows, NEWEST_FIRST)[0]), 'ZST 1, ZST 4');
+});
+
+test('the Season column sorts by a row\'s newest season', () => {
+  const combined = combineByPokemon([statRow('Pikachu', ZST_1, 'alice', 1), statRow('Pikachu', ZST_2, 'bob', 1)], NEWEST_FIRST)[0];
+
+  assert.equal(seasonSortValue(statRow('Pikachu', ZST_4, 'alice', 1), NEWEST_FIRST), 4);
+  assert.equal(seasonSortValue(statRow('Pikachu', ZST_3, 'alice', 1), NEWEST_FIRST), 3);
+  assert.equal(seasonSortValue(statRow('Pikachu', ZST_1, 'alice', 1), NEWEST_FIRST), 1);
+  assert.equal(seasonSortValue(combined, NEWEST_FIRST), 2);
+  assert.equal(seasonSortValue(statRow('Pikachu', UNLISTED_SEASON, 'alice', 1), NEWEST_FIRST), 0);
 });

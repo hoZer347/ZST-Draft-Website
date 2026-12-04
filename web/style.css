@@ -389,23 +389,27 @@ main {
 /* Your own team's mons: no background highlight (rows keep the default zebra),
    just bold the Pokémon and Trainer text so your mons stand out at a glance. */
 .stats-table tbody tr.stats-row--mine .stats-name,
-.stats-table tbody tr.stats-row--mine td:nth-child(3) { font-weight: 800; }
+.stats-table tbody tr.stats-row--mine td.stats-trainer { font-weight: 800; }
 /* Hover feedback wins over the tint (declared last so it layers on top). */
 .stats-table tbody tr:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
-/* Pokémon name (2nd) and Trainer (3rd) read left-aligned within their own column;
-   the icon (1st) centers its sprite, every stat column stays centered. */
+/* Pokémon name (2nd) and the text columns (Trainer, Season) read left-aligned within
+   their own column; the icon (1st) centers its sprite, every stat column stays centered. */
 .stats-table th:nth-child(2), .stats-table td:nth-child(2),
-.stats-table th:nth-child(3), .stats-table td:nth-child(3) { text-align: left; }
+.stats-table th.stats-text, .stats-table td.stats-text { text-align: left; }
 .stats-table th.stats-icon-h, .stats-table td.stats-icon { padding-left: 6px; padding-right: 6px; }
 .stats-sprite { width: 30px; height: 30px; object-fit: contain; image-rendering: pixelated; vertical-align: middle; }
 .stats-name { font-weight: 600; }
 
 /* Pin the icon (1st), Pokémon name (2nd) and Trainer (3rd) columns so they stay in
-   view when the wide table is scrolled right. Sticky cells need an OPAQUE background
+   view when the wide table is scrolled right; combined, Trainer is gone and the 3rd
+   column (Season) is not pinned. Sticky cells need an OPAQUE background
    (their row's own colour, or scrolled columns show through) and a z-index above the
    normal cells; the header cells are the top-left corner and sit above everything.
    Fixed widths keep each column's `left` offset aligned to the one before it, and
-   sum to the 308px block the tier gradient spans (44 + 136 + 128). */
+   sum to the block the tier gradient spans, --frozen-w: 308px (44 + 136 + 128), or
+   180px combined (44 + 136). */
+.stats-table { --frozen-w: 308px; }
+.stats-table--combined { --frozen-w: 180px; }
 .stats-table th:nth-child(1), .stats-table td:nth-child(1) {
   position: sticky; left: 0; width: 44px; min-width: 44px; max-width: 44px;
 }
@@ -415,20 +419,20 @@ main {
 .stats-table th:nth-child(3), .stats-table td:nth-child(3) {
   position: sticky; left: 180px; width: 128px; min-width: 128px; max-width: 128px;
 }
-/* The tier colour lives here, on the frozen icon + Pokémon + Trainer columns: ONE
-   opaque 90° tier gradient spanning ALL THREE (44 + 136 + 128 = 308px), strong at
-   the left edge and fading right, while the scrollable body columns stay on the
-   plain zebra. The full 308px-wide gradient is painted in each cell and each column
-   is shifted left by its own offset so its slice continues exactly where the one
-   before it ends, reading as one gradient rather than restarting per cell. Sticky
-   cells must be OPAQUE (else scrolled columns show through), so it's mixed over
-   --bg, not translucent. */
+/* The tier colour lives here, on the frozen icon + Pokémon + Trainer columns (just
+   icon + Pokémon combined): ONE opaque 90° tier gradient spanning the whole frozen
+   block (--frozen-w), strong at the left edge and fading right, while the scrollable
+   body columns stay on the plain zebra. The full block-wide gradient is painted in
+   each cell and each column is shifted left by its own offset so its slice continues
+   exactly where the one before it ends, reading as one gradient rather than
+   restarting per cell. Sticky cells must be OPAQUE (else scrolled columns show
+   through), so it's mixed over --bg, not translucent. */
 .stats-table td:nth-child(1), .stats-table td:nth-child(2), .stats-table td:nth-child(3) {
   background-image: linear-gradient(90deg,
     color-mix(in srgb, var(--tc, transparent) 30%, var(--bg)) 0,
-    color-mix(in srgb, var(--tc, transparent) 8%, var(--bg)) 308px);
+    color-mix(in srgb, var(--tc, transparent) 8%, var(--bg)) var(--frozen-w));
   background-repeat: no-repeat;
-  background-size: 308px 100%;
+  background-size: var(--frozen-w) 100%;
   z-index: 1;
 }
 .stats-table td:nth-child(1) { background-position: 0 0; }      /* shows 0–44px of the gradient */
@@ -437,7 +441,8 @@ main {
 /* Owned mons: outline the frozen icon + Pokémon + Trainer trio in the mine accent.
    The icon cell draws left + top + bottom, the Trainer cell right + top + bottom, and
    the name cell just top + bottom, so together they frame the block as one (this
-   takes over the icon column's tier left-edge bar on your own rows). */
+   takes over the icon column's tier left-edge bar on your own rows). Combined, the
+   name cell is the last frozen one and takes the right edge instead (rule below). */
 .stats-table tbody tr.stats-row--mine td:nth-child(1) {
   box-shadow: inset 1px 0 0 var(--accent), inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
 }
@@ -451,7 +456,7 @@ main {
   .stats-table td:nth-child(1), .stats-table td:nth-child(2), .stats-table td:nth-child(3) {
     background-image: linear-gradient(90deg,
       color-mix(in srgb, var(--tc, transparent) 38%, var(--bg)) 0,
-      color-mix(in srgb, var(--tc, transparent) 12%, var(--bg)) 308px);
+      color-mix(in srgb, var(--tc, transparent) 12%, var(--bg)) var(--frozen-w));
   }
 }
 .stats-table tbody tr:hover td:nth-child(1),
@@ -459,6 +464,16 @@ main {
 .stats-table tbody tr:hover td:nth-child(3) { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
 .stats-table th { z-index: 2; }                                   /* header row above body cells */
 .stats-table th:nth-child(1), .stats-table th:nth-child(2), .stats-table th:nth-child(3) { z-index: 3; } /* frozen corner on top */
+/* Combined, the third column is Season, a plain scrolling cell: nothing pins, tints or outlines it. */
+.stats-table--combined td:nth-child(3) {
+  position: static; width: auto; min-width: 0; max-width: none; background-image: none; z-index: auto;
+}
+.stats-table--combined th:nth-child(3) { left: auto; width: auto; min-width: 0; max-width: none; z-index: 2; }
+.stats-table--combined tbody tr:hover td:nth-child(3) { background: none; }
+.stats-table--combined tbody tr.stats-row--mine td:nth-child(2) {
+  box-shadow: inset -1px 0 0 var(--accent), inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
+}
+.stats-table--combined tbody tr.stats-row--mine td:nth-child(3) { box-shadow: none; }
 
 /* On a phone the frozen block (~308px) swallows most of the width, leaving no room
    for the actual stats. So below 620px only the sprite stays frozen: the Pokémon
@@ -479,6 +494,7 @@ main {
     z-index: 2;
   }
   /* The frozen block is now just the 44px icon, so its wash is that wide. */
+  .stats-table--combined { --frozen-w: 308px; }
   .stats-table td:nth-child(1) { background-size: 44px 100%; }
   .stats-table tbody tr.stats-row--mine td:nth-child(1) {
     box-shadow: inset 1px 0 0 var(--accent), inset -1px 0 0 var(--accent),
