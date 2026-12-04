@@ -34,10 +34,17 @@
     return qs ? `/api/stats?${qs}` : '/api/stats';
   }
 
+  // The draft-stats endpoint for a season selection; the current season needs no parameter.
+  function draftStatsPath(season) {
+    return season === CURRENT_SEASON
+      ? '/api/draft-stats'
+      : `/api/draft-stats?${new URLSearchParams({ season })}`;
+  }
+
   // The cache key for one season and playoff choice.
   function statsKey(season, playoffs) {
     return `${season}|${playoffs ? 'playoffs' : 'regular'}`;
   }
 
-  return { CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, statsKey };
+  return { CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey };
 });

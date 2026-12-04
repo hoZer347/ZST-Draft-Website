@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, statsKey } = require('../season-logic.js');
+const { CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey } = require('../season-logic.js');
 
 // Shaped like GET /api/seasons: newest first, the newest flagged current.
 const seasons = [
@@ -45,4 +45,13 @@ test('leaving playoffs out passes playoffs=false', () => {
 test('each season and playoff choice caches apart', () => {
   const keys = new Set([CURRENT_SEASON, '2', ALL_SEASONS].flatMap((s) => [statsKey(s, true), statsKey(s, false)]));
   assert.equal(keys.size, 6);
+});
+
+test('draft stats for the current season need no parameters', () => {
+  assert.equal(draftStatsPath(CURRENT_SEASON), '/api/draft-stats');
+});
+
+test('draft stats for a past season and for All pass the season', () => {
+  assert.equal(draftStatsPath('7'), '/api/draft-stats?season=7');
+  assert.equal(draftStatsPath(ALL_SEASONS), '/api/draft-stats?season=all');
 });

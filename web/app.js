@@ -61,7 +61,7 @@ function signedOut() {
   resetStats(); // drop cached stats so a re-login reloads them
   scoreboardData = null; // and the scoreboard cache
   powerData = null;
-  draftStatsData = null; // and the draft-analytics cache
+  resetDraftStats(); // and the draft-analytics cache
   loadDevSignin(); // (localhost) repopulate the dev "Sign in as" picker
 }
 
@@ -1190,14 +1190,14 @@ async function connect() {
   // Picks / skips change the draft analytics, drop the cache and, if that tab is
   // open, refresh it live.
   ['pickMade', 'pickSkipped', 'pickRolledBack', 'draftStateChanged'].forEach((evt) =>
-    conn.on(evt, () => { draftStatsData = null; if (!$('view-draftstats')?.hidden) ensureDraftStats(); }));
+    conn.on(evt, () => { resetDraftStats(); if (!$('view-draftstats')?.hidden) ensureDraftStats(); }));
 
   // Any reroll change rebuilds the feed and drops the drafted-mon caches.
   conn.on('rerollChanged', () => {
     if (!$('view-reroll')?.hidden) ensureReroll();
     renderedPicks = 0;
     poolCache = null;
-    draftStatsData = null;
+    resetDraftStats();
     refreshDraft();
   });
 
@@ -1218,6 +1218,7 @@ async function connect() {
     // A scored match changes standings + stat leaders. Drop the cache; refresh
     // now only if the scoreboard is the view being looked at.
     scoreboardData = null;
+    resetStats();
     if (!$('view-scoreboard')?.hidden) ensureScoreboard();
     powerData = null;
     if (!$('view-power')?.hidden) ensurePower();
@@ -2278,7 +2279,7 @@ async function ensureStats() {
   const body = $('stats-body');
   const request = ++statsRequest;
   try {
-    if (!statsSeasons) await loadStatsSeasons();
+    if (!statsSeasons) await loadSeasons();
     const key = statsKey(statsFilter.season, statsFilter.playoffs);
     if (!statsCache.has(key)) {
       body.innerHTML = '<p class="muted">Loading…</p>';
@@ -2299,13 +2300,17 @@ async function ensureStats() {
 }
 
 // Fills the Season dropdown: the current season, each past one, then All.
-async function loadStatsSeasons() {
+// Shared by the Stats and Draft Stats pages: one fetch fills both selects.
+async function loadSeasons() {
   const res = await Auth.authFetch('/api/seasons');
   if (!res.ok) throw new Error(`Failed (${res.status})`);
   statsSeasons = await res.json();
   const options = seasonOptions(statsSeasons);
-  if (!options.some((o) => o.value === statsFilter.season)) statsFilter.season = CURRENT_SEASON;
-  $('stats-filter-season').replaceChildren(...options.map((o) => new Option(o.label, o.value)));
+  const known = (season) => options.some((o) => o.value === season);
+  if (!known(statsFilter.season)) statsFilter.season = CURRENT_SEASON;
+  if (!known(draftStatsSeason)) draftStatsSeason = CURRENT_SEASON;
+  for (const id of ['stats-filter-season', 'draftstats-filter-season'])
+    $(id).replaceChildren(...options.map((o) => new Option(o.label, o.value)));
 }
 
 function statsRow(r) {
@@ -2745,13 +2750,9 @@ async function ensurePower() {
   const body = $('power-body');
   if (!body) return;
   if (powerData) { renderPower(); return; }
-  if (leagueId == null) {
-    body.replaceChildren(muted('No season yet, power rankings appear once a draft has started.'));
-    return;
-  }
   body.replaceChildren(muted('Loading…'));
   try {
-    const res = await Auth.authFetch(`/api/leagues/${leagueId}/power-rankings`);
+    const res = await Auth.authFetch('/api/power-rankings');
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     powerData = await res.json();
     renderPower();
@@ -2773,7 +2774,7 @@ function renderPower() {
   card.className = 'card scoreboard-standings';
   card.appendChild(Object.assign(document.createElement('div'), { className: 'label', textContent: 'Power Rankings' }));
   if (!rows.length) {
-    card.appendChild(muted('No teams yet.'));
+    card.appendChild(muted('No games yet.'));
     body.replaceChildren(card);
     return;
   }
@@ -2784,7 +2785,7 @@ function renderPower() {
     const li = document.createElement('li');
     li.className = 'standings-row standings-row--power';
     li.style.setProperty('--opgb', standingsColor(i, rows.length));
-    if (data.myTeamId != null && r.teamId === data.myTeamId) li.classList.add('standings-row--mine');
+    if (r.mine) li.classList.add('standings-row--mine');
 
     const rank = Object.assign(document.createElement('span'),
       { className: 'standings-rank', textContent: r.power == null ? '–' : `${i + 1}` });
@@ -2794,9 +2795,10 @@ function renderPower() {
     stats.className = 'standings-stats';
     stats.append(
       statChip('Power', rateText(r.power)),
-      statChip('Record', recordText(r), 'Regular-season record: wins-losses' + (r.draws ? '-draws' : '')),
-      statChip('SoS', rateText(r.oppWinPct), "Opponents' win rate, leaving out their games against this team"),
+      statChip('Record', recordText(r), 'All-time regular-season record: wins-losses' + (r.draws ? '-draws' : '')),
+      statChip('SoS', rateText(r.oppWinPct), "Opponents' win rate, leaving out their games against this player"),
       statChip('Opp SoS', rateText(r.oppOppWinPct), "Opponents' strength of schedule"),
+      statChip('Seasons', r.seasons, 'Seasons played'),
       statChip('Move', moveText(r.standingsRank == null ? 0 : r.standingsRank - (i + 1))));
 
     li.append(rank, avatarBubble(r.avatarUrl, 'standings-avatar'), name, stats);
@@ -2889,25 +2891,42 @@ function emptyLeaderSlot() {
 // ── draft stats page ─────────────────────────────────────────────────────
 // Analytics over the draft itself: which mons went instantly, which were passed
 // over most, and how Tera types fared among picks vs rejections. Read-only view
-// of /api/leagues/{id}/draft-stats.
+// of /api/draft-stats, filtered by season.
 
 let draftStatsData = null;
+const draftStatsCache = new Map(); // season value → response
+let draftStatsSeason = CURRENT_SEASON;
+let draftStatsRequest = 0;
+let draftStatsWired = false;
+
+function resetDraftStats() {
+  draftStatsData = null;
+  draftStatsCache.clear();
+}
 
 async function ensureDraftStats() {
   const body = $('draftstats-body');
   if (!body) return;
-  if (draftStatsData) { renderDraftStats(); return; }
-  if (leagueId == null) {
-    body.replaceChildren(muted('No draft yet, analytics appear once a draft has started.'));
-    return;
-  }
-  if (!body.querySelector('.dstat-card')) body.innerHTML = '<p class="muted">Loading…</p>';
+  const request = ++draftStatsRequest;
   try {
-    const res = await Auth.authFetch(`/api/leagues/${leagueId}/draft-stats`);
-    if (!res.ok) throw new Error(`Failed (${res.status})`);
-    draftStatsData = await res.json();
+    if (!statsSeasons) await loadSeasons();
+    const season = draftStatsSeason;
+    if (!draftStatsCache.has(season)) {
+      if (!body.querySelector('.dstat-card')) body.replaceChildren(muted('Loading…'));
+      const res = await Auth.authFetch(draftStatsPath(season));
+      if (!res.ok) throw new Error(`Failed (${res.status})`);
+      draftStatsCache.set(season, await res.json());
+    }
+    if (request !== draftStatsRequest) return; // a newer season change owns the view
+    draftStatsData = draftStatsCache.get(season);
+    $('draftstats-filter-season').value = season;
+    if (!draftStatsWired) {
+      draftStatsWired = true;
+      $('draftstats-filter-season').addEventListener('change', (e) => { draftStatsSeason = e.target.value; ensureDraftStats(); });
+    }
     renderDraftStats();
   } catch (e) {
+    if (request !== draftStatsRequest) return;
     body.replaceChildren(muted(`Couldn't load draft stats: ${e.message}`));
   }
 }
@@ -3127,7 +3146,7 @@ on('sim-season', async () => {
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
     resetStats(); // fresh season → drop cached stats
-    draftStatsData = null; // and the draft-analytics cache
+    resetDraftStats(); // and the draft-analytics cache
     await refreshDraft();
     loadPlayers();
     showDraftError(`Simulated season: ${r.teams} teams, ${r.picks} picks, ${r.matches} matches.`);
@@ -3162,7 +3181,7 @@ async function runRandomSim(teams, btn) {
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
     resetStats(); // fresh season → drop cached stats
-    draftStatsData = null; // and the draft-analytics cache
+    resetDraftStats(); // and the draft-analytics cache
     await refreshDraft();
     loadPlayers();
     let msg = `Random season: ${r.teams} teams, ${r.picks} picks, ${r.skips ? `${r.skips} skips, ` : ''}${r.matches} matches (${r.realBattles ? 'real battles, results + stats recorded from the logs' : 'no battles, schedule left pending'}).`;
@@ -3246,7 +3265,7 @@ async function restoreFromFile(file) {
     });
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
-    resetStats(); draftStatsData = null; scoreboardData = null; powerData = null; scheduleData = null;
+    resetStats(); resetDraftStats(); scoreboardData = null; powerData = null; scheduleData = null;
     await refreshDraft();
     loadPlayers();
     showDraftError(`Restored: ${r.teams} teams, ${r.picks} picks${r.missedPicks ? ` (${r.missedPicks} unmatched)` : ''}, ${r.matches} matches (${r.recorded} results recorded).`);
