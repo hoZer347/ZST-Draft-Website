@@ -55,7 +55,7 @@ public class SnapshotScheduler(IServiceProvider services, ILogger<SnapshotSchedu
     }
 
     /// <summary>
-    /// Writes one snapshot file per league to <see cref="Folder"/> (created if needed),
+    /// Writes one snapshot file per live (not imported) league to <see cref="Folder"/> (created if needed),
     /// named by league id and the Eastern date. Returns the files written.
     /// </summary>
     public async Task<List<string>> SaveAllAsync(CancellationToken ct = default)
@@ -63,7 +63,7 @@ public class SnapshotScheduler(IServiceProvider services, ILogger<SnapshotSchedu
         Directory.CreateDirectory(Folder);
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var leagueIds = await db.Leagues.Select(l => l.Id).ToListAsync(ct);
+        var leagueIds = await db.Leagues.Where(l => !l.Imported).Select(l => l.Id).ToListAsync(ct);
         var easternNow = EasternNow();
         var written = new List<string>();
         foreach (var id in leagueIds)

@@ -177,8 +177,7 @@ public static class AuthApi
 
     internal static async Task<MeResponse> BuildMeAsync(AppDbContext db, User user, CancellationToken ct)
     {
-        var teams = await db.Teams
-            .Include(t => t.League)
+        var teams = await Seasons.CurrentTeams(db)
             .Where(t => t.CoachId == user.DiscordId)
             .Select(t => new TeamSummary(t.Id, t.Name, t.LeagueId, t.League.Name))
             .ToListAsync(ct);

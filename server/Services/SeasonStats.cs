@@ -18,6 +18,7 @@ public static class SeasonStats
     public sealed record Row(
         int PickId,
         int LeagueId,
+        DateTimeOffset LeagueCreatedAt,
         string CoachId,
         string Pokemon,
         int Dex,
@@ -64,7 +65,7 @@ public static class SeasonStats
         if (string.IsNullOrEmpty(season))
             return await Seasons.CurrentIdAsync(db, ct) is int current ? [current] : [];
         if (string.Equals(season, AllSeasons, StringComparison.OrdinalIgnoreCase))
-            return await db.Leagues.Select(l => l.Id).ToListAsync(ct);
+            return await Seasons.IdsNewestFirst(db).ToListAsync(ct);
         if (int.TryParse(season, out var id) && await db.Leagues.AnyAsync(l => l.Id == id, ct))
             return [id];
         return null;
@@ -98,6 +99,7 @@ public static class SeasonStats
         s => new Row(
             s.PickId,
             s.Pick.Team.LeagueId,
+            s.Pick.Team.League.CreatedAt,
             s.Pick.Team.CoachId,
             s.Pick.PokemonEntry.Name,
             s.Pick.PokemonEntry.DexNumber,
@@ -164,7 +166,7 @@ public static class SeasonStats
         .GroupBy(r => (r.CoachId, Pokemon: r.Pokemon.ToLowerInvariant()))
         .Select(g =>
         {
-            var latest = g.MaxBy(r => r.LeagueId)!;
+            var latest = g.OrderByDescending(r => r.LeagueCreatedAt).ThenByDescending(r => r.LeagueId).First();
             return latest with
             {
                 ActiveTurns = g.Sum(r => r.ActiveTurns),

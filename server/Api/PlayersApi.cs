@@ -30,7 +30,7 @@ public static class PlayersApi
             // the roster.
             var adminPlays =
                 await db.DraftParticipants.AnyAsync(p => p.DiscordId == AuthApi.AdminDiscordId
-                                                         && p.Draft.LeagueId == db.Leagues.Max(l => l.Id), ct)
+                                                         && p.Draft.LeagueId == Seasons.IdsNewestFirst(db).First(), ct)
                 || await Seasons.CurrentTeams(db).AnyAsync(t => t.CoachId == AuthApi.AdminDiscordId, ct);
 
             var players = await db.Users
@@ -48,7 +48,7 @@ public static class PlayersApi
                     u.DiscordId.StartsWith("coach-") ? "dummy" : "discord",
                     // Whether this player coaches a team in the current season, so the
                     // Teams page can offer a tab only for players who actually have one.
-                    db.Teams.Any(t => t.CoachId == u.DiscordId && t.LeagueId == db.Leagues.Max(l => l.Id))))
+                    db.Teams.Any(t => t.CoachId == u.DiscordId && t.LeagueId == Seasons.IdsNewestFirst(db).First())))
                 .ToListAsync(ct);
 
             return Results.Ok(players

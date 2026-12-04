@@ -20,6 +20,8 @@ public class SeasonsTests : DraftScenarioBase
     private const string Rival = "bob";
     private const string OldSeason = "ZST 4";
     private const string NewSeason = "ZST 5";
+    private const string ImportedSeason = "ZST 1";
+    private static readonly TimeSpan ImportedSeasonAge = TimeSpan.FromDays(700);
 
     // Alice (Pikachu, p1=home) beats Bob (Gengar) over two turns.
     private const string Log = """
@@ -44,13 +46,15 @@ public class SeasonsTests : DraftScenarioBase
 
     private sealed record Seeded(int LeagueId, Team Home, Team Away, Pick Pikachu, Pick Gengar);
 
-    /// <summary>A league with Alice's Pikachu against Bob's Gengar, newest of all.</summary>
+    /// <summary>A league with Alice's Pikachu against Bob's Gengar, newest of all unless it started earlier.</summary>
     private static async Task<Seeded> SeedLeagueAsync(
         AppDbContext db,
         string name,
-        Tier pikachuTier = Tier.C)
+        Tier pikachuTier = Tier.C,
+        DateTimeOffset? startedAt = null)
     {
         var league = new League { Name = name, OwnerId = "owner" };
+        if (startedAt is { } started) league.CreatedAt = started;
         db.Leagues.Add(league);
         await db.SaveChangesAsync();
 
@@ -243,6 +247,137 @@ public class SeasonsTests : DraftScenarioBase
         Assert.All(seasons.Skip(1), s => Assert.False(s.GetProperty("current").GetBoolean()));
         var ids = seasons.Select(s => Int(s, "id")).ToList();
         Assert.Equal(ids.OrderByDescending(i => i), ids);
+    }
+
+    /// <summary>The current season, then a season that started long before it but was added after it.</summary>
+    private static async Task<(Seeded Current, Seeded Imported)> SeedCurrentThenImportedAsync(AppDbContext db)
+    {
+        var current = await SeedLeagueAsync(db, NewSeason, Tier.S);
+        var imported = await SeedLeagueAsync(db, ImportedSeason, Tier.C, DateTimeOffset.UtcNow - ImportedSeasonAge);
+        Assert.True(imported.LeagueId > current.LeagueId);
+        return (current, imported);
+    }
+
+    [Fact]
+    public async Task A_past_season_added_later_is_listed_as_history_not_as_current()
+    {
+        int currentId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            currentId = (await SeedCurrentThenImportedAsync(db)).Current.LeagueId;
+            Assert.Equal(currentId, await Seasons.CurrentIdAsync(db));
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var seasons = (await client.GetFromJsonAsync<JsonElement>("/api/seasons")).EnumerateArray().ToList();
+
+        Assert.Equal(NewSeason, Str(seasons[0], "name"));
+        Assert.True(seasons[0].GetProperty("current").GetBoolean());
+        var imported = seasons.Single(s => Str(s, "name") == ImportedSeason);
+        Assert.False(imported.GetProperty("current").GetBoolean());
+        Assert.Equal(ImportedSeason, Str(seasons[^1], "name"));
+        var drafts = await client.GetFromJsonAsync<JsonElement>("/api/drafts");
+        Assert.Equal(currentId, Int(drafts[0], "leagueId"));
+    }
+
+    [Fact]
+    public async Task The_pool_team_and_stats_stay_on_the_current_season_after_a_past_one_is_added()
+    {
+        int currentTeamId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var (current, imported) = await SeedCurrentThenImportedAsync(db);
+            db.Pokemon.Add(new PokemonEntry { LeagueId = current.LeagueId, Name = "Eevee", Tier = Tier.B });
+            db.Pokemon.Add(new PokemonEntry { LeagueId = imported.LeagueId, Name = "Snorlax", Tier = Tier.B });
+            await db.SaveChangesAsync();
+            await PlayAsync(db, recorder, current);
+            await PlayAsync(db, recorder, imported);
+            await PlayAsync(db, recorder, imported);
+            currentTeamId = current.Home.Id;
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var pool = (await client.GetFromJsonAsync<JsonElement>("/api/pool")).EnumerateArray()
+            .Select(p => Str(p, "name")).ToList();
+        Assert.Equal(["Eevee", "Gengar", "Pikachu"], pool.Order());
+        var team = await client.GetFromJsonAsync<JsonElement>($"/api/players/{Coach}/team");
+        Assert.Equal(currentTeamId, Int(team, "teamId"));
+        var now = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats"));
+        Assert.Equal(1, Int(now, "gp"));
+        Assert.Equal("S", Str(now, "tier"));
+    }
+
+    [Fact]
+    public async Task Combined_stats_take_a_mons_tier_and_team_from_its_latest_season_not_its_highest_id()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var (current, imported) = await SeedCurrentThenImportedAsync(db);
+            await PlayAsync(db, recorder, current);
+            await PlayAsync(db, recorder, imported);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var both = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all"));
+
+        Assert.Equal(2, Int(both, "gp"));
+        Assert.Equal("S", Str(both, "tier"));
+        Assert.Equal($"Alice {NewSeason}", Str(both, "team"));
+    }
+
+    [Fact]
+    public async Task The_next_season_copies_the_current_one_not_a_past_one_added_later()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var (_, imported) = await SeedCurrentThenImportedAsync(db);
+            db.Pokemon.Add(new PokemonEntry { LeagueId = imported.LeagueId, Name = "Snorlax", Tier = Tier.B });
+            var league = await db.Leagues.SingleAsync(l => l.Id == imported.LeagueId);
+            league.SeasonWeeks = 3;
+            await db.SaveChangesAsync();
+        }
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.PostAsJsonAsync("/api/admin/seasons", new { name = "ZST 6" });
+
+        res.EnsureSuccessStatusCode();
+        var created = await res.Content.ReadFromJsonAsync<JsonElement>();
+        using var check = Factory.Services.CreateScope();
+        var cdb = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await cdb.Leagues.Include(l => l.Pool).SingleAsync(l => l.Id == Int(created, "id"));
+        Assert.Equal(League.DefaultSeasonWeeks, next.SeasonWeeks);
+        Assert.Equal(["Gengar", "Pikachu"], next.Pool.Select(p => p.Name).Order());
+        Assert.Equal(next.Id, await Seasons.CurrentIdAsync(cdb));
+    }
+
+    [Fact]
+    public async Task A_reported_battle_goes_to_the_current_season_not_a_past_one_with_the_same_rosters()
+    {
+        int currentId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var (current, imported) = await SeedCurrentThenImportedAsync(db);
+            db.Matches.Add(new Match { LeagueId = current.LeagueId, Week = 1, HomeTeam = current.Home, AwayTeam = current.Away });
+            db.Matches.Add(new Match { LeagueId = imported.LeagueId, Week = 1, HomeTeam = imported.Home, AwayTeam = imported.Away });
+            await db.SaveChangesAsync();
+            currentId = current.LeagueId;
+        }
+
+        using var report = Factory.Services.CreateScope();
+        var scorer = report.ServiceProvider.GetRequiredService<ReplayScorer>();
+        var result = await scorer.ReportAsync(Log);
+
+        Assert.True(result.Ok, result.Reason);
+        var rdb = report.ServiceProvider.GetRequiredService<AppDbContext>();
+        var match = await rdb.Matches.SingleAsync(m => m.Id == result.MatchId);
+        Assert.Equal(currentId, match.LeagueId);
     }
 
     [Fact]

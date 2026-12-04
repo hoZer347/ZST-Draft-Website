@@ -57,6 +57,7 @@ public static partial class SeasonSnapshot
                 m.Id, m.Week, m.ScheduledFor, m.HomeTeamId, m.AwayTeamId,
                 result = m.Result.ToString(), m.HomeScore, m.AwayScore,
                 m.ReplayUrl, m.ReplayLog, m.ReplayHomeSide, m.HomeTeamExport, m.AwayTeamExport, m.PlayoffRound, m.PlayoffSlot,
+                m.HomePlayerId, m.AwayPlayerId, m.HomePlayerName, m.AwayPlayerName,
             }).ToListAsync(ct);
 
         return new

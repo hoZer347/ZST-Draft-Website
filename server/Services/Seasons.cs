@@ -5,9 +5,10 @@ using Microsoft.EntityFrameworkCore;
 namespace DraftLeague.Web.Services;
 
 /// <summary>
-/// Each season is its own league. The newest league is the current season the
-/// site runs; older leagues stay as history, still readable (e.g. by the Stats
-/// season filter).
+/// Each season is its own league. The newest league (latest CreatedAt, then
+/// highest Id) is the current season the site runs; older leagues, including
+/// imported ones whose ids are higher, stay as history, still readable (e.g.
+/// by the Stats season filter).
 /// </summary>
 public static class Seasons
 {
@@ -15,22 +16,44 @@ public static class Seasons
 
     public sealed record CreateResult(Season? Season, string? Error);
 
+    public const string ImportedError = "This season is imported history; its results are final.";
+
+    /// <summary>Whether the league is an imported, frozen season.</summary>
+    public static Task<bool> IsImportedAsync(AppDbContext db, int leagueId, CancellationToken ct = default) =>
+        db.Leagues.AnyAsync(l => l.Id == leagueId && l.Imported, ct);
+
+    /// <summary>Whether the draft belongs to an imported, frozen season.</summary>
+    public static Task<bool> IsDraftImportedAsync(AppDbContext db, int draftId, CancellationToken ct = default) =>
+        db.Drafts.AnyAsync(d => d.Id == draftId && d.League.Imported, ct);
+
+    /// <summary>Leagues newest first; the first is the current season.</summary>
+    public static IQueryable<League> NewestFirst(AppDbContext db) =>
+        db.Leagues.OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id);
+
+    /// <summary>League ids newest first, for composing as a subquery.</summary>
+    public static IQueryable<int> IdsNewestFirst(AppDbContext db) =>
+        NewestFirst(db).Select(l => l.Id);
+
     /// <summary>The current season's league id, or null when there is no league.</summary>
     public static Task<int?> CurrentIdAsync(AppDbContext db, CancellationToken ct = default) =>
-        db.Leagues.OrderByDescending(l => l.Id).Select(l => (int?)l.Id).FirstOrDefaultAsync(ct);
+        NewestFirst(db).Select(l => (int?)l.Id).FirstOrDefaultAsync(ct);
 
     /// <summary>The current season's teams.</summary>
     public static IQueryable<Team> CurrentTeams(AppDbContext db) =>
-        db.Teams.Where(t => t.LeagueId == db.Leagues.Max(l => l.Id));
+        db.Teams.Where(t => t.LeagueId == IdsNewestFirst(db).First());
+
+    /// <summary>The current season's pool.</summary>
+    public static IQueryable<PokemonEntry> CurrentPool(AppDbContext db) =>
+        db.Pokemon.Where(p => p.LeagueId == IdsNewestFirst(db).First());
 
     /// <summary>The current season's draft, or null when there is none.</summary>
     public static Task<Draft?> CurrentDraftAsync(AppDbContext db, CancellationToken ct = default) =>
-        db.Drafts.Where(d => d.LeagueId == db.Leagues.Max(l => l.Id)).FirstOrDefaultAsync(ct);
+        db.Drafts.Where(d => d.LeagueId == IdsNewestFirst(db).First()).FirstOrDefaultAsync(ct);
 
     /// <summary>Every season, current first, then older ones newest first.</summary>
     public static async Task<List<Season>> ListAsync(AppDbContext db, CancellationToken ct = default)
     {
-        var leagues = await db.Leagues.OrderByDescending(l => l.Id).Select(l => new { l.Id, l.Name }).ToListAsync(ct);
+        var leagues = await NewestFirst(db).Select(l => new { l.Id, l.Name }).ToListAsync(ct);
         return leagues.Select((l, i) => new Season(l.Id, l.Name, i == 0)).ToList();
     }
 

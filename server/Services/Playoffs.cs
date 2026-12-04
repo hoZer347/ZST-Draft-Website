@@ -121,6 +121,8 @@ public static class Playoffs
     /// <returns>Whether anything changed.</returns>
     public static async Task<bool> SyncAsync(AppDbContext db, int leagueId, CancellationToken ct = default)
     {
+        // An imported season's bracket did not follow the site's seeding: it is frozen.
+        if (await db.Leagues.AnyAsync(l => l.Id == leagueId && l.Imported, ct)) return false;
         await SyncLock.WaitAsync(ct);
         try
         {

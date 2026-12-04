@@ -20,7 +20,9 @@ public record SnapMatch(
     int Id, int Week, DateTimeOffset? ScheduledFor, int HomeTeamId, int AwayTeamId,
     string Result, int? HomeScore, int? AwayScore, string? ReplayUrl, string? ReplayLog,
     string? ReplayHomeSide, string? HomeTeamExport, string? AwayTeamExport,
-    int? PlayoffRound = null, int? PlayoffSlot = null);
+    int? PlayoffRound = null, int? PlayoffSlot = null,
+    string? HomePlayerId = null, string? AwayPlayerId = null,
+    string? HomePlayerName = null, string? AwayPlayerName = null);
 
 /// <summary>
 /// The season schedule: a round-robin between the league's teams, and the loop
@@ -239,26 +241,12 @@ public static class ScheduleApi
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
             var league = await db.Leagues.FirstOrDefaultAsync(l => l.Id == leagueId, ct);
             if (league is null) return Results.NotFound();
+            if (league.Imported) return Results.Conflict(new { error = Seasons.ImportedError });
             var draft = await db.Drafts.FirstOrDefaultAsync(d => d.LeagueId == leagueId, ct);
             if (draft is null) return Results.BadRequest(new { error = "League has no draft to restore into." });
 
             // ── reset the league (same shape as an abort) ──
-            await db.Matches.Where(m => m.LeagueId == leagueId).ExecuteDeleteAsync(ct);
-            await db.Rerolls.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
-            var oldTeamIds = await db.Teams.Where(t => t.LeagueId == leagueId).Select(t => t.Id).ToListAsync(ct);
-            await db.Pokemon.Where(p => p.LeagueId == leagueId && p.DraftedByTeamId != null)
-                .ExecuteUpdateAsync(s => s.SetProperty(p => p.DraftedByTeamId, (int?)null), ct);
-            if (oldTeamIds.Count > 0)
-            {
-                await db.PokemonStats.Where(s => oldTeamIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
-                await db.PlayoffStats.Where(s => oldTeamIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
-                await db.Picks.Where(p => oldTeamIds.Contains(p.TeamId)).ExecuteDeleteAsync(ct);
-                await db.DraftSkips.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
-                await db.DraftSlots.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
-                await db.Teams.Where(t => t.LeagueId == leagueId).ExecuteDeleteAsync(ct);
-            }
-            await db.DraftParticipants.Where(p => p.DraftId == draft.Id).ExecuteDeleteAsync(ct);
-            await db.OfferedOptions.Where(o => o.DraftId == draft.Id).ExecuteDeleteAsync(ct);
+            await ResetSeasonAsync(db, leagueId, draft.Id, ct);
 
             // ── coaches (Users) ──
             var snapCoachIds = snap.Teams.Select(t => t.CoachId).ToList();
@@ -348,6 +336,11 @@ public static class ScheduleApi
                 match.ReplayUrl = !string.IsNullOrEmpty(sm.ReplayLog) ? $"/api/matches/{match.Id}/replay" : sm.ReplayUrl;
                 if (!Enum.TryParse<MatchResult>(sm.Result, out var result) || result == MatchResult.Pending) continue;
                 match.Result = result;
+                match.HomePlayerId = sm.HomePlayerId;
+                match.AwayPlayerId = sm.AwayPlayerId;
+                match.HomePlayerName = sm.HomePlayerName;
+                match.AwayPlayerName = sm.AwayPlayerName;
+                MatchReporting.FillPlayers(match, sm.ReplayLog, sm.ReplayHomeSide);
                 MatchReporting.ApplyToStandings(match, result, +1);
                 if (!string.IsNullOrEmpty(sm.ReplayLog) && sm.ReplayHomeSide is not null)
                 {
@@ -515,35 +508,22 @@ public static class ScheduleApi
             var myId = me.DiscordId();
             var isPlayer = myId is not null && (match.HomeTeam.CoachId == myId || match.AwayTeam.CoachId == myId);
             if (!isPlayer && !await me.IsAdminAsync(db, ct)) return Results.Forbid();
+            if (await Seasons.IsImportedAsync(db, match.LeagueId, ct)) return Results.Conflict(new { error = Seasons.ImportedError });
 
             if (await Playoffs.IsLockedAsync(db, match, ct)) return Results.Conflict(new { error = Playoffs.LockedError });
 
             var score = await scorer.ScoreAsync(match, req.ReplayUrl, ct);
             if (!score.Ok) return Results.BadRequest(new { error = score.Error });
 
-            // Re-reporting is allowed (a corrected replay): back the current result
-            // out of standings + stats first, from the STORED log, no re-fetch, then
-            // apply the new one.
-            await MatchReporting.BackOutAsync(recorder, match, ct);
-
-            match.Result = score.Outcome;
-            match.HomeScore = score.HomeScore;
-            match.AwayScore = score.AwayScore;
-            match.ReplayUrl = req.ReplayUrl.Trim();
-            match.ReplayLog = score.Log;          // stored so it can be backed out later
-            match.ReplayHomeSide = score.HomeSide;
-            match.ReportedByCoachId = myId;
-            match.ReportedAt = DateTimeOffset.UtcNow;
-            MatchReporting.ApplyToStandings(match, match.Result, +1);
-
-            // Fold this replay's per-mon stats into the stats page. The scorer
-            // already fetched and side-assigned the log, so no second fetch.
-            if (score.Log is not null && score.HomeSide is not null)
-                await recorder.ApplyAsync(match, score.HomeSide, score.Log, score.Outcome, +1, ct);
-
-            await db.SaveChangesAsync(ct);
-            await Playoffs.SyncAsync(db, match.LeagueId, ct);
-            await hub.Clients.All.SendAsync("scheduleChanged", new { leagueId = match.LeagueId }, ct);
+            // Re-reporting is allowed (a corrected replay): the recorder backs the
+            // current result out of standings + stats first, from the STORED log, no
+            // re-fetch, then applies the new one. The scorer already fetched and
+            // side-assigned the log, so there is no second fetch.
+            var report = new ReplayScorer.AutoReport(
+                true, MatchId: match.Id, Outcome: score.Outcome, HomeScore: score.HomeScore,
+                AwayScore: score.AwayScore, HomeSide: score.HomeSide, Log: score.Log);
+            await MatchReporting.RecordReportAsync(
+                db, recorder, hub, match, report, req.ReplayUrl.Trim(), myId, ct);
             return Results.Ok(new
             {
                 match.Id, result = match.Result.ToString(), match.HomeScore, match.AwayScore,
@@ -565,20 +545,14 @@ public static class ScheduleApi
             var myId = me.DiscordId();
             var isPlayer = myId is not null && (match.HomeTeam.CoachId == myId || match.AwayTeam.CoachId == myId);
             if (!isPlayer && !await me.IsAdminAsync(db, ct)) return Results.Forbid();
+            if (await Seasons.IsImportedAsync(db, match.LeagueId, ct)) return Results.Conflict(new { error = Seasons.ImportedError });
 
             if (await Playoffs.IsLockedAsync(db, match, ct)) return Results.Conflict(new { error = Playoffs.LockedError });
 
             if (match.Result != MatchResult.Pending)
             {
                 await MatchReporting.BackOutAsync(recorder, match, ct);
-                match.Result = MatchResult.Pending;
-                match.HomeScore = null;
-                match.AwayScore = null;
-                match.ReplayUrl = null;
-                match.ReplayLog = null;
-                match.ReplayHomeSide = null;
-                match.ReportedByCoachId = null;
-                match.ReportedAt = null;
+                MatchReporting.ClearReport(match);
                 await db.SaveChangesAsync(ct);
                 await Playoffs.SyncAsync(db, match.LeagueId, ct);
                 await hub.Clients.All.SendAsync("scheduleChanged", new { leagueId = match.LeagueId }, ct);
@@ -922,6 +896,31 @@ public static class ScheduleApi
             t => hashByCoach.TryGetValue(t.CoachId, out var hash)
                 ? AuthApi.AvatarUrl(t.CoachId, hash)
                 : (string?)null);
+    }
+
+    /// <summary>
+    /// Empties a league back to its pool and draft rows: matches, rerolls, stats, picks,
+    /// skips, slots, teams, participants and offered options go; the pool stays, un-drafted.
+    /// Bulk deletes bypass the change tracker, so callers holding tracked rows must clear it.
+    /// </summary>
+    public static async Task ResetSeasonAsync(AppDbContext db, int leagueId, int draftId, CancellationToken ct)
+    {
+        await db.Matches.Where(m => m.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+        await db.Rerolls.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+        var oldTeamIds = await db.Teams.Where(t => t.LeagueId == leagueId).Select(t => t.Id).ToListAsync(ct);
+        await db.Pokemon.Where(p => p.LeagueId == leagueId && p.DraftedByTeamId != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.DraftedByTeamId, (int?)null), ct);
+        if (oldTeamIds.Count > 0)
+        {
+            await db.PokemonStats.Where(s => oldTeamIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
+            await db.PlayoffStats.Where(s => oldTeamIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
+            await db.Picks.Where(p => oldTeamIds.Contains(p.TeamId)).ExecuteDeleteAsync(ct);
+            await db.DraftSkips.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
+            await db.DraftSlots.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
+            await db.Teams.Where(t => t.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+        }
+        await db.DraftParticipants.Where(p => p.DraftId == draftId).ExecuteDeleteAsync(ct);
+        await db.OfferedOptions.Where(o => o.DraftId == draftId).ExecuteDeleteAsync(ct);
     }
 
     /// <summary>

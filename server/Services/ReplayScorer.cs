@@ -164,8 +164,8 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
 
         // species id -> the team that drafted it this season. Each mon belongs to
         // exactly one team, so a side's mons resolve to a single owner: that coach's team.
-        var drafted = await db.Pokemon
-            .Where(p => p.DraftedByTeamId != null && p.LeagueId == db.Leagues.Max(l => l.Id))
+        var drafted = await Seasons.CurrentPool(db)
+            .Where(p => p.DraftedByTeamId != null)
             .Select(p => new { p.Name, p.Sprite, TeamId = p.DraftedByTeamId!.Value })
             .ToListAsync(ct);
         var owner = new Dictionary<string, int>();
@@ -238,6 +238,10 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
 
     /// <summary>How many mons each Showdown side ("p1"/"p2") lost in a stored battle log.</summary>
     public static Dictionary<string, int> FaintsBySide(string log) => ParseLog(log).Faints;
+
+    /// <summary>The Showdown name of each side ("p1"/"p2") in a stored battle log.</summary>
+    public static Dictionary<string, string> PlayersBySide(string log) =>
+        new(ParseLog(log).Players);
 
     /// <summary>Whether a battle log is a Scrims practice game, which is never a league result.</summary>
     public static bool IsScrims(string log) => IsScrims(ParseLog(log));

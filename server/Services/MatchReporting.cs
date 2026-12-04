@@ -57,6 +57,7 @@ public static class MatchReporting
         match.ReplayHomeSide = report.HomeSide;
         match.ReportedByCoachId = reporterId;
         match.ReportedAt = DateTimeOffset.UtcNow;
+        SetPlayers(match, report.Log, report.HomeSide);
         ApplyToStandings(match, match.Result, +1);
         if (report.Log is not null && report.HomeSide is not null)
             await recorder.ApplyAsync(match, report.HomeSide, report.Log, report.Outcome, +1, ct);
@@ -77,6 +78,54 @@ public static class MatchReporting
         ApplyToStandings(match, match.Result, -1);
         if (!string.IsNullOrEmpty(match.ReplayLog) && match.ReplayHomeSide is not null)
             await recorder.ApplyAsync(match, match.ReplayHomeSide, match.ReplayLog, match.Result, -1, ct);
+    }
+
+    /// <summary>
+    /// Records who played each side: the teams' coaches as ids, and the log's
+    /// Showdown names mapped to home/away through <paramref name="homeSide"/>
+    /// (null names when there is no log or side).
+    /// </summary>
+    public static void SetPlayers(Match match, string? log, string? homeSide)
+    {
+        match.HomePlayerId = null;
+        match.AwayPlayerId = null;
+        match.HomePlayerName = null;
+        match.AwayPlayerName = null;
+        FillPlayers(match, log, homeSide);
+    }
+
+    /// <summary>
+    /// Like <see cref="SetPlayers"/> but only fills what is still null: for rows
+    /// recorded before the players were kept, and snapshots that predate them.
+    /// </summary>
+    public static void FillPlayers(Match match, string? log, string? homeSide)
+    {
+        match.HomePlayerId ??= match.HomeTeam.CoachId;
+        match.AwayPlayerId ??= match.AwayTeam.CoachId;
+        if (string.IsNullOrEmpty(log) || homeSide is null) return;
+        var names = ReplayScorer.PlayersBySide(log);
+        match.HomePlayerName ??= names.GetValueOrDefault(homeSide);
+        match.AwayPlayerName ??= names.GetValueOrDefault(homeSide == "p1" ? "p2" : "p1");
+    }
+
+    /// <summary>
+    /// Returns a match to Pending, clearing everything a report wrote. Call after
+    /// <see cref="BackOutAsync"/>; does NOT save.
+    /// </summary>
+    public static void ClearReport(Match match)
+    {
+        match.Result = MatchResult.Pending;
+        match.HomeScore = null;
+        match.AwayScore = null;
+        match.ReplayUrl = null;
+        match.ReplayLog = null;
+        match.ReplayHomeSide = null;
+        match.ReportedByCoachId = null;
+        match.ReportedAt = null;
+        match.HomePlayerId = null;
+        match.AwayPlayerId = null;
+        match.HomePlayerName = null;
+        match.AwayPlayerName = null;
     }
 
     /// <summary>Adds (<paramref name="sign"/> = +1) or backs out (-1) a result's W/L/D.

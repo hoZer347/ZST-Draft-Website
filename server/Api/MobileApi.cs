@@ -137,8 +137,7 @@ public static class MobileApi
         // its battle profile and whether it's already been drafted.
         api.MapGet("/pool", async (AppDbContext db, CancellationToken ct) =>
         {
-            var pool = await db.Pokemon
-                .Where(p => p.LeagueId == db.Leagues.Max(l => l.Id))
+            var pool = await Seasons.CurrentPool(db)
                 .OrderBy(p => p.Tier).ThenBy(p => p.Name)
                 .Select(p => new
                 {
@@ -190,7 +189,7 @@ public static class MobileApi
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
 
             var draft = await db.Drafts.Include(d => d.League).ThenInclude(l => l.Teams)
-                .Where(d => d.LeagueId == db.Leagues.Max(l => l.Id)).FirstOrDefaultAsync(ct);
+                .Where(d => d.LeagueId == Seasons.IdsNewestFirst(db).First()).FirstOrDefaultAsync(ct);
             if (draft is null) return Results.Ok(new { teams = Array.Empty<object>() });
 
             static string Slug(PokemonEntry e) =>
@@ -272,7 +271,7 @@ public static class MobileApi
         api.MapGet("/drafts", async (AppDbContext db, CancellationToken ct) =>
         {
             var drafts = await db.Drafts
-                .OrderByDescending(d => d.LeagueId)
+                .OrderByDescending(d => d.League.CreatedAt).ThenByDescending(d => d.LeagueId)
                 .Select(d => new { d.Id, d.LeagueId, league = d.League.Name, state = d.State.ToString() })
                 .ToListAsync(ct);
             return Results.Ok(drafts);
@@ -496,6 +495,7 @@ public static class MobileApi
 
             if (!await me.IsAdminAsync(db, ct) && !await me.OwnsTeamAsync(db, last.TeamId, ct))
                 return Results.Forbid();
+            if (await Seasons.IsDraftImportedAsync(db, draftId, ct)) return Results.Conflict(new { error = Seasons.ImportedError });
 
             var r = await engine.RollbackAsync(draftId, ct);
             return r.Ok ? Results.Ok() : Results.BadRequest(new { error = r.Error });
@@ -510,6 +510,7 @@ public static class MobileApi
         admin.MapPost("/drafts/{id:int}/start", async (int id, DraftSettingsRequest? req, ClaimsPrincipal me, DraftEngine e, PokedexSync sync, AppDbContext db, IHubContext<DraftHub> hub, CancellationToken ct) =>
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
+            if (await Seasons.IsDraftImportedAsync(db, id, ct)) return Results.Conflict(new { error = Seasons.ImportedError });
 
             var draft = await db.Drafts.Include(d => d.League).FirstOrDefaultAsync(d => d.Id == id, ct);
             if (draft is null) return Results.NotFound();
@@ -567,6 +568,7 @@ public static class MobileApi
         admin.MapPost("/drafts/{id:int}/rollback", async (int id, ClaimsPrincipal me, DraftEngine e, AppDbContext db, CancellationToken ct) =>
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
+            if (await Seasons.IsDraftImportedAsync(db, id, ct)) return Results.Conflict(new { error = Seasons.ImportedError });
             var r = await e.RollbackAsync(id, ct);
             return r.Ok ? Results.Ok() : Results.BadRequest(new { error = r.Error });
         });
@@ -574,6 +576,7 @@ public static class MobileApi
         admin.MapPost("/drafts/{id:int}/abort", async (int id, ClaimsPrincipal me, DraftEngine e, AppDbContext db, CancellationToken ct) =>
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
+            if (await Seasons.IsDraftImportedAsync(db, id, ct)) return Results.Conflict(new { error = Seasons.ImportedError });
             var r = await e.AbortAsync(id, ct);
             return r.Ok ? Results.Ok() : Results.BadRequest(new { error = r.Error });
         });
@@ -635,7 +638,20 @@ public static class MobileApi
                 await db.SaveChangesAsync(ct);
                 applied++;
             }
-            return Results.Ok(new { leagueId, matchesApplied = applied, matchesRescored = rescored, statRowsCleared = stale.Count });
+
+            var playersFilled = 0;
+            var recorded = await db.Matches
+                .Include(m => m.HomeTeam).Include(m => m.AwayTeam)
+                .Where(m => m.LeagueId == leagueId && m.Result != MatchResult.Pending)
+                .ToListAsync(ct);
+            foreach (var m in recorded)
+            {
+                var before = (m.HomePlayerId, m.AwayPlayerId, m.HomePlayerName, m.AwayPlayerName);
+                MatchReporting.FillPlayers(m, m.ReplayLog, m.ReplayHomeSide);
+                if (before != (m.HomePlayerId, m.AwayPlayerId, m.HomePlayerName, m.AwayPlayerName)) playersFilled++;
+            }
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { leagueId, matchesApplied = applied, matchesRescored = rescored, statRowsCleared = stale.Count, playersFilled });
         });
 
         // Admin: ready ANY account into the not-yet-started draft (dummy or real

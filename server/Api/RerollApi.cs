@@ -127,7 +127,11 @@ public static class RerollApi
         if (corsPolicy is not null) admin.RequireCors(corsPolicy);
 
         admin.MapPost("/leagues/{leagueId:int}/reroll/start", async (int leagueId, ClaimsPrincipal me, RerollEngine engine, AppDbContext db, CancellationToken ct) =>
-            await me.IsAdminAsync(db, ct) ? Reply(await engine.StartAsync(leagueId, ct)) : Results.Forbid());
+        {
+            if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
+            if (await Seasons.IsImportedAsync(db, leagueId, ct)) return Results.Conflict(new { error = Seasons.ImportedError });
+            return Reply(await engine.StartAsync(leagueId, ct));
+        });
 
         admin.MapPost("/leagues/{leagueId:int}/reroll/finish", async (int leagueId, ClaimsPrincipal me, RerollEngine engine, AppDbContext db, CancellationToken ct) =>
             await me.IsAdminAsync(db, ct) ? Reply(await engine.FinishAsync(leagueId, ct)) : Results.Forbid());
