@@ -171,7 +171,7 @@ test('All adds a Pokemon\'s picks together across trainers and seasons, with no 
   assert.equal(labels.includes('Trainer'), false);
   assert.equal(rows.every((row) => Object.keys(row).length === labels.length), true);
   assert.deepEqual(cells(page, 'Pokémon', 'Season', 'GP', 'KOs', 'Faints', '+/−', 'W–L', 'Win%'), [
-    ['Pikachu', 'ZST 1, ZST 3, ZST 4', '9', '10', '5', '+5', '5–4', '56%'],
+    ['Pikachu', 'ZST 1, 3, 4', '9', '10', '5', '+5', '5–4', '56%'],
     ['Gengar', 'ZST 4', '1', '4', '0', '+4', '1–0', '100%'],
     ['Snorlax', 'ZST 1', '5', '2', '4', '-2', '2–3', '40%'],
     ['Eevee', 'ZST 3', '2', '0', '4', '-4', '0–2', '0%'],
@@ -283,7 +283,7 @@ test('the Season column sorts by season, a combined row by its newest', async ()
 
   assert.equal(sortedBy(page), 'Season ▾');
   assert.deepEqual(cells(page, 'Pokémon', 'Season'), [
-    ['Pikachu', 'ZST 1, ZST 3, ZST 4'],
+    ['Pikachu', 'ZST 1, 3, 4'],
     ['Gengar', 'ZST 4'],
     ['Eevee', 'ZST 3'],
     ['Snorlax', 'ZST 1'],

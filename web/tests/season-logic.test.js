@@ -207,7 +207,14 @@ test('the Season cell names a row\'s season, or every season of a combined row',
   const rows = [statRow('Pikachu', ZST_4, 'alice', 1), statRow('Pikachu', ZST_1, 'bob', 1)];
 
   assert.equal(seasonLabel(rows[0]), 'ZST 4');
-  assert.equal(seasonLabel(combineByPokemon(rows, NEWEST_FIRST)[0]), 'ZST 1, ZST 4');
+  assert.equal(seasonLabel(combineByPokemon(rows, NEWEST_FIRST)[0]), 'ZST 1, 4');
+});
+
+test('a combined row names each league once before its season numbers', () => {
+  const row = { seasons: [ZST_1, ZST_2, { id: 7, name: 'Spring Cup' }, { id: 8, name: 'Gen 9 2' }, ZST_4] };
+
+  assert.equal(seasonLabel(row), 'ZST 1, 2, Spring Cup, Gen 9 2, ZST 4');
+  assert.equal(seasonLabel({ seasons: [ZST_1, ZST_2, ZST_4] }), 'ZST 1, 2, 4');
 });
 
 test('the Season column sorts by a row\'s newest season', () => {

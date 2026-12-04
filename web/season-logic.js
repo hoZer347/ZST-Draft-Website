@@ -98,9 +98,20 @@
     });
   }
 
-  // The Season cell's text: every season a combined row spans, else the row's own.
+  // A season name split into its league prefix and number ("ZST 4" is "ZST" and "4").
+  const NUMBERED_SEASON = /^(.*\S)\s+(\d+)$/;
+
+  // The Season cell's text: every season a combined row spans, a run of one league's
+  // seasons naming the league once ("ZST 1, 2, 4"), else the row's own.
   function seasonLabel(row) {
-    return row.seasons ? row.seasons.map((s) => s.name).join(', ') : row.season;
+    if (!row.seasons) return row.season;
+    let prefix = null;
+    return row.seasons.map((s) => {
+      const match = NUMBERED_SEASON.exec(s.name);
+      if (match && match[1] === prefix) return match[2];
+      prefix = match ? match[1] : null;
+      return s.name;
+    }).join(', ');
   }
 
   // Larger for a newer season; a combined row sorts by its newest season, an unknown one last.
