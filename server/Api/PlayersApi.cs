@@ -252,6 +252,49 @@ public static class PlayersApi
             return Results.Ok(new { mons });
         });
         if (corsPolicy is not null) seasonRoster.RequireCors(corsPolicy);
+
+        // The pool the Random ZST team generator draws from: every mon drafted in any
+        // season (replaced picks included), tiered by its most recent season, plus every
+        // stored team paste, newest league first. Anonymous + CORS: public draft data.
+        var randomPool = app.MapGet("/api/showdown/random-pool", async (AppDbContext db, CancellationToken ct) =>
+        {
+            var picks = await db.Picks
+                .OrderByDescending(p => p.Draft.League.CreatedAt)
+                .ThenByDescending(p => p.Draft.LeagueId)
+                .ThenByDescending(p => p.Id)
+                .Select(p => new
+                {
+                    p.PokemonEntry.Sprite,
+                    p.PokemonEntry.Name,
+                    p.Tier,
+                })
+                .ToListAsync(ct);
+            var mons = new List<object>();
+            var seen = new HashSet<string>();
+            foreach (var p in picks)
+            {
+                var key = string.IsNullOrEmpty(p.Sprite) ? p.Name : p.Sprite.ToLowerInvariant();
+                if (seen.Add(key))
+                    mons.Add(new { slug = key, name = p.Name, tier = p.Tier.ToString() });
+            }
+
+            var exports = await db.Matches
+                .Where(m => m.HomeTeamExport != null || m.AwayTeamExport != null)
+                .OrderByDescending(m => m.League.CreatedAt)
+                .ThenByDescending(m => m.LeagueId)
+                .ThenByDescending(m => m.Id)
+                .Select(m => new { m.HomeTeamExport, m.AwayTeamExport })
+                .ToListAsync(ct);
+            var pastes = new List<string>();
+            foreach (var m in exports)
+            {
+                if (m.HomeTeamExport is not null) pastes.Add(m.HomeTeamExport);
+                if (m.AwayTeamExport is not null) pastes.Add(m.AwayTeamExport);
+            }
+
+            return Results.Ok(new { mons, pastes });
+        });
+        if (corsPolicy is not null) randomPool.RequireCors(corsPolicy);
     }
 
     /// <summary>Showdown's user/species id form: lowercase, alphanumerics only.</summary>

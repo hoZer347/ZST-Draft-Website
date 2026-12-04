@@ -1,0 +1,122 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using DraftLeague.Web.Data;
+using DraftLeague.Web.Models;
+using DraftLeague.Web.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Match = DraftLeague.Web.Models.Match;
+
+namespace DraftLeague.Web.Tests;
+
+/// <summary>
+/// The pool the Random ZST team generator draws from (/api/showdown/random-pool):
+/// every mon drafted in any season, tiered by its most recent season, and every
+/// stored team paste, newest season first. Random ZST games are practice games.
+/// </summary>
+public class RandomPoolTests : DraftScenarioBase
+{
+    private const string OldPaste = "Garchomp @ Choice Scarf\nAbility: Rough Skin\n- Earthquake\n";
+    private const string NewPaste = "Garchomp @ Life Orb\nAbility: Rough Skin\n- Dragon Claw\n";
+    private const string GengarPaste = "Gengar @ Focus Sash\nAbility: Cursed Body\n- Shadow Ball\n";
+    private static readonly DateTimeOffset OldSeasonStart = new(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset NewSeasonStart = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private async Task SeedTwoSeasonsAsync()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var oldSeason = await SeasonAsync(db, "Old Season", OldSeasonStart);
+        var newSeason = await SeasonAsync(db, "New Season", NewSeasonStart);
+
+        Pick(db, oldSeason, "Garchomp", Tier.B);
+        Pick(db, oldSeason, "Gengar", Tier.C).ReplacedAt = OldSeasonStart;
+        Pick(db, newSeason, "Garchomp", Tier.A);
+        db.Pokemon.Add(new PokemonEntry { LeagueId = newSeason.League.Id, Name = "Pikachu", Sprite = "pikachu", Tier = Tier.C, DexNumber = 25 });
+
+        db.Matches.Add(Fixture(oldSeason, OldPaste, GengarPaste));
+        db.Matches.Add(Fixture(newSeason, null, NewPaste));
+        db.Matches.Add(Fixture(newSeason, null, null));
+        await db.SaveChangesAsync();
+    }
+
+    private sealed record Season(League League, Draft Draft, Team Home, Team Away)
+    {
+        public int PickCount;
+    }
+
+    private static async Task<Season> SeasonAsync(AppDbContext db, string name, DateTimeOffset createdAt)
+    {
+        var league = new League { Name = name, OwnerId = "owner", CreatedAt = createdAt };
+        db.Leagues.Add(league);
+        await db.SaveChangesAsync();
+        var home = new Team { LeagueId = league.Id, Name = $"{name} Home", CoachName = "Alice", CoachId = "alice" };
+        var away = new Team { LeagueId = league.Id, Name = $"{name} Away", CoachName = "Bob", CoachId = "bob" };
+        var draft = new Draft { LeagueId = league.Id };
+        db.Teams.AddRange(home, away);
+        db.Drafts.Add(draft);
+        await db.SaveChangesAsync();
+        return new Season(league, draft, home, away);
+    }
+
+    private static Pick Pick(AppDbContext db, Season season, string mon, Tier tier)
+    {
+        var entry = new PokemonEntry
+        {
+            LeagueId = season.League.Id, Name = mon, Sprite = mon.ToLowerInvariant(), Tier = tier,
+            DraftedByTeamId = season.Home.Id, DexNumber = 1,
+        };
+        db.Pokemon.Add(entry);
+        var pick = new Pick { DraftId = season.Draft.Id, PickNumber = ++season.PickCount, TeamId = season.Home.Id, PokemonEntry = entry, Tier = tier };
+        db.Picks.Add(pick);
+        return pick;
+    }
+
+    private static Match Fixture(Season season, string? homeExport, string? awayExport) => new()
+    {
+        LeagueId = season.League.Id, Week = 1,
+        HomeTeamId = season.Home.Id, AwayTeamId = season.Away.Id,
+        HomeTeamExport = homeExport, AwayTeamExport = awayExport,
+    };
+
+    private async Task<JsonElement> PoolAsync() =>
+        await Factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/showdown/random-pool");
+
+    [Fact]
+    public async Task The_pool_lists_every_drafted_mon_once_with_its_most_recent_tier()
+    {
+        await SeedTwoSeasonsAsync();
+        var mons = (await PoolAsync()).GetProperty("mons").EnumerateArray().ToList();
+
+        var garchomp = Assert.Single(mons, m => Str(m, "slug") == "garchomp");
+        Assert.Equal("A", Str(garchomp, "tier"));
+        var gengar = Assert.Single(mons, m => Str(m, "slug") == "gengar");
+        Assert.Equal("C", Str(gengar, "tier"));
+        Assert.DoesNotContain(mons, m => Str(m, "slug") == "pikachu");
+    }
+
+    [Fact]
+    public async Task The_pool_carries_every_stored_paste_newest_season_first()
+    {
+        await SeedTwoSeasonsAsync();
+        var pastes = (await PoolAsync()).GetProperty("pastes").EnumerateArray().Select(p => p.GetString()).ToList();
+
+        Assert.Equal([NewPaste, OldPaste, GengarPaste], pastes);
+    }
+
+    [Fact]
+    public async Task The_pool_is_public()
+    {
+        var response = await Factory.CreateClient().GetAsync("/api/showdown/random-pool");
+        response.EnsureSuccessStatusCode();
+    }
+
+    [Theory]
+    [InlineData("[Gen 9 Champions] NatDex Random ZST", true)]
+    [InlineData("[Gen 9 Champions] NatDex Scrims", true)]
+    [InlineData("[Gen 9 Champions] NatDex ZST Season 4", false)]
+    public void Random_ZST_and_Scrims_are_practice_formats(string format, bool practice)
+    {
+        Assert.Equal(practice, ReplayScorer.IsPracticeFormat($"|tier|{format}\n|win|Alice\n"));
+    }
+}
