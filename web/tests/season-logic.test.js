@@ -2,9 +2,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey,
-  combineByPokemon, seasonLabel, seasonSortValue,
+  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, statsPath, draftStatsPath,
+  statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
 } = require('../season-logic.js');
+
+const games = (season, regular, playoffs) => ({ season, regular, playoffs });
 
 // Shaped like GET /api/seasons: newest first, the newest flagged current.
 const seasons = [
@@ -32,22 +34,41 @@ test('no seasons still offers All', () => {
 });
 
 test('the current season with playoffs needs no parameters', () => {
-  assert.equal(statsPath(CURRENT_SEASON, true), '/api/stats');
+  assert.equal(statsPath(games(CURRENT_SEASON, true, true)), '/api/stats');
 });
 
 test('a past season and All pass the season', () => {
-  assert.equal(statsPath('2', true), '/api/stats?season=2');
-  assert.equal(statsPath(ALL_SEASONS, true), '/api/stats?season=all');
+  assert.equal(statsPath(games('2', true, true)), '/api/stats?season=2');
+  assert.equal(statsPath(games(ALL_SEASONS, true, true)), '/api/stats?season=all');
 });
 
 test('leaving playoffs out passes playoffs=false', () => {
-  assert.equal(statsPath(CURRENT_SEASON, false), '/api/stats?playoffs=false');
-  assert.equal(statsPath('2', false), '/api/stats?season=2&playoffs=false');
+  assert.equal(statsPath(games(CURRENT_SEASON, true, false)), '/api/stats?playoffs=false');
+  assert.equal(statsPath(games('2', true, false)), '/api/stats?season=2&playoffs=false');
 });
 
-test('each season and playoff choice caches apart', () => {
-  const keys = new Set([CURRENT_SEASON, '2', ALL_SEASONS].flatMap((s) => [statsKey(s, true), statsKey(s, false)]));
-  assert.equal(keys.size, 6);
+test('leaving the regular season out passes regular=false', () => {
+  assert.equal(statsPath(games(CURRENT_SEASON, false, true)), '/api/stats?regular=false');
+  assert.equal(statsPath(games(ALL_SEASONS, false, true)), '/api/stats?season=all&regular=false');
+});
+
+test('the default filter asks for the current season without playoffs', () => {
+  assert.equal(statsPath(DEFAULT_STATS_FILTER), '/api/stats?playoffs=false');
+  assert.equal(Object.isFrozen(DEFAULT_STATS_FILTER), true);
+});
+
+test('each season and choice of games caches apart', () => {
+  const choices = [[true, true], [true, false], [false, true], [false, false]];
+  const keys = new Set([CURRENT_SEASON, '2', ALL_SEASONS].flatMap((season) =>
+    choices.map(([regular, playoffs]) => statsKey(games(season, regular, playoffs)))));
+  assert.equal(keys.size, 12);
+});
+
+test('only leaving both kinds of game out leaves none', () => {
+  assert.equal(anyGames(games(CURRENT_SEASON, true, true)), true);
+  assert.equal(anyGames(games(CURRENT_SEASON, true, false)), true);
+  assert.equal(anyGames(games(CURRENT_SEASON, false, true)), true);
+  assert.equal(anyGames(games(CURRENT_SEASON, false, false)), false);
 });
 
 test('draft stats for the current season need no parameters', () => {

@@ -45,26 +45,38 @@ const SEASON_FILTER = 'stats-filter-season';
 const COMBINE = 'stats-filter-combine';
 const TRAINER_FILTER = 'stats-filter-trainer';
 const TIER_FILTER = 'stats-filter-tier';
+const REGULAR = 'stats-filter-regular';
+const PLAYOFFS = 'stats-filter-playoffs';
+const RESET = 'stats-reset';
+const HEADER_WIDTH = 100;
 const ALL = 'all';
 const CURRENT = 'current';
 const SORT_ARROW = / [▾▴]$/;
 
+// Playoff games alone are bob's, so a request without the regular season returns only his picks.
 function answer(path) {
   const url = new URL(path, 'http://localhost');
   if (url.pathname === '/api/seasons') return SEASONS;
   const season = url.searchParams.get('season');
-  if (season === ALL) return PICKS;
-  return PICKS.filter((row) => row.seasonId === Number(season ?? ZST_4.id));
+  const games = url.searchParams.get('regular') === 'false' ? PICKS.filter((row) => row.trainer === 'bob') : PICKS;
+  if (season === ALL) return games;
+  return games.filter((row) => row.seasonId === Number(season ?? ZST_4.id));
 }
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 async function statsPage() {
   const page = loadPage();
-  page.evaluate('Auth').authFetch = async (path) => ({ ok: true, status: 200, json: async () => answer(path) });
+  page.requests = [];
+  page.evaluate('Auth').authFetch = async (path) => {
+    page.requests.push(path);
+    return { ok: true, status: 200, json: async () => answer(path) };
+  };
   await page.evaluate('ensureStats()');
   return page;
 }
+
+const statsRequests = (page) => page.requests.filter((path) => path.startsWith('/api/stats'));
 
 async function choose(page, id, value) {
   const control = page.document.getElementById(id);
@@ -93,6 +105,26 @@ function table(page) {
   const rows = tbody.children.map((tr) =>
     Object.fromEntries(tr.children.map((td, column) => [labels[column], td.textContent])));
   return { rendered, head, labels, rows };
+}
+
+// Lays the header row out side by side, each header HEADER_WIDTH wide, so a drag can measure it.
+function layOut(page) {
+  table(page).head.forEach((th, column) => {
+    th.getBoundingClientRect = () => ({ left: column * HEADER_WIDTH, width: HEADER_WIDTH });
+  });
+}
+
+const centreOf = (page, label) => table(page).labels.indexOf(label) * HEADER_WIDTH + HEADER_WIDTH / 2;
+
+// Presses a header with the mouse, moves to x and lets go.
+function drag(page, label, x) {
+  layOut(page);
+  const th = header(page, label);
+  const start = centreOf(page, label);
+  const pointer = { pointerId: 1, pointerType: 'mouse', button: 0 };
+  page.fire(th, 'pointerdown', { ...pointer, clientX: start });
+  page.fire(th, 'pointermove', { ...pointer, clientX: x });
+  page.fire(th, 'pointerup', { ...pointer, clientX: x });
 }
 
 const sortedBy = (page) => table(page).head.map((th) => th.textContent).find((text) => SORT_ARROW.test(text));
@@ -256,4 +288,123 @@ test('All remembers Combine was unticked', async () => {
   assert.equal(page.document.getElementById(COMBINE).checked, false);
   assert.equal(table(page).labels.includes('Trainer'), true);
   assert.equal(table(page).rows.length, PICKS.length);
+});
+
+test('the first load shows the current season\'s regular season without playoffs', async () => {
+  const page = await statsPage();
+
+  assert.deepEqual(statsRequests(page), ['/api/stats?playoffs=false']);
+  assert.equal(page.document.getElementById(REGULAR).checked, true);
+  assert.equal(page.document.getElementById(PLAYOFFS).checked, false);
+  assert.equal(page.document.getElementById(SEASON_FILTER).value, CURRENT);
+});
+
+test('unticking Regular Season refetches without it', async () => {
+  const page = await statsPage();
+  await choose(page, PLAYOFFS, true);
+
+  await choose(page, REGULAR, false);
+
+  assert.deepEqual(statsRequests(page).slice(-1), ['/api/stats?regular=false']);
+  assert.deepEqual(cells(page, 'Pokémon', 'Trainer'), [['Gengar', 'bob']]);
+});
+
+test('with neither kind of game ticked the table is empty and nothing is fetched', async () => {
+  const page = await statsPage();
+  await choose(page, TRAINER_FILTER, 'alice');
+  const fetched = statsRequests(page).length;
+
+  await choose(page, REGULAR, false);
+
+  assert.equal(statsRequests(page).length, fetched);
+  assert.deepEqual(table(page).rows, []);
+  assert.equal(summary(page), '0 mons · sort by any column');
+  assert.equal(page.document.getElementById(TRAINER_FILTER).value, 'alice');
+
+  await choose(page, REGULAR, true);
+
+  assert.deepEqual(cells(page, 'Pokémon', 'Trainer'), [['Pikachu', 'alice']]);
+});
+
+test('dragging a header moves its column, cells and all', async () => {
+  const page = await statsPage();
+
+  drag(page, 'KOs', centreOf(page, 'GP') - HEADER_WIDTH / 4);
+
+  assert.deepEqual(table(page).labels.slice(0, 6), ['', 'Pokémon', 'Trainer', 'Season', 'KOs', 'GP']);
+  assert.deepEqual(cells(page, 'Pokémon', 'KOs', 'GP'), [['Gengar', '4', '1'], ['Pikachu', '4', '3']]);
+  assert.equal(sortedBy(page), '+/− ▾');
+});
+
+test('a column dragged right lands where it was dropped', async () => {
+  const page = await statsPage();
+
+  drag(page, 'Season', centreOf(page, 'GP') + HEADER_WIDTH / 4);
+
+  assert.deepEqual(table(page).labels.slice(0, 5), ['', 'Pokémon', 'Trainer', 'GP', 'Season']);
+});
+
+test('a press that barely moves sorts instead of dragging', async () => {
+  const page = await statsPage();
+  const before = table(page).labels;
+
+  drag(page, 'KOs', centreOf(page, 'KOs') + 2);
+  clickHeader(page, 'KOs');
+
+  assert.deepEqual(table(page).labels, before);
+  assert.equal(sortedBy(page), 'KOs ▾');
+});
+
+test('the Pokémon and Trainer columns stay put', async () => {
+  const page = await statsPage();
+
+  drag(page, 'Trainer', centreOf(page, 'Win%'));
+  drag(page, 'Pokémon', centreOf(page, 'Win%'));
+
+  assert.deepEqual(table(page).labels.slice(0, 4), ['', 'Pokémon', 'Trainer', 'Season']);
+});
+
+test('the column order holds across seasons and Combine', async () => {
+  const page = await statsPage();
+  drag(page, 'Faints', centreOf(page, 'Season') - HEADER_WIDTH / 4);
+
+  await choose(page, SEASON_FILTER, ALL);
+
+  assert.deepEqual(table(page).labels.slice(0, 4), ['', 'Pokémon', 'Faints', 'Season']);
+
+  await choose(page, COMBINE, false);
+
+  assert.deepEqual(table(page).labels.slice(0, 5), ['', 'Pokémon', 'Trainer', 'Faints', 'Season']);
+});
+
+test('Reset puts every filter, the sort and the column order back to their defaults', async () => {
+  const page = await statsPage();
+  const defaults = table(page).labels;
+  drag(page, 'Win%', centreOf(page, 'Season'));
+  clickHeader(page, 'GP');
+  await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
+  await choose(page, PLAYOFFS, true);
+  await choose(page, REGULAR, false);
+  await choose(page, TIER_FILTER, 'B');
+  await choose(page, TRAINER_FILTER, 'bob');
+
+  page.fire(page.document.getElementById(RESET), 'click');
+  await settled();
+
+  const control = (id) => page.document.getElementById(id);
+  assert.deepEqual(table(page).labels, defaults);
+  assert.equal(sortedBy(page), '+/− ▾');
+  assert.equal(control(SEASON_FILTER).value, CURRENT);
+  assert.equal(control(REGULAR).checked, true);
+  assert.equal(control(PLAYOFFS).checked, false);
+  assert.equal(control(TIER_FILTER).value, ALL);
+  assert.equal(control(TRAINER_FILTER).value, ALL);
+  assert.equal(combineOffered(page), false);
+  assert.deepEqual(cells(page, 'Pokémon', 'Trainer'), [['Gengar', 'bob'], ['Pikachu', 'alice']]);
+
+  await choose(page, SEASON_FILTER, ALL);
+
+  assert.equal(control(COMBINE).checked, true);
+  assert.equal(table(page).labels.includes('Trainer'), false);
 });

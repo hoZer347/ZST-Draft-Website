@@ -232,8 +232,9 @@ one's tier rules, settings and pool (none of it drafted) and a fresh draft, refu
 while a draft is under way. The Stats tab's season filter shows the current season,
 any past one, or all of them, each row naming its season; under All, a mon's rows are
 added together across coaches and seasons unless the Combine box is unticked. Its
-Playoffs box leaves playoff games out:
-`GET /api/stats?season=<id|all>&playoffs=false`, both optional, one row per pick. The
+Regular Season and Playoffs boxes choose the games (playoffs start unticked):
+`GET /api/stats?season=<id|all>&regular=false&playoffs=false`, each optional, one row
+per pick. Its headers after Trainer drag to reorder, and Reset restores every setting. The
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
 under All, Instant picks counts the seasons it was drafted without one.

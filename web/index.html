@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Draft League</title>
-  <link rel="icon" href="favicon.ico?v=364">
-  <link rel="stylesheet" href="style.css?v=364">
+  <link rel="icon" href="favicon.ico?v=366">
+  <link rel="stylesheet" href="style.css?v=366">
 </head>
 <body>
   <header>
@@ -250,7 +250,8 @@
         <div class="stats-head">
           <div id="stats-summary" class="label"></div>
           <div class="stats-filters">
-            <label class="stats-filter"><input type="checkbox" id="stats-filter-playoffs" checked> Playoffs</label>
+            <label class="stats-filter"><input type="checkbox" id="stats-filter-regular" checked> Regular Season</label>
+            <label class="stats-filter"><input type="checkbox" id="stats-filter-playoffs"> Playoffs</label>
             <label class="stats-filter">Season
               <select id="stats-filter-season"></select>
             </label>
@@ -267,6 +268,7 @@
             <label class="stats-filter">Trainer
               <select id="stats-filter-trainer"><option value="all">All</option></select>
             </label>
+            <button type="button" id="stats-reset" class="stats-reset">Reset</button>
           </div>
         </div>
         <div id="stats-body"><p class="muted">Loading…</p></div>
@@ -361,18 +363,19 @@
     </div>
   </main>
 
-  <script src="config.js?v=364"></script>
-  <script src="auth-logic.js?v=364"></script>
-  <script src="auth.js?v=364"></script>
+  <script src="config.js?v=366"></script>
+  <script src="auth-logic.js?v=366"></script>
+  <script src="auth.js?v=366"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <script src="pool-logic.js?v=364"></script>
-  <script src="sprite.js?v=364"></script>
-  <script src="teambuilder.js?v=364"></script>
-  <script src="landing.js?v=364"></script>
-  <script src="reroll.js?v=364"></script>
-  <script src="playoff-logic.js?v=364"></script>
-  <script src="season-logic.js?v=364"></script>
-  <script src="archive-logic.js?v=364"></script>
-  <script src="app.js?v=364"></script>
+  <script src="pool-logic.js?v=366"></script>
+  <script src="sprite.js?v=366"></script>
+  <script src="teambuilder.js?v=366"></script>
+  <script src="landing.js?v=366"></script>
+  <script src="reroll.js?v=366"></script>
+  <script src="playoff-logic.js?v=366"></script>
+  <script src="season-logic.js?v=366"></script>
+  <script src="column-order.js?v=366"></script>
+  <script src="archive-logic.js?v=366"></script>
+  <script src="app.js?v=366"></script>
 </body>
 </html>

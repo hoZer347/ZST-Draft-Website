@@ -2211,16 +2211,17 @@ function showView(name) {
 
 // ── stats page ───────────────────────────────────────────────────────────
 // A sortable league-wide table of accrued battle stats (scraped from replays),
-// one row per drafted mon, with a couple of derived columns. The season and
-// playoff filters refetch; tier, trainer and Combine work on the loaded rows.
+// one row per drafted mon, with a couple of derived columns. The season,
+// regular-season and playoff filters refetch; tier, trainer and Combine work on
+// the loaded rows. Headers past the frozen ones drag to reorder.
 
 let statsData = null;
-const statsCache = new Map(); // statsKey(season, playoffs) → rows
+const statsCache = new Map(); // statsKey(filter) → rows
 let statsSeasons = null;
 let statsRequest = 0;
 const DEFAULT_STATS_SORT = { key: 'plusminus', dir: -1 };
 let statsSort = DEFAULT_STATS_SORT;
-let statsFilter = { season: CURRENT_SEASON, playoffs: true, tier: 'all', trainer: 'all', combine: true };
+let statsFilter = { ...DEFAULT_STATS_FILTER };
 let statsFiltersWired = false;
 
 function resetStats() {
@@ -2277,15 +2278,29 @@ const STAT_COLS = [
   { key: 'finishes', label: 'Finished', num: true, tip: 'Games this mon was still standing (not fainted) at the end.' },
 ];
 
+// The Pokémon and Trainer columns stay frozen at the left; the rest reorder.
+const FROZEN_STAT_KEYS = ['pokemon', 'trainer'];
+const MOVABLE_STAT_COLS = STAT_COLS.filter((c) => !FROZEN_STAT_KEYS.includes(c.key));
+const DEFAULT_STAT_ORDER = MOVABLE_STAT_COLS.map((c) => c.key);
+let statsColumnOrder = DEFAULT_STAT_ORDER;
+
+function resetStatsView() {
+  statsFilter = { ...DEFAULT_STATS_FILTER };
+  statsSort = DEFAULT_STATS_SORT;
+  statsColumnOrder = DEFAULT_STAT_ORDER;
+  ensureStats();
+}
+
 async function ensureStats() {
   const body = $('stats-body');
   const request = ++statsRequest;
   try {
     if (!statsSeasons) await loadSeasons();
-    const key = statsKey(statsFilter.season, statsFilter.playoffs);
+    const key = statsKey(statsFilter);
+    if (!statsCache.has(key) && !anyGames(statsFilter)) statsCache.set(key, []);
     if (!statsCache.has(key)) {
       body.innerHTML = '<p class="muted">Loading…</p>';
-      const res = await Auth.authFetch(statsPath(statsFilter.season, statsFilter.playoffs));
+      const res = await Auth.authFetch(statsPath(statsFilter));
       if (!res.ok) throw new Error(`Failed (${res.status})`);
       statsCache.set(key, (await res.json()).map(statsRow));
     }
@@ -2354,17 +2369,21 @@ function statVal(r, key, seasonIds) {
 }
 
 // Fills the Trainer dropdown from the loaded rows and, once, wires the filters:
-// season and playoffs refetch; tier, trainer and Combine re-render. Called after
-// every load; the listeners attach only the first time.
+// season and games refetch; tier, trainer and Combine re-render. Called after
+// every load; the listeners attach only the first time. With no games chosen
+// there are no rows, so the Trainer dropdown keeps its last list and pick.
 function wireStatsFilters() {
   const trainerSel = $('stats-filter-trainer');
-  const trainers = [...new Set(statsData.map((r) => r.trainer))].sort((a, b) => a.localeCompare(b));
-  trainerSel.replaceChildren(new Option('All', 'all'), ...trainers.map((t) => new Option(t, t)));
-  // Keep the current pick if it still exists, else fall back to All.
-  if (!trainers.includes(statsFilter.trainer)) statsFilter.trainer = 'all';
+  if (anyGames(statsFilter)) {
+    const trainers = [...new Set(statsData.map((r) => r.trainer))].sort((a, b) => a.localeCompare(b));
+    trainerSel.replaceChildren(new Option('All', 'all'), ...trainers.map((t) => new Option(t, t)));
+    // Keep the current pick if it still exists, else fall back to All.
+    if (!trainers.includes(statsFilter.trainer)) statsFilter.trainer = 'all';
+  }
   trainerSel.value = statsFilter.trainer;
   $('stats-filter-tier').value = statsFilter.tier;
   $('stats-filter-season').value = statsFilter.season;
+  $('stats-filter-regular').checked = statsFilter.regular;
   $('stats-filter-playoffs').checked = statsFilter.playoffs;
   $('stats-filter-combine').checked = statsFilter.combine;
   syncCombineToggle();
@@ -2377,7 +2396,9 @@ function wireStatsFilters() {
     ensureStats();
   });
   $('stats-filter-combine').addEventListener('change', (e) => { statsFilter.combine = e.target.checked; renderStats(); });
+  $('stats-filter-regular').addEventListener('change', (e) => { statsFilter.regular = e.target.checked; ensureStats(); });
   $('stats-filter-playoffs').addEventListener('change', (e) => { statsFilter.playoffs = e.target.checked; ensureStats(); });
+  $('stats-reset').addEventListener('click', resetStatsView);
   $('stats-filter-tier').addEventListener('change', (e) => { statsFilter.tier = e.target.value; renderStats(); });
   trainerSel.addEventListener('change', (e) => { statsFilter.trainer = e.target.value; renderStats(); });
 }
@@ -2396,7 +2417,8 @@ function renderStats() {
     (statsFilter.trainer === 'all' || r.trainer === statsFilter.trainer));
   const seasonIds = statsSeasonIds();
   const filtered = combined ? combineByPokemon(narrowed, seasonIds).map(statsRow) : narrowed;
-  const columns = STAT_COLS.filter((c) => !(combined && c.key === 'trainer'));
+  const frozen = STAT_COLS.filter((c) => FROZEN_STAT_KEYS.includes(c.key) && !(combined && c.key === 'trainer'));
+  const columns = [...frozen, ...orderColumns(MOVABLE_STAT_COLS, statsColumnOrder)];
   const rows = filtered.sort((a, b) => {
     const av = statVal(a, key, seasonIds), bv = statVal(b, key, seasonIds);
     let cmp = dir * (typeof av === 'string' ? av.localeCompare(bv) : av - bv);
@@ -2443,6 +2465,7 @@ function renderStats() {
         : { key: c.key, dir: c.num ? -1 : 1 };
       renderStats();
     };
+    if (!FROZEN_STAT_KEYS.includes(c.key)) wireColumnDrag(th, c.key);
     hr.append(th);
   }
   thead.append(hr);
@@ -2482,6 +2505,105 @@ function renderStats() {
   }
   table.append(tbody);
   body.replaceChildren(table);
+}
+
+// Dragging a movable header sideways moves its column; a press that never travels
+// stays a click, which sorts. A mouse drags at once, a finger after a hold, so a
+// quick swipe still scrolls the table. Headers' centres are read when the drag
+// starts, before the dragged one is moved.
+const COLUMN_DRAG_START_PX = 6;
+const COLUMN_TOUCH_HOLD_MS = 350;
+const TOUCH_POINTER = 'touch';
+const PRIMARY_BUTTON = 0;
+const DROP_BEFORE = 'stats-drop--before';
+const DROP_AFTER = 'stats-drop--after';
+const DRAGGING_COLUMN = 'stats-col--dragging';
+
+function wireColumnDrag(th, key) {
+  th.classList.add('stats-movable');
+  th.dataset.col = key;
+  let press = null;
+  const headers = () => [...th.parentNode.querySelectorAll('.stats-movable')];
+  const clearMarks = () => {
+    for (const header of headers()) header.classList.remove(DROP_BEFORE, DROP_AFTER);
+  };
+  const end = () => {
+    clearTimeout(press?.timer);
+    clearMarks();
+    th.classList.remove(DRAGGING_COLUMN);
+    th.style.transform = '';
+    press = null;
+  };
+  const begin = () => {
+    press.dragging = true;
+    press.centres = headers().map((header) => {
+      const rect = header.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    });
+    th.setPointerCapture?.(press.pointerId);
+    th.classList.add(DRAGGING_COLUMN);
+  };
+  const slotAt = (x) => dropSlot(press.centres, x);
+  const markSlot = (slot) => {
+    clearMarks();
+    const order = headers();
+    const from = order.indexOf(th);
+    if (slot === from || slot === from + 1) return;
+    if (slot < order.length) order[slot].classList.add(DROP_BEFORE);
+    else order[order.length - 1].classList.add(DROP_AFTER);
+  };
+  const swallowNextClick = () => {
+    const swallow = (event) => event.stopPropagation();
+    window.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', swallow, { capture: true }));
+  };
+
+  th.addEventListener('pointerdown', (e) => {
+    if (e.button !== PRIMARY_BUTTON || press) return;
+    press = { pointerId: e.pointerId, x: e.clientX, held: e.pointerType !== TOUCH_POINTER, dragging: false, timer: null };
+    if (!press.held) {
+      press.timer = setTimeout(() => {
+        press.held = true;
+        begin();
+      }, COLUMN_TOUCH_HOLD_MS);
+    }
+  });
+  th.addEventListener('pointermove', (e) => {
+    if (!press || e.pointerId !== press.pointerId) return;
+    const dx = e.clientX - press.x;
+    if (!press.held) {
+      if (Math.abs(dx) > COLUMN_DRAG_START_PX) end();
+      return;
+    }
+    if (!press.dragging) {
+      if (Math.abs(dx) < COLUMN_DRAG_START_PX) return;
+      begin();
+    }
+    th.style.transform = `translateX(${dx}px)`;
+    markSlot(slotAt(e.clientX));
+  });
+  th.addEventListener('pointerup', (e) => {
+    if (!press || e.pointerId !== press.pointerId) return;
+    if (!press.dragging) {
+      end();
+      return;
+    }
+    const slot = slotAt(e.clientX);
+    const order = headers().map((header) => header.dataset.col);
+    end();
+    swallowNextClick();
+    statsColumnOrder = moveColumn(order, key, slot);
+    renderStats();
+  });
+  th.addEventListener('pointercancel', () => {
+    if (press) end();
+  });
+  th.addEventListener('touchmove', (e) => {
+    if (press?.dragging) e.preventDefault();
+  }, { passive: false });
+  th.addEventListener('contextmenu', (e) => {
+    if (press) e.preventDefault();
+  });
 }
 
 // The mobile sticky "Filters" button sits below the sticky header, so it needs

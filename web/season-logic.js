@@ -1,4 +1,4 @@
-// Pure, DOM-free pieces of the Stats page's season and playoff filters.
+// Pure, DOM-free pieces of the Stats page's season and game filters.
 //
 // Loaded like playoff-logic.js: a plain <script> before app.js in the browser
 // (exports land on globalThis), require()d by tests/season-logic.test.js.
@@ -11,6 +11,17 @@
 
   const CURRENT_SEASON = 'current';
   const ALL_SEASONS = 'all';
+  const ALL_FILTER = 'all';
+
+  // What the Stats page shows on first load and after Reset.
+  const DEFAULT_STATS_FILTER = Object.freeze({
+    season: CURRENT_SEASON,
+    regular: true,
+    playoffs: false,
+    tier: ALL_FILTER,
+    trainer: ALL_FILTER,
+    combine: true,
+  });
 
   // The selector's options from /api/seasons (current first, then older seasons
   // newest first): the current season, each past one, then every season combined.
@@ -24,11 +35,12 @@
     ];
   }
 
-  // The stats endpoint for a season selection, playoff games in or out. The
-  // defaults (current season, playoffs in) need no parameters.
-  function statsPath(season, playoffs) {
+  // The stats endpoint for a season selection, regular-season and playoff games
+  // each in or out. The server's defaults (current season, both in) need no parameters.
+  function statsPath({ season, regular, playoffs }) {
     const q = new URLSearchParams();
     if (season !== CURRENT_SEASON) q.set('season', season);
+    if (!regular) q.set('regular', 'false');
     if (!playoffs) q.set('playoffs', 'false');
     const qs = q.toString();
     return qs ? `/api/stats?${qs}` : '/api/stats';
@@ -96,13 +108,18 @@
     return known.length ? newestFirstIds.length - Math.min(...known) : 0;
   }
 
-  // The cache key for one season and playoff choice.
-  function statsKey(season, playoffs) {
-    return `${season}|${playoffs ? 'playoffs' : 'regular'}`;
+  // The cache key for one season and choice of games.
+  function statsKey({ season, regular, playoffs }) {
+    return `${season}|${regular ? 'regular' : ''}|${playoffs ? 'playoffs' : ''}`;
+  }
+
+  // Whether a choice of games has any to show.
+  function anyGames({ regular, playoffs }) {
+    return regular || playoffs;
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, seasonOptions, statsPath, draftStatsPath, statsKey,
-    combineByPokemon, seasonLabel, seasonSortValue,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, statsPath, draftStatsPath,
+    statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
   };
 });

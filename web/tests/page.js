@@ -190,8 +190,8 @@ function option(label, value) {
   return Object.assign(element('option'), { text: String(label), value: String(value) });
 }
 
-function fire(node, type) {
-  const event = { type, target: node, currentTarget: node, preventDefault() {}, stopPropagation() {} };
+function fire(node, type, init = {}) {
+  const event = { type, target: node, currentTarget: node, preventDefault() {}, stopPropagation() {}, ...init };
   if (Object.hasOwn(node, `on${type}`)) node[`on${type}`](event);
   for (const listener of node.listeners[type] ?? []) listener(event);
 }
