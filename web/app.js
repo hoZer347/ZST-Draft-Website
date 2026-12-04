@@ -3649,7 +3649,7 @@ on('stop-view-as', () => { Auth.stopImpersonating(); location.reload(); });
 // zst.loomhozer.ca#ZST 4 shows that season's frozen site in place of this one,
 // and changing the fragment swaps between them.
 function showArchive(archive) {
-  document.title = `${archive.name}: Draft League`;
+  document.title = `${archive.name}: hoZer's Showdown Throwdown`;
   const frame = document.createElement('iframe');
   frame.className = 'archive-frame';
   frame.title = archive.name;
