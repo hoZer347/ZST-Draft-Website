@@ -261,6 +261,7 @@ app.MapScheduleApi(CorsPolicy);
 app.MapPlayoffsApi(CorsPolicy);
 app.MapPowerRankingsApi(CorsPolicy);
 app.MapDraftStatsApi(CorsPolicy);
+app.MapSeasonsApi(CorsPolicy);
 app.MapSpritesApi();
 
 if (app.Environment.IsDevelopment())
@@ -272,7 +273,7 @@ if (app.Environment.IsDevelopment())
         SeasonSimulator sim, PokedexSync sync, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
     {
         if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
-        var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+        var draft = await Seasons.CurrentDraftAsync(db, ct);
         if (draft is null) return Results.NotFound();
         // Refresh the pool from the source sheet first, same as a real draft start,
         // so a simulated season reflects the latest tiers/stats.
@@ -290,7 +291,7 @@ if (app.Environment.IsDevelopment())
         int? teams, int? seed, bool? real, RandomSeasonSimulator sim, PokedexSync sync, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
     {
         if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
-        var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+        var draft = await Seasons.CurrentDraftAsync(db, ct);
         if (draft is null) return Results.NotFound();
         // Refresh the pool from the source sheet first, so the random draft picks
         // from the current tiers/stats.
@@ -308,7 +309,7 @@ if (app.Environment.IsDevelopment())
         RandomSeasonSimulator sim, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
     {
         if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
-        var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+        var draft = await Seasons.CurrentDraftAsync(db, ct);
         if (draft is null) return Results.NotFound();
         return Results.Ok(new { recorded = await sim.PlayOutAsync(draft.Id, ct) });
     }).RequireAuthorization().RequireCors(CorsPolicy);
@@ -390,7 +391,7 @@ if (app.Environment.IsDevelopment())
         PokedexSync sync, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
     {
         if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
-        var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+        var draft = await Seasons.CurrentDraftAsync(db, ct);
         if (draft is null) return Results.NotFound();
         var r = await sync.RefreshAsync(draft.LeagueId, ct);
         return Results.Ok(new { changed = r.Changed, ok = r.Ok, error = r.Error });

@@ -138,6 +138,7 @@ public static class MobileApi
         api.MapGet("/pool", async (AppDbContext db, CancellationToken ct) =>
         {
             var pool = await db.Pokemon
+                .Where(p => p.LeagueId == db.Leagues.Max(l => l.Id))
                 .OrderBy(p => p.Tier).ThenBy(p => p.Name)
                 .Select(p => new
                 {
@@ -163,7 +164,7 @@ public static class MobileApi
             var discordId = me.DiscordId();
             if (discordId is null) return Results.Unauthorized();
 
-            var team = await db.Teams.FirstOrDefaultAsync(t => t.CoachId == discordId, ct);
+            var team = await Seasons.CurrentTeams(db).FirstOrDefaultAsync(t => t.CoachId == discordId, ct);
             if (team is null) return Results.Ok(new { teams = Array.Empty<string>() });
 
             var picks = await db.Picks.Include(p => p.PokemonEntry)
@@ -189,7 +190,7 @@ public static class MobileApi
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
 
             var draft = await db.Drafts.Include(d => d.League).ThenInclude(l => l.Teams)
-                .OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+                .Where(d => d.LeagueId == db.Leagues.Max(l => l.Id)).FirstOrDefaultAsync(ct);
             if (draft is null) return Results.Ok(new { teams = Array.Empty<object>() });
 
             static string Slug(PokemonEntry e) =>
@@ -229,53 +230,49 @@ public static class MobileApi
             return Results.Ok(new { teams = result });
         });
 
-        // Accrued battle stats for every drafted mon that has played, scraped
-        // from the season's replays. One row per pick (a mon on a team).
-        api.MapGet("/stats", async (ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
+        // Accrued battle stats for every drafted mon that has played, scraped from
+        // the replays. `season` is a league id or "all"; omitted, the current season.
+        // One row per pick, or per coach and mon when seasons are combined.
+        api.MapGet("/stats", async (string? season, bool? playoffs, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
         {
-            // Which teams this caller coaches, resolved server-side, so a mon on the
-            // signed-in coach's own team can be flagged (`mine`) without the client
-            // depending on the draft-state global being loaded first.
-            var myDiscordId = me.DiscordId();
-            var myTeamIds = await db.Teams.Where(t => t.CoachId == myDiscordId).Select(t => t.Id).ToListAsync(ct);
-            var rows = await db.PokemonStats
-                .Where(s => s.GamesPlayed > 0)
-                .Select(s => new
-                {
-                    pokemon = s.Pick.PokemonEntry.Name,
-                    dex = s.Pick.PokemonEntry.DexNumber,
-                    s.Pick.PokemonEntry.Sprite,
-                    tier = s.Pick.Tier.ToString(),
-                    tera = s.Pick.TeraType,
-                    teamId = s.Pick.TeamId,
-                    mine = myTeamIds.Contains(s.Pick.TeamId),
-                    trainer = s.Pick.Team.CoachName,
-                    team = s.Pick.Team.Name,
-                    activeTurns = s.ActiveTurns,
-                    playedTurns = s.PlayedTurns, // denominator for in-game (usage) presence
-                    teamTurns = s.Pick.Team.BattleTurns,
-                    gp = s.GamesPlayed,
-                    starts = s.Starts, finishes = s.Finishes,
-                    k = s.Kills, d = s.Deaths, allyKos = s.AlliesKoed, selfKos = s.SelfKos, w = s.Wins, l = s.Losses,
-                    dealt = s.DamageDealtDirect + s.DamageDealtIndirect,
-                    dealtDirect = s.DamageDealtDirect, dealtIndirect = s.DamageDealtIndirect,
-                    dealtAllyDirect = s.DamageDealtAllyDirect, dealtAllyIndirect = s.DamageDealtAllyIndirect,
-                    taken = s.DamageTakenDirect + s.DamageTakenIndirect,
-                    takenDirect = s.DamageTakenDirect, takenIndirect = s.DamageTakenIndirect,
-                    takenSelf = s.DamageTakenSelf,
-                    recovered = s.HpRecovered, healed = s.HpHealed, healedEnemy = s.HpHealedEnemy, crits = s.Crits,
-                })
-                .ToListAsync(ct);
-            return Results.Ok(rows);
+            var leagueIds = await SeasonStats.LeagueIdsAsync(db, season, ct);
+            if (leagueIds is null) return Results.NotFound();
+
+            var rows = await SeasonStats.LoadAsync(db, leagueIds, me.DiscordId(), playoffs ?? true, ct);
+            return Results.Ok(rows.Select(r => new
+            {
+                pokemon = r.Pokemon,
+                dex = r.Dex,
+                sprite = r.Sprite,
+                tier = r.Tier,
+                tera = r.Tera,
+                teamId = r.TeamId,
+                mine = r.Mine,
+                trainer = r.Trainer,
+                team = r.Team,
+                activeTurns = r.ActiveTurns,
+                playedTurns = r.PlayedTurns,
+                teamTurns = r.TeamTurns,
+                gp = r.Gp,
+                starts = r.Starts, finishes = r.Finishes,
+                k = r.K, d = r.D, allyKos = r.AllyKos, selfKos = r.SelfKos, w = r.W, l = r.L,
+                dealt = r.DealtDirect + r.DealtIndirect,
+                dealtDirect = r.DealtDirect, dealtIndirect = r.DealtIndirect,
+                dealtAllyDirect = r.DealtAllyDirect, dealtAllyIndirect = r.DealtAllyIndirect,
+                taken = r.TakenDirect + r.TakenIndirect,
+                takenDirect = r.TakenDirect, takenIndirect = r.TakenIndirect,
+                takenSelf = r.TakenSelf,
+                recovered = r.Recovered, healed = r.Healed, healedEnemy = r.HealedEnemy, crits = r.Crits,
+            }));
         });
 
         // ── draft ──────────────────────────────────────────────────────
-        // The drafts this user can see. One per league; used by the web client
-        // to find which draft to open after signing in.
+        // The drafts this user can see, one per league, the current season's first;
+        // the web client opens the first after signing in.
         api.MapGet("/drafts", async (AppDbContext db, CancellationToken ct) =>
         {
             var drafts = await db.Drafts
-                .Include(d => d.League)
+                .OrderByDescending(d => d.LeagueId)
                 .Select(d => new { d.Id, d.LeagueId, league = d.League.Name, state = d.State.ToString() })
                 .ToListAsync(ct);
             return Results.Ok(drafts);
@@ -595,14 +592,19 @@ public static class MobileApi
             var teamIds = await db.Teams.Where(t => t.LeagueId == leagueId).Select(t => t.Id).ToListAsync(ct);
             if (teamIds.Count == 0) return Results.NotFound(new { error = "No teams in that league." });
 
-            // Zero the derived data: drop every PokemonStat for a pick on these teams,
-            // and reset each team's season-presence denominator (BattleTurns). Save so
+            // Zero the derived data: drop every PokemonStat and PlayoffStat for a pick on
+            // these teams, and reset each team's presence denominators. Save so
             // the re-apply below starts from a clean slate.
             var pickIds = await db.Picks.Where(p => teamIds.Contains(p.TeamId)).Select(p => p.Id).ToListAsync(ct);
             var stale = await db.PokemonStats.Where(s => pickIds.Contains(s.PickId)).ToListAsync(ct);
             db.PokemonStats.RemoveRange(stale);
+            db.PlayoffStats.RemoveRange(await db.PlayoffStats.Where(s => pickIds.Contains(s.PickId)).ToListAsync(ct));
             var teams = await db.Teams.Where(t => t.LeagueId == leagueId).ToListAsync(ct);
-            foreach (var t in teams) t.BattleTurns = 0;
+            foreach (var t in teams)
+            {
+                t.BattleTurns = 0;
+                t.PlayoffBattleTurns = 0;
+            }
             await db.SaveChangesAsync(ct);
 
             // Re-apply every reported match's stored log (+1) with the fixed scraper.
@@ -738,7 +740,7 @@ public static class MobileApi
 
             // Ready it into the current not-yet-started draft, so it shows as a readied
             // player and gets a team at Start (like a coach who readied up).
-            var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+            var draft = await Seasons.CurrentDraftAsync(db, ct);
             var readied = false;
             if (draft is not null && draft.State == DraftState.NotStarted)
             {
@@ -759,7 +761,7 @@ public static class MobileApi
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
 
-            var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+            var draft = await Seasons.CurrentDraftAsync(db, ct);
             if (draft is null || draft.State != DraftState.NotStarted)
                 return Results.BadRequest(new { error = "The draft has already started." });
 

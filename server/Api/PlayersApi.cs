@@ -29,8 +29,9 @@ public static class PlayersApi
             // team, in which case they're a coach like anyone else and belong in
             // the roster.
             var adminPlays =
-                await db.DraftParticipants.AnyAsync(p => p.DiscordId == AuthApi.AdminDiscordId, ct)
-                || await db.Teams.AnyAsync(t => t.CoachId == AuthApi.AdminDiscordId, ct);
+                await db.DraftParticipants.AnyAsync(p => p.DiscordId == AuthApi.AdminDiscordId
+                                                         && p.Draft.LeagueId == db.Leagues.Max(l => l.Id), ct)
+                || await Seasons.CurrentTeams(db).AnyAsync(t => t.CoachId == AuthApi.AdminDiscordId, ct);
 
             var players = await db.Users
                 .Where(u => u.DiscordId != AuthApi.AdminDiscordId || adminPlays)
@@ -47,7 +48,7 @@ public static class PlayersApi
                     u.DiscordId.StartsWith("coach-") ? "dummy" : "discord",
                     // Whether this player coaches a team in the current season, so the
                     // Teams page can offer a tab only for players who actually have one.
-                    db.Teams.Any(t => t.CoachId == u.DiscordId)))
+                    db.Teams.Any(t => t.CoachId == u.DiscordId && t.LeagueId == db.Leagues.Max(l => l.Id))))
                 .ToListAsync(ct);
 
             return Results.Ok(players
@@ -89,7 +90,7 @@ public static class PlayersApi
         g.MapGet("/{discordId}/team", async (string discordId, AppDbContext db, CancellationToken ct) =>
         {
             var user = await db.Users.FirstOrDefaultAsync(u => u.DiscordId == discordId, ct);
-            var team = await db.Teams.FirstOrDefaultAsync(t => t.CoachId == discordId, ct);
+            var team = await Seasons.CurrentTeams(db).FirstOrDefaultAsync(t => t.CoachId == discordId, ct);
 
             if (team is null)
                 return Results.Ok(new
@@ -184,7 +185,7 @@ public static class PlayersApi
                      ?? users.FirstOrDefault(u => ShowdownId(u.Username) == wanted);
             if (coach is null) return Results.Ok(new { found = false });
 
-            var team = await db.Teams.FirstOrDefaultAsync(t => t.CoachId == coach.DiscordId, ct);
+            var team = await Seasons.CurrentTeams(db).FirstOrDefaultAsync(t => t.CoachId == coach.DiscordId, ct);
             if (team is null) return Results.Ok(new { found = false });
 
             // The teambuilder passes the coach's RerollEngine.RosterKey to see their own
@@ -236,7 +237,7 @@ public static class PlayersApi
         // secret. Scoped to the current draft so a past season's picks don't leak in.
         var seasonRoster = app.MapGet("/api/showdown/season-roster", async (AppDbContext db, CancellationToken ct) =>
         {
-            var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
+            var draft = await Seasons.CurrentDraftAsync(db, ct);
             if (draft is null) return Results.Ok(new { mons = Array.Empty<object>() });
             var mons = await db.Picks
                 .Where(p => p.DraftId == draft.Id && p.ReplacedAt == null)

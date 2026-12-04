@@ -1,4 +1,5 @@
 using DraftLeague.Web.Models;
+using DraftLeague.Web.Services;
 
 namespace DraftLeague.Web.Data;
 
@@ -14,7 +15,7 @@ public static class DevSeed
 {
     public static async Task<int> SeedAsync(AppDbContext db, CancellationToken ct = default)
     {
-        if (db.Leagues.Any()) return db.Drafts.First().Id;
+        if (db.Leagues.Any()) return (await Seasons.CurrentDraftAsync(db, ct))!.Id;
 
         var league = new League
         {

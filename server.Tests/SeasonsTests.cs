@@ -1,0 +1,370 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DraftLeague.Web.Data;
+using DraftLeague.Web.Models;
+using DraftLeague.Web.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DraftLeague.Web.Tests;
+
+/// <summary>
+/// Seasons are leagues, the newest one current: the season list, starting the next
+/// season, the endpoints that follow the current one, and the Stats page's season
+/// and playoff filters. Fresh DB per test.
+/// </summary>
+public class SeasonsTests : DraftScenarioBase
+{
+    private const string Coach = "alice";
+    private const string Rival = "bob";
+    private const string OldSeason = "ZST 4";
+    private const string NewSeason = "ZST 5";
+
+    // Alice (Pikachu, p1=home) beats Bob (Gengar) over two turns.
+    private const string Log = """
+        |player|p1|Alice|1|
+        |player|p2|Bob|2|
+        |poke|p1|Pikachu, M|item
+        |poke|p2|Gengar, M|item
+        |start
+        |switch|p1a: Pikachu|Pikachu, M|100/100
+        |switch|p2a: Gengar|Gengar, M|100/100
+        |turn|1
+        |move|p1a: Pikachu|Thunderbolt|p2a: Gengar
+        |-damage|p2a: Gengar|50/100
+        |turn|2
+        |move|p1a: Pikachu|Thunderbolt|p2a: Gengar
+        |-damage|p2a: Gengar|0 fnt
+        |faint|p2a: Gengar
+        |win|Alice
+        """;
+
+    private const int LogTurns = 2;
+
+    private sealed record Seeded(int LeagueId, Team Home, Team Away, Pick Pikachu, Pick Gengar);
+
+    /// <summary>A league with Alice's Pikachu against Bob's Gengar, newest of all.</summary>
+    private static async Task<Seeded> SeedLeagueAsync(
+        AppDbContext db,
+        string name,
+        Tier pikachuTier = Tier.C)
+    {
+        var league = new League { Name = name, OwnerId = "owner" };
+        db.Leagues.Add(league);
+        await db.SaveChangesAsync();
+
+        var home = new Team { LeagueId = league.Id, Name = $"Alice {name}", CoachName = "Alice", CoachId = Coach };
+        var away = new Team { LeagueId = league.Id, Name = $"Bob {name}", CoachName = "Bob", CoachId = Rival };
+        var draft = new Draft { LeagueId = league.Id, State = DraftState.Complete };
+        db.AddRange(home, away, draft);
+        await db.SaveChangesAsync();
+
+        Pick MakePick(Team team, string mon, Tier tier, int number)
+        {
+            var entry = new PokemonEntry { LeagueId = league.Id, Name = mon, Tier = tier, Sprite = mon.ToLowerInvariant(), DraftedByTeamId = team.Id };
+            db.Pokemon.Add(entry);
+            var pick = new Pick { DraftId = draft.Id, PickNumber = number, TeamId = team.Id, PokemonEntry = entry, Tier = tier };
+            db.Picks.Add(pick);
+            return pick;
+        }
+
+        var pikachu = MakePick(home, "Pikachu", pikachuTier, 1);
+        var gengar = MakePick(away, "Gengar", Tier.C, 2);
+        await db.SaveChangesAsync();
+        return new(league.Id, home, away, pikachu, gengar);
+    }
+
+    /// <summary>Records one Alice-beats-Bob game through the real recorder.</summary>
+    private static async Task PlayAsync(
+        AppDbContext db,
+        MatchStatsRecorder recorder,
+        Seeded s,
+        int? playoffRound = null)
+    {
+        var match = new Match
+        {
+            LeagueId = s.LeagueId, Week = 1, PlayoffRound = playoffRound, PlayoffSlot = playoffRound is null ? null : 0,
+            HomeTeam = s.Home, AwayTeam = s.Away, Result = MatchResult.HomeWin, ReplayLog = Log, ReplayHomeSide = "p1",
+        };
+        db.Matches.Add(match);
+        await db.SaveChangesAsync();
+        await recorder.ApplyAsync(match, "p1", Log, MatchResult.HomeWin, +1, default);
+        await db.SaveChangesAsync();
+    }
+
+    private static JsonElement PikachuRow(JsonElement rows) =>
+        rows.EnumerateArray().Single(r => r.GetProperty("pokemon").GetString() == "Pikachu");
+
+    [Fact]
+    public async Task Stats_show_the_current_season_by_default_a_past_one_by_id_and_every_season_combined()
+    {
+        int oldId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var old = await SeedLeagueAsync(db, OldSeason, Tier.C);
+            await PlayAsync(db, recorder, old);
+            await PlayAsync(db, recorder, old);
+            var current = await SeedLeagueAsync(db, NewSeason, Tier.S);
+            await PlayAsync(db, recorder, current);
+            oldId = old.LeagueId;
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var now = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats"));
+        Assert.Equal(1, Int(now, "gp"));
+        Assert.Equal("S", Str(now, "tier"));
+        Assert.Equal($"Alice {NewSeason}", Str(now, "team"));
+
+        var past = PikachuRow(await client.GetFromJsonAsync<JsonElement>($"/api/stats?season={oldId}"));
+        Assert.Equal(2, Int(past, "gp"));
+        Assert.Equal(2, Int(past, "k"));
+        Assert.Equal("C", Str(past, "tier"));
+
+        var all = await client.GetFromJsonAsync<JsonElement>("/api/stats?season=all");
+        Assert.Equal(2, all.GetArrayLength());
+        var both = PikachuRow(all);
+        Assert.Equal(3, Int(both, "gp"));
+        Assert.Equal(3, Int(both, "k"));
+        Assert.Equal(3, Int(both, "w"));
+        Assert.Equal(3 * LogTurns, Int(both, "teamTurns"));
+        Assert.Equal("S", Str(both, "tier"));
+        Assert.Equal($"Alice {NewSeason}", Str(both, "team"));
+        Assert.True(both.GetProperty("mine").GetBoolean());
+    }
+
+    [Fact]
+    public async Task An_unknown_season_is_not_found()
+    {
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var res = await client.GetAsync("/api/stats?season=99999");
+
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Leaving_playoffs_out_drops_the_playoff_games_and_their_turns()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var s = await SeedLeagueAsync(db, NewSeason);
+            await PlayAsync(db, recorder, s);
+            await PlayAsync(db, recorder, s, playoffRound: 1);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var with = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats"));
+        Assert.Equal(2, Int(with, "gp"));
+        Assert.Equal(2, Int(with, "k"));
+        Assert.Equal(2 * LogTurns, Int(with, "teamTurns"));
+
+        var without = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats?playoffs=false"));
+        Assert.Equal(1, Int(without, "gp"));
+        Assert.Equal(1, Int(without, "k"));
+        Assert.Equal(1, Int(without, "w"));
+        Assert.Equal(LogTurns, Int(without, "teamTurns"));
+        Assert.Equal(LogTurns, Int(without, "playedTurns"));
+        Assert.Equal(Int(with, "dealtDirect") / 2.0, without.GetProperty("dealtDirect").GetDouble());
+    }
+
+    [Fact]
+    public async Task A_mon_that_only_played_playoffs_is_left_off_without_them()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var s = await SeedLeagueAsync(db, NewSeason);
+            await PlayAsync(db, recorder, s, playoffRound: 1);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var rows = await client.GetFromJsonAsync<JsonElement>("/api/stats?playoffs=false");
+
+        Assert.Equal(0, rows.GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Backing_out_a_playoff_game_clears_its_playoff_share()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+        var s = await SeedLeagueAsync(db, NewSeason);
+        await PlayAsync(db, recorder, s, playoffRound: 1);
+        var match = await db.Matches.SingleAsync(m => m.LeagueId == s.LeagueId);
+
+        await recorder.ApplyAsync(match, "p1", Log, MatchResult.HomeWin, -1, default);
+        await db.SaveChangesAsync();
+
+        var share = await db.PlayoffStats.SingleAsync(p => p.PickId == s.Pikachu.Id);
+        Assert.Equal(0, share.GamesPlayed);
+        Assert.Equal(0, share.Kills);
+        Assert.Equal(0, s.Home.PlayoffBattleTurns);
+        Assert.Equal(0, s.Home.BattleTurns);
+    }
+
+    [Fact]
+    public async Task A_regular_season_game_leaves_no_playoff_share()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+        var s = await SeedLeagueAsync(db, NewSeason);
+
+        await PlayAsync(db, recorder, s);
+
+        Assert.False(await db.PlayoffStats.AnyAsync());
+        Assert.Equal(0, s.Home.PlayoffBattleTurns);
+        Assert.Equal(LogTurns, s.Home.BattleTurns);
+    }
+
+    [Fact]
+    public async Task Seasons_list_newest_first_with_only_the_newest_current()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await SeedLeagueAsync(db, OldSeason);
+            await SeedLeagueAsync(db, NewSeason);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var seasons = (await client.GetFromJsonAsync<JsonElement>("/api/seasons")).EnumerateArray().ToList();
+
+        Assert.Equal(NewSeason, Str(seasons[0], "name"));
+        Assert.Equal(OldSeason, Str(seasons[1], "name"));
+        Assert.True(seasons[0].GetProperty("current").GetBoolean());
+        Assert.All(seasons.Skip(1), s => Assert.False(s.GetProperty("current").GetBoolean()));
+        var ids = seasons.Select(s => Int(s, "id")).ToList();
+        Assert.Equal(ids.OrderByDescending(i => i), ids);
+    }
+
+    [Fact]
+    public async Task Drafts_list_the_current_season_first()
+    {
+        int currentId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await SeedLeagueAsync(db, OldSeason);
+            currentId = (await SeedLeagueAsync(db, NewSeason)).LeagueId;
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var drafts = await client.GetFromJsonAsync<JsonElement>("/api/drafts");
+
+        Assert.Equal(currentId, Int(drafts[0], "leagueId"));
+    }
+
+    [Fact]
+    public async Task The_pool_and_a_coachs_team_follow_the_current_season()
+    {
+        int currentTeamId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await SeedLeagueAsync(db, OldSeason);
+            var current = await SeedLeagueAsync(db, NewSeason);
+            db.Pokemon.Add(new PokemonEntry { LeagueId = current.LeagueId, Name = "Eevee", Tier = Tier.B });
+            await db.SaveChangesAsync();
+            currentTeamId = current.Home.Id;
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var pool = (await client.GetFromJsonAsync<JsonElement>("/api/pool")).EnumerateArray()
+            .Select(p => Str(p, "name")).ToList();
+        Assert.Equal(["Eevee", "Gengar", "Pikachu"], pool.Order());
+
+        var team = await client.GetFromJsonAsync<JsonElement>($"/api/players/{Coach}/team");
+        Assert.Equal(currentTeamId, Int(team, "teamId"));
+    }
+
+    [Fact]
+    public async Task Starting_a_season_copies_the_rules_settings_and_pool_undrafted()
+    {
+        int oldId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var old = await SeedLeagueAsync(db, OldSeason);
+            var league = await db.Leagues.SingleAsync(l => l.Id == old.LeagueId);
+            league.PickTimerSeconds = 90;
+            league.SeasonWeeks = 7;
+            db.TierRules.Add(new TierRule { LeagueId = league.Id, Tier = Tier.S, SlotsPerTeam = 2, OptionsOffered = 3 });
+            await db.SaveChangesAsync();
+            oldId = old.LeagueId;
+        }
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.PostAsJsonAsync("/api/admin/seasons", new { name = $"  {NewSeason} " });
+
+        res.EnsureSuccessStatusCode();
+        var created = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(NewSeason, Str(created, "name"));
+        Assert.True(created.GetProperty("current").GetBoolean());
+        using var check = Factory.Services.CreateScope();
+        var cdb = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await cdb.Leagues
+            .Include(l => l.TierRules).Include(l => l.Pool).Include(l => l.Draft)
+            .SingleAsync(l => l.Id == Int(created, "id"));
+        Assert.True(next.Id > oldId);
+        Assert.Equal(90, next.PickTimerSeconds);
+        Assert.Equal(7, next.SeasonWeeks);
+        Assert.Equal([(Tier.S, 2, 3)], next.TierRules.Select(r => (r.Tier, r.SlotsPerTeam, r.OptionsOffered)));
+        Assert.Equal(["Gengar", "Pikachu"], next.Pool.Select(p => p.Name).Order());
+        Assert.All(next.Pool, p => Assert.Null(p.DraftedByTeamId));
+        Assert.Equal(DraftState.NotStarted, next.Draft!.State);
+        Assert.Equal(next.Id, await Seasons.CurrentIdAsync(cdb));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(OldSeason)]
+    public async Task A_season_needs_a_new_name(string name)
+    {
+        using (var scope = Factory.Services.CreateScope())
+            await SeedLeagueAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), OldSeason);
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.PostAsJsonAsync("/api/admin/seasons", new { name });
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_season_waits_for_the_current_draft_to_finish()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var s = await SeedLeagueAsync(db, OldSeason);
+            var draft = await db.Drafts.SingleAsync(d => d.LeagueId == s.LeagueId);
+            draft.State = DraftState.Running;
+            await db.SaveChangesAsync();
+        }
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.PostAsJsonAsync("/api/admin/seasons", new { name = NewSeason });
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Finish the current draft first.", Str(body, "error"));
+    }
+
+    [Fact]
+    public async Task Only_an_admin_starts_a_season()
+    {
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var res = await client.PostAsJsonAsync("/api/admin/seasons", new { name = NewSeason });
+
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+    }
+}
