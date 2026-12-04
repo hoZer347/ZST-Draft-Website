@@ -73,6 +73,7 @@ public class RandomSeasonSimulator(
         await db.Matches.Where(m => m.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.Rerolls.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.PokemonStats.Where(s => s.Pick.DraftId == draftId).ExecuteDeleteAsync(ct);
+        await db.PlayoffStats.Where(s => s.Pick.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.Picks.Where(p => p.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.DraftSkips.Where(s => s.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.DraftSlots.Where(s => s.DraftId == draftId).ExecuteDeleteAsync(ct);

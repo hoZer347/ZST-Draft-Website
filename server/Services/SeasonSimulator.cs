@@ -45,6 +45,7 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         await db.Matches.Where(m => m.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.Rerolls.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.PokemonStats.Where(s => s.Pick.DraftId == draftId).ExecuteDeleteAsync(ct);
+        await db.PlayoffStats.Where(s => s.Pick.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.Picks.Where(p => p.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.DraftSlots.Where(s => s.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.DraftParticipants.Where(p => p.DraftId == draftId).ExecuteDeleteAsync(ct);
@@ -285,33 +286,10 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         foreach (var (pick, gs) in scraped.Stats)
         {
             if (!statByPick.TryGetValue(pick.Id, out var st)) continue;
-            st.GamesPlayed++;
-            st.Starts += gs.Started ? 1 : 0;
-            st.Finishes += gs.Finished ? 1 : 0;
-            st.Kills += gs.Kills;
-            st.Deaths += gs.Deaths;
-            st.AlliesKoed += gs.AlliesKoed;
-            st.SelfKos += gs.SelfKos;
-            st.Crits += gs.Crits;
-            st.ActiveTurns += gs.ActiveTurns;
-            st.PlayedTurns += scraped.Turns; // this game's turns count toward usage presence
-
-            st.DamageDealtDirect += gs.DealtDirect;
-            st.DamageDealtIndirect += gs.DealtIndirect;
-            st.DamageDealtAllyDirect += gs.DealtAllyDirect;
-            st.DamageDealtAllyIndirect += gs.DealtAllyIndirect;
-            st.DamageTakenDirect += gs.TakenDirect;
-            st.DamageTakenIndirect += gs.TakenIndirect;
-            st.DamageTakenSelf += gs.TakenSelf;
-            st.HpRecovered += gs.Recovered;
-            st.HpHealed += gs.Healed;
-            st.HpHealedEnemy += gs.HealedEnemy;
-            if (result != MatchResult.Draw)
-            {
-                var isHome = pick.TeamId == home.Id;
-                if (isHome ? result == MatchResult.HomeWin : result == MatchResult.AwayWin) st.Wins++;
-                else st.Losses++;
-            }
+            bool? teamWon = result == MatchResult.Draw
+                ? null
+                : pick.TeamId == home.Id ? result == MatchResult.HomeWin : result == MatchResult.AwayWin;
+            st.Add(gs, scraped.Turns, teamWon, +1);
         }
         return true;
     }

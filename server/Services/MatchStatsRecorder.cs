@@ -61,8 +61,14 @@ public class MatchStatsRecorder(AppDbContext db, ILogger<MatchStatsRecorder> log
         // turn). A team's mons sum to 100% in singles (one up per turn) and 200% in
         // doubles (two up), since each active mon contributes a full turn to the
         // numerator while the denominator counts the turn once.
+        var playoff = match.PlayoffRound is not null;
         match.HomeTeam.BattleTurns += scraped.Turns * sign;
         match.AwayTeam.BattleTurns += scraped.Turns * sign;
+        if (playoff)
+        {
+            match.HomeTeam.PlayoffBattleTurns += scraped.Turns * sign;
+            match.AwayTeam.PlayoffBattleTurns += scraped.Turns * sign;
+        }
 
         // Existing rows for the picks in this game, so accumulation survives across
         // games and reversal finds what to subtract.
@@ -70,45 +76,35 @@ public class MatchStatsRecorder(AppDbContext db, ILogger<MatchStatsRecorder> log
         var rows = await db.PokemonStats
             .Where(s => pickIds.Contains(s.PickId))
             .ToDictionaryAsync(s => s.PickId, ct);
+        var playoffRows = playoff
+            ? await db.PlayoffStats.Where(s => pickIds.Contains(s.PickId)).ToDictionaryAsync(s => s.PickId, ct)
+            : null;
 
         foreach (var (pick, gs) in scraped.Stats)
         {
-            if (!rows.TryGetValue(pick.Id, out var st))
-            {
-                if (sign < 0) continue; // nothing to back out
-                st = new PokemonStat { PickId = pick.Id };
-                db.PokemonStats.Add(st);
-                rows[pick.Id] = st;
-            }
-
-            st.GamesPlayed += sign;
-            st.Starts += (gs.Started ? 1 : 0) * sign;    // led (thrown out first) this game
-            st.Finishes += (gs.Finished ? 1 : 0) * sign; // still standing at the end this game
-            st.Kills += gs.Kills * sign;
-            st.Deaths += gs.Deaths * sign;
-            st.AlliesKoed += gs.AlliesKoed * sign;
-            st.SelfKos += gs.SelfKos * sign;
-            st.Crits += gs.Crits * sign;
-            st.ActiveTurns += gs.ActiveTurns * sign;
-            st.PlayedTurns += scraped.Turns * sign; // usage-presence denominator
-            st.DamageDealtDirect += gs.DealtDirect * sign;
-            st.DamageDealtIndirect += gs.DealtIndirect * sign;
-            st.DamageDealtAllyDirect += gs.DealtAllyDirect * sign;
-            st.DamageDealtAllyIndirect += gs.DealtAllyIndirect * sign;
-            st.DamageTakenDirect += gs.TakenDirect * sign;
-            st.DamageTakenIndirect += gs.TakenIndirect * sign;
-            st.DamageTakenSelf += gs.TakenSelf * sign;
-            st.HpRecovered += gs.Recovered * sign;
-            st.HpHealed += gs.Healed * sign;
-            st.HpHealedEnemy += gs.HealedEnemy * sign;
-
-            if (result != MatchResult.Draw)
-            {
-                var teamWon = pick.TeamId == homeId
-                    ? result == MatchResult.HomeWin
-                    : result == MatchResult.AwayWin;
-                if (teamWon) st.Wins += sign; else st.Losses += sign;
-            }
+            bool? teamWon = result == MatchResult.Draw
+                ? null
+                : pick.TeamId == homeId ? result == MatchResult.HomeWin : result == MatchResult.AwayWin;
+            if (Row(rows, db.PokemonStats, pick, sign) is { } st)
+                st.Add(gs, scraped.Turns, teamWon, sign);
+            if (playoffRows is not null && Row(playoffRows, db.PlayoffStats, pick, sign) is { } ps)
+                ps.Add(gs, scraped.Turns, teamWon, sign);
         }
+    }
+
+    /// <summary>The pick's row, created for a recorded game; null when backing out a game it never had.</summary>
+    private static T? Row<T>(
+        Dictionary<int, T> rows,
+        DbSet<T> set,
+        Pick pick,
+        int sign)
+        where T : MonStatTotals, new()
+    {
+        if (rows.TryGetValue(pick.Id, out var row)) return row;
+        if (sign < 0) return null;
+        row = new T { PickId = pick.Id };
+        set.Add(row);
+        rows[pick.Id] = row;
+        return row;
     }
 }

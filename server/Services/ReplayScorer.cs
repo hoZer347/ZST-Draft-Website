@@ -162,10 +162,10 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         var p2 = parsed.Brought.GetValueOrDefault("p2") ?? [];
         if (p1.Count == 0 || p2.Count == 0) return new(false, "no mons revealed");
 
-        // species id -> the team that drafted it. Each mon belongs to exactly one
-        // team, so a side's mons resolve to a single owner: that coach's team.
+        // species id -> the team that drafted it this season. Each mon belongs to
+        // exactly one team, so a side's mons resolve to a single owner: that coach's team.
         var drafted = await db.Pokemon
-            .Where(p => p.DraftedByTeamId != null)
+            .Where(p => p.DraftedByTeamId != null && p.LeagueId == db.Leagues.Max(l => l.Id))
             .Select(p => new { p.Name, p.Sprite, TeamId = p.DraftedByTeamId!.Value })
             .ToListAsync(ct);
         var owner = new Dictionary<string, int>();

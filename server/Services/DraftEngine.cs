@@ -405,6 +405,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                     .SetProperty(t => t.Losses, 0)
                     .SetProperty(t => t.Draws, 0)
                     .SetProperty(t => t.BattleTurns, 0)
+                    .SetProperty(t => t.PlayoffBattleTurns, 0)
                     .SetProperty(t => t.PlayoffSeed, (int?)null), ct);
 
             await db.SaveChangesAsync(ct);
@@ -520,6 +521,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                     .Where(p => p.DraftedByTeamId != null && staleIds.Contains(p.DraftedByTeamId.Value))
                     .ExecuteUpdateAsync(s => s.SetProperty(p => p.DraftedByTeamId, (int?)null), ct);
                 await db.PokemonStats.Where(s => staleIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
+                await db.PlayoffStats.Where(s => staleIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
                 await db.Picks.Where(p => staleIds.Contains(p.TeamId)).ExecuteDeleteAsync(ct);
                 await db.DraftSkips.Where(s => staleIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
                 await db.DraftSlots.Where(s => staleIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
@@ -535,6 +537,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                     .SetProperty(t => t.Losses, 0)
                     .SetProperty(t => t.Draws, 0)
                     .SetProperty(t => t.BattleTurns, 0)
+                    .SetProperty(t => t.PlayoffBattleTurns, 0)
                     .SetProperty(t => t.PlayoffSeed, (int?)null), ct);
 
             await notifier.DraftStateChangedAsync(draft.Id, DraftState.Running, ct);

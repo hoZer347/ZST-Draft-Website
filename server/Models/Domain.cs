@@ -1,3 +1,5 @@
+using DraftLeague.Web.Services;
+
 namespace DraftLeague.Web.Models;
 
 /// <summary>Draft tiers, most valuable first. Auto-pick walks these in reverse.</summary>
@@ -91,6 +93,9 @@ public class Team
     /// and 200% in doubles, where two are active per turn.
     /// </summary>
     public int BattleTurns { get; set; }
+
+    /// <summary>The playoff games' share of <see cref="BattleTurns"/>.</summary>
+    public int PlayoffBattleTurns { get; set; }
 
     /// <summary>
     /// Skip tokens left this draft. A coach may skip their turn, deferring the
@@ -277,6 +282,9 @@ public class Pick
 
     /// <summary>Battle stats scraped from the season's replays. Null until scored.</summary>
     public PokemonStat? Stat { get; set; }
+
+    /// <summary>The playoff games' share of <see cref="Stat"/>. Null until a playoff game is scored.</summary>
+    public PlayoffStat? PlayoffStat { get; set; }
 }
 
 /// <summary>
@@ -380,10 +388,22 @@ public class DraftSkip
 
 /// <summary>
 /// Battle stats for one drafted mon (one Pick), scraped from the season's
-/// replay logs and accumulated across every game it appeared in. Damage/heal
-/// figures are cumulative percentages of a full HP bar.
+/// replay logs and accumulated across every game it appeared in, playoffs
+/// included.
 /// </summary>
-public class PokemonStat
+public sealed class PokemonStat : MonStatTotals;
+
+/// <summary>
+/// The playoff games' share of a mon's <see cref="PokemonStat"/>, so the Stats
+/// page can show the regular season alone.
+/// </summary>
+public sealed class PlayoffStat : MonStatTotals;
+
+/// <summary>
+/// One mon's (one Pick's) battle counters summed over a set of games.
+/// Damage/heal figures are cumulative percentages of a full HP bar.
+/// </summary>
+public abstract class MonStatTotals
 {
     public int Id { get; set; }
     public int PickId { get; set; }
@@ -442,6 +462,39 @@ public class PokemonStat
     /// <summary>Healing given to opponents (Heal Pulse on a foe, your Grassy Terrain healing them), cumulative %. Excluded from Healed by default.</summary>
     public double HpHealedEnemy { get; set; }
     public int Crits { get; set; }
+
+    /// <summary>Adds (<paramref name="sign"/> = +1) or backs out (-1) one game.</summary>
+    /// <param name="turns">The game's turn count.</param>
+    /// <param name="teamWon">Null for a draw.</param>
+    public void Add(
+        ReplayStatsScraper.GameStat gs,
+        int turns,
+        bool? teamWon,
+        int sign)
+    {
+        GamesPlayed += sign;
+        Starts += (gs.Started ? 1 : 0) * sign;
+        Finishes += (gs.Finished ? 1 : 0) * sign;
+        Kills += gs.Kills * sign;
+        Deaths += gs.Deaths * sign;
+        AlliesKoed += gs.AlliesKoed * sign;
+        SelfKos += gs.SelfKos * sign;
+        Crits += gs.Crits * sign;
+        ActiveTurns += gs.ActiveTurns * sign;
+        PlayedTurns += turns * sign;
+        DamageDealtDirect += gs.DealtDirect * sign;
+        DamageDealtIndirect += gs.DealtIndirect * sign;
+        DamageDealtAllyDirect += gs.DealtAllyDirect * sign;
+        DamageDealtAllyIndirect += gs.DealtAllyIndirect * sign;
+        DamageTakenDirect += gs.TakenDirect * sign;
+        DamageTakenIndirect += gs.TakenIndirect * sign;
+        DamageTakenSelf += gs.TakenSelf * sign;
+        HpRecovered += gs.Recovered * sign;
+        HpHealed += gs.Healed * sign;
+        HpHealedEnemy += gs.HealedEnemy * sign;
+        if (teamWon == true) Wins += sign;
+        else if (teamWon == false) Losses += sign;
+    }
 }
 
 /// <summary>A scheduled head-to-head between two teams.</summary>

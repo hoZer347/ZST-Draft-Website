@@ -251,6 +251,7 @@ public static class ScheduleApi
             if (oldTeamIds.Count > 0)
             {
                 await db.PokemonStats.Where(s => oldTeamIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
+                await db.PlayoffStats.Where(s => oldTeamIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
                 await db.Picks.Where(p => oldTeamIds.Contains(p.TeamId)).ExecuteDeleteAsync(ct);
                 await db.DraftSkips.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
                 await db.DraftSlots.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);

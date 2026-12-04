@@ -32,6 +32,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Pick> Picks => Set<Pick>();
     public DbSet<DraftSkip> DraftSkips => Set<DraftSkip>();
     public DbSet<PokemonStat> PokemonStats => Set<PokemonStat>();
+    public DbSet<PlayoffStat> PlayoffStats => Set<PlayoffStat>();
     public DbSet<Match> Matches => Set<Match>();
     public DbSet<Reroll> Rerolls => Set<Reroll>();
     public DbSet<RerollEntry> RerollEntries => Set<RerollEntry>();
@@ -100,6 +101,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HasOne(s => s.Pick)
             .WithOne(p => p.Stat)
             .HasForeignKey<PokemonStat>(s => s.PickId)
+            .OnDelete(DeleteBehavior.Cascade);
+        b.Entity<PlayoffStat>()
+            .HasOne(s => s.Pick)
+            .WithOne(p => p.PlayoffStat)
+            .HasForeignKey<PlayoffStat>(s => s.PickId)
             .OnDelete(DeleteBehavior.Cascade);
 
         b.Entity<PokemonEntry>()
