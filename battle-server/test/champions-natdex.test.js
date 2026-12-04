@@ -64,6 +64,13 @@ test("a Champions-only mega still validates (the hooks don't break new content)"
   assert.deepEqual(check(LIVE, { ...s }), []);
 });
 
+test('Natural Gift berries gen 9 dropped are legal, the gen 2 berries are not', () => {
+  const holding = (item) => set({ species: 'Snorlax', ability: 'Thick Fat', item, moves: ['Natural Gift', 'Protect'] });
+  assert.deepEqual(check(LIVE, holding('Watmel Berry')), []);
+  assert.deepEqual(check(SIM, holding('Belue Berry')), []);
+  assert.ok(check(LIVE, holding('Gold Berry')).some((p) => /does not exist in Gen 9/i.test(p)));
+});
+
 test('the generated-team movepool draws from the National Dex, not the Champions trim', () => {
   const pool = movePool(Dex.mod('champions').species.get('Archaludon'));
   assert.ok(pool.includes('bodypress'), 'Body Press is available to a generated set');

@@ -8,17 +8,14 @@
 // Whatever origin serves this page must also appear in the server's
 // Cors:Origins config, or the browser will block every request.
 window.DRAFT_CONFIG = {
-  // A page on localhost is served by the .NET server it talks to (live :5211 or a
-  // throwaway test instance), except from the static dev host on :8000.
+  // Locally and at loomhozer.ca the same .NET server serves this page AND the
+  // API, so calls are same-origin (relative "/api/..."). No CORS, and an isolated
+  // instance on another port talks to itself rather than to :5211.
   apiBase:
-    location.hostname === 'localhost' || location.hostname === '127.0.0.1'
-      ? (location.port === '8000' ? 'http://localhost:5211' : '')
-      // Self-hosted at loomhozer.ca: the same .NET server serves this page AND
-      // the API, so calls are same-origin (relative "/api/..."). No CORS.
-      : location.hostname.endsWith('loomhozer.ca')
-        ? ''
-        // Legacy: the Netlify deploy reaches the local API via ngrok.
-        : 'https://diagram-thread-perplexed.ngrok-free.dev',
+    location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname.endsWith('loomhozer.ca')
+      ? ''
+      // Legacy: the Netlify deploy reaches the local API via ngrok.
+      : 'https://diagram-thread-perplexed.ngrok-free.dev',
 
   // Our self-hosted Showdown server, as host:port. The Teambuilder tab opens the
   // official Showdown client pointed at it (play.pokemonshowdown.com/~~<server>),

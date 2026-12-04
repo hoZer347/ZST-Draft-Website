@@ -33,6 +33,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DraftSkip> DraftSkips => Set<DraftSkip>();
     public DbSet<PokemonStat> PokemonStats => Set<PokemonStat>();
     public DbSet<Match> Matches => Set<Match>();
+    public DbSet<Reroll> Rerolls => Set<Reroll>();
+    public DbSet<RerollEntry> RerollEntries => Set<RerollEntry>();
+    public DbSet<RerollOption> RerollOptions => Set<RerollOption>();
     public DbSet<DeviceRegistration> DeviceRegistrations => Set<DeviceRegistration>();
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
     public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
@@ -127,6 +130,28 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .WithMany()
             .HasForeignKey(m => m.AwayTeamId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // One reroll round per league, one entry per team in it.
+        b.Entity<Reroll>()
+            .HasIndex(r => r.LeagueId)
+            .IsUnique();
+
+        b.Entity<RerollEntry>()
+            .HasIndex(e => new { e.RerollId, e.TeamId })
+            .IsUnique();
+
+        // An entry's pick links never block deleting a pick (draft abort, sims).
+        b.Entity<RerollEntry>()
+            .HasOne(e => e.DroppedPick)
+            .WithMany()
+            .HasForeignKey(e => e.DroppedPickId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        b.Entity<RerollEntry>()
+            .HasOne(e => e.NewPick)
+            .WithMany()
+            .HasForeignKey(e => e.NewPickId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         // Push tokens are unique per device; re-registering upserts.
         b.Entity<DeviceRegistration>()

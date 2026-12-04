@@ -65,6 +65,33 @@ function installCustomFormats(dir) {
   }
 }
 
+// Stock Showdown only lets an unregistered name sign in again once its previous
+// session has disconnected (and only from the same IP). Coaches are all unregistered
+// (name-only /trn login), so opening a second tab, e.g. the site's Teambuilder link
+// while a battle tab is open, was refused with |nametaken|. Merging every same-name
+// unregistered login, like Showdown does for registered accounts, lets each tab join
+// the one session.
+const SAME_NAME_CHECK = /(!registered && !conflictUser\.registered) && conflictUser\.latestIp === this\.latestIp && !conflictUser\.connected/;
+const SAME_NAME_MARK = '/* [draft-league] merge same-name sessions */';
+
+/** users.js source with the same-name merge allowed, or null if the check isn't recognised. */
+function allowSameNameMerge(src) {
+  if (src.includes(SAME_NAME_MARK)) return src;
+  if (!SAME_NAME_CHECK.test(src)) return null;
+  return src.replace(SAME_NAME_CHECK, `$1 ${SAME_NAME_MARK}`);
+}
+
+/** Apply allowSameNameMerge to the engine's compiled users.js. True if it changed the file. */
+function installSameNameMerge(dir) {
+  const file = path.join(dir, 'dist', 'server', 'users.js');
+  const src = fs.readFileSync(file, 'utf8');
+  const patched = allowSameNameMerge(src);
+  if (patched === null) throw new Error(`same-name merge check not found in ${file}; the engine changed, update SAME_NAME_CHECK`);
+  if (patched === src) return false;
+  fs.writeFileSync(file, patched);
+  return true;
+}
+
 /**
  * The engine directory to use. Prefers SHOWDOWN_DIR, then the Champions-capable
  * client cache, then the npm package. Throws if `requireChampions` is set and no
@@ -94,4 +121,4 @@ function requireEngine(rel, options) {
   return require(rel ? path.join(dir, rel) : dir);
 }
 
-module.exports = { engineDir, requireEngine, hasChampions, installCustomFormats };
+module.exports = { engineDir, requireEngine, hasChampions, installCustomFormats, allowSameNameMerge, installSameNameMerge };

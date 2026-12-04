@@ -21,6 +21,10 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly string _dbPath =
         Path.Combine(Path.GetTempPath(), $"draftleague-test-{Guid.NewGuid():N}.db");
 
+    /// <summary>Where this instance's sprite cache writes, removed with the DB.</summary>
+    public string SpriteDir { get; } =
+        Path.Combine(Path.GetTempPath(), $"draftleague-test-sprites-{Guid.NewGuid():N}");
+
     /// <summary>Shared secret the /api/showdown/report tests send as X-Report-Secret.</summary>
     public const string ReportSecret = "test-report-secret";
 
@@ -36,6 +40,9 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["Pokedex:SheetCsvUrl"] = "",
                 // Lets the server-to-server /api/showdown/report path be exercised.
                 ["Showdown:ReportSecret"] = ReportSecret,
+                // Nor fill the sprite cache from Showdown's CDN at every boot.
+                ["Sprites:Warm"] = "false",
+                ["Sprites:CacheDir"] = SpriteDir,
             }));
 
         builder.ConfigureServices(services =>
@@ -59,6 +66,7 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // SQLite pools connections; without this the file is still locked.
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         if (File.Exists(_dbPath)) File.Delete(_dbPath);
+        if (Directory.Exists(SpriteDir)) Directory.Delete(SpriteDir, recursive: true);
     }
 
     /// <summary>

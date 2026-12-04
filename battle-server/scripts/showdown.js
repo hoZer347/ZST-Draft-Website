@@ -17,7 +17,8 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { engineDir, hasChampions, installCustomFormats } = require('../lib/engine');
+const { engineDir, hasChampions, installCustomFormats, installSameNameMerge } = require('../lib/engine');
+const { leanSubprocesses } = require('../lib/showdown-config');
 
 // The league's formats run on the `champions` mod, which the npm pokemon-showdown
 // package doesn't ship; lib/engine.js picks the Champions-capable checkout (and says
@@ -58,34 +59,18 @@ function ensureLocalDevConfig() {
   // validateToken).
   const a = ensureOn('noipchecks', 'local dev: allow same-IP matchmaking');
   const b = ensureOn('noguestsecurity', 'accept Discord-name logins without a loginserver');
-  // nothrottle: lift the unregistered-rename cap (default 3 per 2 min). The
-  // teambuilder auto-login resends /trn until the rename lands, because a coach
-  // reopening the tab often collides with their just-closed session that the
-  // server still has registered (users.js handleRename refuses the merge with
-  // |nametaken| until that stale connection drops). Without nothrottle those
-  // retries hit the rate limit and the coach is left a Guest, not shown joined.
-  const c = ensureOn('nothrottle', 'dev: no rename/chat throttle so /trn auto-login can retry until a stale same-name session clears');
+  // nothrottle: lift the unregistered-rename cap (default 3 per 2 min), which the
+  // teambuilder auto-login's /trn retries would otherwise hit, leaving the coach a Guest.
+  const c = ensureOn('nothrottle', 'dev: no rename/chat throttle so the /trn auto-login can retry');
 
-  // Force a SINGLE worker. Showdown defaults to one worker per CPU core (~8 on
-  // this box); incoming connections round-robin across them, and on a heavily
-  // loaded dev machine some workers stall, that connection then never gets its
-  // |challstr|/|formats|, so the client's format list, match-queue button, and
-  // "Choose name" button hang on "Loading". One worker is plenty for a league
-  // and behaves deterministically. Idempotent.
-  let workersChanged = false;
-  if (/exports\.workers\s*=\s*\d+/.test(cfg)) {
-    if (!/exports\.workers\s*=\s*1\b/.test(cfg)) {
-      cfg = cfg.replace(/exports\.workers\s*=\s*\d+\s*;?/, 'exports.workers = 1;');
-      workersChanged = true;
-    }
-  } else {
-    cfg += `\n// [draft-league] single worker: reliable on a loaded dev box\nexports.workers = 1;\n`;
-    workersChanged = true;
-  }
+  // Stock config forks ~9 helper processes (~450 MB idle).
+  const before = cfg;
+  cfg = leanSubprocesses(cfg);
+  const d = cfg !== before;
 
-  if (a || b || c || workersChanged) {
+  if (a || b || c || d) {
     fs.writeFileSync(cfgPath, cfg);
-    console.log('[showdown] patched dev config (noipchecks, noguestsecurity, nothrottle, workers=1)');
+    console.log('[showdown] patched dev config (noipchecks, noguestsecurity, nothrottle, subprocesses)');
   }
 }
 
@@ -125,6 +110,15 @@ function installChatPlugins() {
 }
 
 installChatPlugins();
+
+// Let a coach sign in from several tabs at once (see installSameNameMerge).
+try {
+  console.log(installSameNameMerge(psDir)
+    ? '[showdown] patched users.js to merge same-name sessions'
+    : '[showdown] same-name session merge already patched');
+} catch (e) {
+  console.warn('[showdown] could not allow multi-tab logins:', e.message);
+}
 
 // Merge the league's custom "megas" (ChampionsRegMA content) into the bundled
 // engine's dex. They're PLAIN gen-9 mega data, species + string-format stones +
@@ -198,6 +192,8 @@ const reportEnv = {
   // Where the ZST Season 4 team validator (custom-formats.js) fetches a coach's
   // drafted roster to enforce the draft. Inherited by the validator worker.
   DRAFT_ROSTER_URL: process.env.DRAFT_ROSTER_URL || 'http://localhost:5211/api/showdown/roster',
+  // Every coach's drafted mons, which the Scrims validator stamps C-tier Tera types from.
+  DRAFT_SEASON_ROSTER_URL: process.env.DRAFT_SEASON_ROSTER_URL || 'http://localhost:5211/api/showdown/season-roster',
 };
 
 const child = spawn(process.execPath, ['pokemon-showdown', 'start', port, '--skip-build'], {

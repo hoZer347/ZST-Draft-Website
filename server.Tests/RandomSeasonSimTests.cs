@@ -4,9 +4,12 @@ using DraftLeague.Web.Models;
 using DraftLeague.Web.Services;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace DraftLeague.Web.Tests;
 
@@ -90,8 +93,8 @@ public class RandomSeasonSimTests : DraftScenarioBase
 
     // Stands in for the Node runner: the home coach wins every game, revealing both
     // drafted rosters, so the real report pipeline can attribute and record it.
-    private sealed class HomeWinsBattles(IHostEnvironment env, ILogger<NodeBattleSimulator> log)
-        : NodeBattleSimulator(env, log)
+    private sealed class HomeWinsBattles(IHostEnvironment env, IConfiguration config, ILogger<NodeBattleSimulator> log)
+        : NodeBattleSimulator(env, config, log)
     {
         public override Task<IReadOnlyList<BattleResult>?> RunAsync(IReadOnlyList<MatchSpec> matches, CancellationToken ct = default)
         {
@@ -292,5 +295,68 @@ public class RandomSeasonSimTests : DraftScenarioBase
         Assert.True(sawBarredDrafted, "expected a barred mon to be drafted across the seeds");
         Assert.True(sawRegularTera, "expected a regular C mon to receive a Tera type");
         Assert.True(sawBarredInPassed, "expected a barred mon to appear in a passed run");
+    }
+}
+
+public sealed class NodeBattleSimulatorScriptOverrideTests : IDisposable
+{
+    private const string ScriptKey = "DRAFTLEAGUE_BATTLE_SCRIPT";
+    private const string StubScript = """
+        let input = "";
+        process.stdin.on("data", chunk => input += chunk);
+        process.stdin.on("end", () =>
+        {
+            const spec = JSON.parse(input);
+            const results = spec.matches.map(() => ({ winner: "p1", turns: 1, log: "|win|x" }));
+            process.stdout.write(JSON.stringify(results));
+        });
+        """;
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+
+    private sealed class StubEnvironment(string contentRoot) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Test";
+        public string ApplicationName { get; set; } = "Test";
+        public string ContentRootPath { get; set; } = contentRoot;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    [Fact]
+    public async Task Script_override_setting_replaces_the_battle_script()
+    {
+        var server = Path.Combine(_root, "server");
+        Directory.CreateDirectory(server);
+        Directory.CreateDirectory(Path.Combine(_root, "battle-server"));
+        var script = Path.Combine(_root, "stub.js");
+        await File.WriteAllTextAsync(script, StubScript);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection([new KeyValuePair<string, string?>(ScriptKey, script)])
+            .Build();
+
+        var team = new[] { new NodeBattleSimulator.TeamMon("pikachu", null) };
+        var matches = new[]
+        {
+            new NodeBattleSimulator.MatchSpec("A", "B", team, team),
+            new NodeBattleSimulator.MatchSpec("C", "D", team, team),
+        };
+
+        var results = await new NodeBattleSimulator(new StubEnvironment(server), config, NullLogger<NodeBattleSimulator>.Instance)
+            .RunAsync(matches);
+
+        Assert.NotNull(results);
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r =>
+        {
+            Assert.Equal("p1", r.Winner);
+            Assert.Equal(1, r.Turns);
+            Assert.Equal("|win|x", r.Log);
+        });
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+            Directory.Delete(_root, true);
     }
 }

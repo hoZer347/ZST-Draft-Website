@@ -47,6 +47,7 @@ public static partial class SeasonSnapshot
                 p.TeamId, p.PickNumber, tier = p.Tier.ToString(), p.TeraType,
                 pokemon = p.PokemonEntry.Name, p.PokemonEntry.Sprite, p.PokemonEntry.DexNumber,
                 p.OtherOptions, p.WasAutoPick, // the passed-options run + auto-pick flag, for the pick feed
+                p.WasReroll, p.ReplacedAt,
             }).ToListAsync(ct);
 
         var matches = await db.Matches.Where(m => m.LeagueId == leagueId)

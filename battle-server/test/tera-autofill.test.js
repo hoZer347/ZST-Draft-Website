@@ -197,3 +197,54 @@ test('the stamped mons are exactly the ones allowed to Terastallize in battle', 
   const keeps = side.pokemon.filter((p) => p.canTerastallize).map((p) => p.species.name);
   assert.deepEqual(keeps.sort(), ['Aerodactyl', 'Bastiodon', 'Butterfree', 'Corsola-Galar']);
 });
+
+// ── the Scrims format, end to end ───────────────────────────────────────────
+//
+// Scrims had no validateTeam of its own, so nothing put back the Tera type the champions
+// mod strips: every scrim mon Terastallized to its PRIMARY type whatever the coach chose,
+// and Mr.Whale's Frosmoth (Ice/Bug, drafted Tera Fairy) teraed to Ice. These run the real
+// validator and battle. The season roster is served as a data: URL, since validation
+// blocks this process and an in-process stub server could never answer it.
+
+const { TeamValidator, Teams, Battle } = require('../lib/engine').requireEngine();
+
+const SCRIMS = 'gen9championsnatdexscrims';
+const SEASON = { mons: [{ tier: 'C', tera: 'Fairy', name: 'Frosmoth', slug: 'frosmoth' }] };
+const SCRIM_TEAM = [
+  set({ name: 'cold rat', species: 'Frosmoth', ability: 'Ice Scales', moves: ['Ice Beam', 'Tera Blast'], nature: 'Timid' }),
+  set({ name: 'ratatat tat', species: 'Maushold', ability: 'Technician', moves: ['Population Bomb'], nature: 'Adamant', teraType: 'Ghost' }),
+];
+
+function validateScrim(seasonUrl) {
+  const saved = process.env.DRAFT_SEASON_ROSTER_URL;
+  process.env.DRAFT_SEASON_ROSTER_URL = seasonUrl;
+  try {
+    const team = SCRIM_TEAM.map((s) => ({ ...s }));
+    return { problems: TeamValidator.get(SCRIMS).validateTeam(team, {}), team };
+  } finally {
+    if (saved === undefined) delete process.env.DRAFT_SEASON_ROSTER_URL;
+    else process.env.DRAFT_SEASON_ROSTER_URL = saved;
+  }
+}
+
+const seasonDataUrl = 'data:application/json,' + encodeURIComponent(JSON.stringify(SEASON));
+
+test('REGRESSION: a scrim Frosmoth drafted Tera Fairy Terastallizes to Fairy in battle', () => {
+  const { problems, team } = validateScrim(seasonDataUrl);
+  assert.equal(problems, null);
+  const battle = new Battle({ formatid: SCRIMS });
+  battle.setPlayer('p1', { name: 'a', team: Teams.pack(team) });
+  battle.setPlayer('p2', { name: 'b', team: Teams.pack(team) });
+  assert.equal(battle.p1.pokemon[0].teraType, 'Fairy');
+});
+
+test('a scrim mon that is not a C-tier pick keeps the Tera type its coach chose', () => {
+  const { team } = validateScrim(seasonDataUrl);
+  assert.equal(team[1].teraType, 'Ghost');
+});
+
+test('an unreachable season roster still validates a scrim, with the declared types kept', () => {
+  const { problems, team } = validateScrim('http://127.0.0.1:9/season-roster');
+  assert.equal(problems, null);
+  assert.deepEqual(team.map((s) => s.teraType), ['Ice', 'Ghost']);
+});

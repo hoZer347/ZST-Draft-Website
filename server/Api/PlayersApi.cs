@@ -1,5 +1,8 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using DraftLeague.Web.Data;
+using DraftLeague.Web.Models;
 using DraftLeague.Web.Services;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,6 +39,8 @@ public static class PlayersApi
                     u.Username,
                     u.AvatarHash == null
                         ? null
+                        : u.AvatarHash.StartsWith("https://")
+                        ? u.AvatarHash
                         : $"https://cdn.discordapp.com/avatars/{u.DiscordId}/{u.AvatarHash}.png",
                     u.IsAdmin,
                     // Inlined rather than a helper call so EF can translate it.
@@ -92,18 +97,19 @@ public static class PlayersApi
                     discordId,
                     username = user?.Username ?? discordId,
                     teamId = (int?)null,
-                    teamName = user?.TeamName,
-                    teamIcon = user?.TeamIcon,
-                    showdownName = user?.ShowdownName,
                     mons = Array.Empty<object>(),
+                    replaced = Array.Empty<object>(),
                 });
 
-            var mons = await db.Picks
+            // Mons rerolled out stay listed apart, with the stats they earned for the team.
+            var picks = await db.Picks
                 .Where(p => p.TeamId == team.Id)
                 .OrderBy(p => p.Tier).ThenBy(p => p.PickNumber)
                 .Select(p => new
                 {
                     p.PickNumber,
+                    p.WasReroll,
+                    replaced = p.ReplacedAt != null,
                     tier = p.Tier.ToString(),
                     p.TeraType,
                     p.PokemonEntry.Name,
@@ -148,47 +154,20 @@ public static class PlayersApi
                 discordId,
                 username = team.CoachName,
                 teamId = (int?)team.Id,
-                teamName = user?.TeamName,
-                teamIcon = user?.TeamIcon,
-                showdownName = user?.ShowdownName,
                 teamTurns = team.BattleTurns, // Presence denominator for every mon
-                mons,
+                mons = picks.Where(p => !p.replaced),
+                replaced = picks.Where(p => p.replaced),
             });
-        });
-
-        // The signed-in player updates their own team customisation (name, icon,
-        // Showdown handle). You can only edit your own, identity is the JWT.
-        g.MapPost("/me/profile", async (
-            UpdateProfileRequest req, ClaimsPrincipal me, AppDbContext db, IDraftNotifier notifier, CancellationToken ct) =>
-        {
-            var discordId = me.DiscordId();
-            if (discordId is null) return Results.Unauthorized();
-            var user = await db.Users.FirstOrDefaultAsync(u => u.DiscordId == discordId, ct);
-            if (user is null) return Results.NotFound();
-
-            user.TeamName = Clean(req.TeamName, 40);
-            user.ShowdownName = Clean(req.ShowdownName, 40);
-            // Only accept an http(s) URL as an icon, a bare string would render
-            // as a broken image and could smuggle a javascript: URL.
-            var icon = Clean(req.TeamIcon, 500);
-            user.TeamIcon = icon is not null && (icon.StartsWith("https://") || icon.StartsWith("http://")) ? icon : null;
-
-            await db.SaveChangesAsync(ct);
-            // Nudge open team pages elsewhere to reload.
-            await notifier.PlayersChangedAsync(ct);
-
-            return Results.Ok(new { user.TeamName, user.TeamIcon, user.ShowdownName });
         });
 
         // Server-to-server: the Showdown battle server's team validator calls this at
         // validation time to enforce that a coach only battles with their drafted
         // roster (see battle-server/showdown-config/custom-formats.js). Keyed by the
         // Showdown user id (lowercase-alphanumeric of the coach's ShowdownName), so no
-        // JWT, it isn't the browser calling. Returns only public draft data (the same
-        // picks the anonymous team page shows), so it needs no secret. `found:false`
-        // (not 404) means no coach claims that Showdown name, the validator rejects.
+        // JWT, it isn't the browser calling. `found:false` (not 404) means no coach
+        // claims that Showdown name, the validator rejects.
         var roster = app.MapGet("/api/showdown/roster/{user}", async (
-            string user, AppDbContext db, CancellationToken ct) =>
+            string user, string? key, AppDbContext db, IConfiguration config, CancellationToken ct) =>
         {
             var wanted = ShowdownId(user);
             if (wanted.Length == 0) return Results.Ok(new { found = false });
@@ -208,8 +187,32 @@ public static class PlayersApi
             var team = await db.Teams.FirstOrDefaultAsync(t => t.CoachId == coach.DiscordId, ct);
             if (team is null) return Results.Ok(new { found = false });
 
+            // The teambuilder passes the coach's RerollEngine.RosterKey to see their own
+            // accepted swap before the round completes; the validator never does, so
+            // battles keep the applied roster.
+            var pending = (await db.RerollEntries
+                .Where(e => key != null && e.TeamId == team.Id && e.Decision == RerollDecision.Accepted
+                         && e.Reroll.State == RerollState.Running)
+                .Select(e => new
+                {
+                    e.RerollId,
+                    e.DroppedPickId,
+                    mon = e.Offered.Where(o => o.Chosen).Select(o => new
+                    {
+                        tier = o.Tier.ToString(),
+                        tera = o.TeraType,
+                        name = o.PokemonEntry.Name,
+                        slug = o.PokemonEntry.Sprite,
+                    }).First(),
+                })
+                .ToListAsync(ct))
+                .Where(e => CryptographicOperations.FixedTimeEquals(
+                    Encoding.UTF8.GetBytes(key!), Encoding.UTF8.GetBytes(RerollEngine.RosterKey(config["Jwt:Key"]!, e.RerollId, team.Id))))
+                .ToList();
+            var dropped = pending.Select(e => e.DroppedPickId).ToList();
+
             var mons = await db.Picks
-                .Where(p => p.TeamId == team.Id)
+                .Where(p => p.TeamId == team.Id && p.ReplacedAt == null && !dropped.Contains(p.Id))
                 .Select(p => new
                 {
                     tier = p.Tier.ToString(),
@@ -220,22 +223,30 @@ public static class PlayersApi
                     slug = p.PokemonEntry.Sprite,
                 })
                 .ToListAsync(ct);
+            mons.AddRange(pending.Select(e => e.mon));
 
             return Results.Ok(new { found = true, showdownName = coach.ShowdownName ?? coach.Username, mons });
         });
         if (corsPolicy is not null) roster.RequireCors(corsPolicy);
 
         // Every mon owned by ANY coach this season, for the Scrims teambuilder picker
-        // (scrims let you bring any drafted mon, not just your own). Anonymous + CORS
-        // like the per-coach roster: only public draft data, no secret. Scoped to the
-        // current draft's league so a past season's pool doesn't leak in.
+        // (scrims let you bring any drafted mon, not just your own), with each C-tier
+        // pick's drafted Tera type, which the teambuilder and the Scrims validator stamp
+        // on. Anonymous + CORS like the per-coach roster: only public draft data, no
+        // secret. Scoped to the current draft so a past season's picks don't leak in.
         var seasonRoster = app.MapGet("/api/showdown/season-roster", async (AppDbContext db, CancellationToken ct) =>
         {
             var draft = await db.Drafts.OrderBy(d => d.Id).FirstOrDefaultAsync(ct);
             if (draft is null) return Results.Ok(new { mons = Array.Empty<object>() });
-            var mons = await db.Pokemon
-                .Where(p => p.LeagueId == draft.LeagueId && p.DraftedByTeamId != null)
-                .Select(p => new { tier = p.Tier.ToString(), name = p.Name, slug = p.Sprite })
+            var mons = await db.Picks
+                .Where(p => p.DraftId == draft.Id && p.ReplacedAt == null)
+                .Select(p => new
+                {
+                    tier = p.Tier.ToString(),
+                    tera = p.TeraType,
+                    name = p.PokemonEntry.Name,
+                    slug = p.PokemonEntry.Sprite,
+                })
                 .ToListAsync(ct);
             return Results.Ok(new { mons });
         });
@@ -252,14 +263,4 @@ public static class PlayersApi
             if (char.IsLetterOrDigit(c)) buf[n++] = char.ToLowerInvariant(c);
         return new string(buf[..n]);
     }
-
-    /// <summary>Trim, null out blanks, and cap length.</summary>
-    private static string? Clean(string? s, int max)
-    {
-        s = s?.Trim();
-        if (string.IsNullOrEmpty(s)) return null;
-        return s.Length > max ? s[..max] : s;
-    }
-
-    public record UpdateProfileRequest(string? TeamName, string? TeamIcon, string? ShowdownName);
 }

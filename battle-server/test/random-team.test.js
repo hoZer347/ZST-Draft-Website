@@ -7,7 +7,7 @@ const path = require('node:path');
 // The same engine lib/random-team.js uses: RESTRICTION_FORMAT is a champions-mod
 // format, which the npm package's dex has never heard of.
 const { Teams, Dex, TeamValidator, toID } = require('../lib/engine').requireEngine();
-const { buildRandomTeam, buildTeamWithTera, randomSet, movePool, learnsetFor, legalizeSet,
+const { buildRandomTeam, buildTeamWithTera, randomSet, movePool, learnsetFor, legalizeSet, LEGALIZE_ROUNDS,
   validateTeam, validatorForSets, RESTRICTIONS, RESTRICTION_FORMAT } = require('../lib/random-team');
 
 // randomSet builds the fully-random-but-legal sets the demo/sim teams are made of.
@@ -218,6 +218,21 @@ test('legalizeSet repairs an illegal set until the validator accepts it', () => 
   assert.equal((validator.validateSet(bad, {}) || []).length, 0, 'and the set now validates');
 });
 
+test('legalizeSet repairs the same way twice under the same rng', () => {
+  // The draw is injectable so a seeded headless run (DraftBot --seed) replays a repair
+  // exactly; Math.random stays the default for everyone else.
+  const lcg = (seed) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 0x100000000;
+  const repaired = [];
+  for (let i = 0; i < 2; i++) {
+    const bad = randomSet('gyarados');
+    bad.moves = ['dragonbreath', 'celebrate', 'zapcannon', 'splash'];
+    for (const s of ['hp', 'atk', 'def', 'spa', 'spd', 'spe']) bad.ivs[s] = 0;
+    assert.ok(legalizeSet(bad, validatorForSets([bad]), LEGALIZE_ROUNDS, lcg(7)), 'repair ' + i + ' succeeds');
+    repaired.push(bad.moves.slice());
+  }
+  assert.deepEqual(repaired[0], repaired[1], 'same rng, same moves');
+});
+
 test('every generated team passes Nat Dex Doubles validation', () => {
   // Includes the awkward cases: official + custom megas (base + stone), regional formes
   // whose old learnset crossing produced illegal moves, and Floette-Eternal, an
@@ -328,6 +343,9 @@ test('a custom mega mega-evolves in a sim battle, with C-tier tera alongside', {
   assert.ok(/\|-mega\|[^\n]*Malamar/.test(log), `custom Malamar should mega-evolve; log had no Malamar mega`);
   assert.ok(/\|-terastallize\|[^\n]*Pikachu\|Water/.test(log), 'C-tier Pikachu should still tera to Water');
 });
+
+// movePool: a forme with no prevo carries on to the forme it changes from, as Showdown's
+// learnsetParent does, so a forme's own tiny learnset doesn't become its whole pool.
 
 const poolOf = (name) => movePool(Dex.species.get(name));
 

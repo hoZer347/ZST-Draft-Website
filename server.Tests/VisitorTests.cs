@@ -56,6 +56,7 @@ public class VisitorTests(DraftLeagueFactory factory) : IClassFixture<DraftLeagu
     [InlineData("/api/stats")]
     [InlineData("/api/leagues/1/schedule")]
     [InlineData("/api/leagues/1/scoreboard")]
+    [InlineData("/api/leagues/1/power-rankings")]
     [InlineData("/api/leagues/1/draft-stats")]
     public async Task Visitor_can_read_the_league(string path)
     {
@@ -67,7 +68,6 @@ public class VisitorTests(DraftLeagueFactory factory) : IClassFixture<DraftLeagu
     [Theory]
     [InlineData("POST", "/api/drafts/1/ready")]
     [InlineData("POST", "/api/drafts/1/leave")]
-    [InlineData("POST", "/api/players/me/profile")]
     [InlineData("POST", "/api/preferences")]
     [InlineData("POST", "/api/admin/drafts/1/start")]
     [InlineData("POST", "/api/admin/drafts/1/abort")]

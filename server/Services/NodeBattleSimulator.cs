@@ -10,11 +10,14 @@ namespace DraftLeague.Web.Services;
 /// and reads back one real battle log per match, which the season simulator then
 /// feeds through the normal replay-stats pipeline.
 ///
+/// The <c>DRAFTLEAGUE_BATTLE_SCRIPT</c> setting (configuration or environment variable)
+/// replaces simulate-season.js with another runner using the same stdin/stdout contract.
+///
 /// Best-effort: any failure (Node missing, battle-server not installed, a crash)
 /// returns null so the caller can fall back to fabricated results rather than
 /// leaving the dev tool broken.
 /// </summary>
-public class NodeBattleSimulator(IHostEnvironment env, ILogger<NodeBattleSimulator> log)
+public class NodeBattleSimulator(IHostEnvironment env, IConfiguration config, ILogger<NodeBattleSimulator> log)
 {
     /// <summary>One rostered mon: its pool slug and, for C-tier mons, the Tera type
     /// the draft assigned it (null otherwise). A non-null Tera type tells the runner
@@ -25,13 +28,17 @@ public class NodeBattleSimulator(IHostEnvironment env, ILogger<NodeBattleSimulat
 
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 
+    private const string ScriptOverrideKey = "DRAFTLEAGUE_BATTLE_SCRIPT";
+
     /// <returns>One result per match (same order), or null if the run failed.</returns>
     public virtual async Task<IReadOnlyList<BattleResult>?> RunAsync(IReadOnlyList<MatchSpec> matches, CancellationToken ct = default)
     {
         if (matches.Count == 0) return [];
 
         var battleServer = Path.GetFullPath(Path.Combine(env.ContentRootPath, "..", "battle-server"));
-        var script = Path.Combine(battleServer, "scripts", "simulate-season.js");
+        var script = config[ScriptOverrideKey] is { Length: > 0 } custom
+            ? Path.GetFullPath(custom)
+            : Path.Combine(battleServer, "scripts", "simulate-season.js");
         if (!File.Exists(script))
         {
             log.LogWarning("Battle simulator not found at {Script}; falling back to fabricated stats", script);
@@ -67,7 +74,7 @@ public class NodeBattleSimulator(IHostEnvironment env, ILogger<NodeBattleSimulat
             StandardOutputEncoding = new System.Text.UTF8Encoding(false),
             StandardInputEncoding = new System.Text.UTF8Encoding(false),
         };
-        psi.ArgumentList.Add("scripts/simulate-season.js");
+        psi.ArgumentList.Add(script);
 
         try
         {

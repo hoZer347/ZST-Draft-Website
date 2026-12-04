@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>3b08d9d5-0a29-46ee-903a-ca89b5bd4719</UserSecretsId>
+    <!-- run\ is deploy-run.ps1's copy of bin; globbing it nests run\run. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);run\**;cache\**;sprite-cache\**;showdown-logs\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

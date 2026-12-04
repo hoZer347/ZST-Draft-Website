@@ -100,6 +100,20 @@ public class AuthTests(DraftLeagueFactory factory) : IClassFixture<DraftLeagueFa
         Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
     }
 
+    [Fact]
+    public async Task Dev_token_sets_name_and_absolute_avatar()
+    {
+        var client = factory.CreateClient();
+        const string avatar = "https://play.pokemonshowdown.com/sprites/trainers/brock.png";
+
+        var res = await client.PostAsync($"/dev/token/coach-brock?name=Brock&avatar={Uri.EscapeDataString(avatar)}", null);
+        res.EnsureSuccessStatusCode();
+
+        var user = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("user");
+        Assert.Equal("Brock", user.GetProperty("username").GetString());
+        Assert.Equal(avatar, user.GetProperty("avatarUrl").GetString());
+    }
+
     // Two tabs share one stored refresh token and can present it at the same
     // instant. Failing the second one used to clear the session and bounce the
     // user through Discord again, so inside the grace window it still works.

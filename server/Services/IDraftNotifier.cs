@@ -26,4 +26,5 @@ public interface IDraftNotifier
     Task PlayersChangedAsync(CancellationToken ct = default);
     Task ReadyChangedAsync(int draftId, CancellationToken ct = default);
     Task ScheduleChangedAsync(int leagueId, CancellationToken ct = default);
+    Task RerollChangedAsync(int leagueId, CancellationToken ct = default);
 }

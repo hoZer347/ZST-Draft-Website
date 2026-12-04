@@ -122,4 +122,54 @@ public class MatchStatsRecorderTests(DraftLeagueFactory factory) : IClassFixture
         Assert.Equal(0, home.BattleTurns);
         Assert.Equal(0, away.BattleTurns);
     }
+
+    [Fact]
+    public async Task A_rerolled_out_mon_keeps_its_games_and_its_replacement_gets_the_new_ones()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+
+        var league = new League { Name = "Reroll Recorder Test", OwnerId = "owner" };
+        db.Leagues.Add(league);
+        await db.SaveChangesAsync();
+        var home = new Team { LeagueId = league.Id, Name = "Alice", CoachName = "Alice", CoachId = "alice" };
+        var away = new Team { LeagueId = league.Id, Name = "Bob", CoachName = "Bob", CoachId = "bob" };
+        db.Teams.AddRange(home, away);
+        var draft = new Draft { LeagueId = league.Id };
+        db.Drafts.Add(draft);
+        await db.SaveChangesAsync();
+
+        var pickNo = 0;
+        Pick MakePick(Team team, string name)
+        {
+            var pick = new Pick { DraftId = draft.Id, PickNumber = ++pickNo, TeamId = team.Id, PokemonEntry = Mon(league.Id, name), Tier = Tier.C };
+            db.Picks.Add(pick);
+            return pick;
+        }
+        var pikachu = MakePick(home, "Pikachu");
+        MakePick(home, "Snorlax");
+        MakePick(away, "Gengar");
+        MakePick(away, "Blissey");
+        var before = new Match { LeagueId = league.Id, HomeTeamId = home.Id, AwayTeamId = away.Id, HomeTeam = home, AwayTeam = away };
+        var after = new Match { LeagueId = league.Id, HomeTeamId = home.Id, AwayTeamId = away.Id, HomeTeam = home, AwayTeam = away };
+        db.Matches.AddRange(before, after);
+        await db.SaveChangesAsync();
+
+        await recorder.ApplyAsync(before, "p1", Log, MatchResult.HomeWin, +1);
+        pikachu.ReplacedAt = DateTimeOffset.UtcNow;
+        var raichu = MakePick(home, "Raichu");
+        raichu.WasReroll = true;
+        await db.SaveChangesAsync();
+
+        await recorder.ApplyAsync(after, "p1", Log.Replace("Pikachu", "Raichu"), MatchResult.HomeWin, +1);
+        await db.SaveChangesAsync();
+        Assert.Equal(1, (await db.PokemonStats.SingleAsync(s => s.PickId == pikachu.Id)).GamesPlayed);
+        Assert.Equal(1, (await db.PokemonStats.SingleAsync(s => s.PickId == raichu.Id)).Kills);
+
+        await recorder.ApplyAsync(before, "p1", Log, MatchResult.HomeWin, -1);
+        await db.SaveChangesAsync();
+        Assert.Equal(0, (await db.PokemonStats.SingleAsync(s => s.PickId == pikachu.Id)).GamesPlayed);
+        Assert.Equal(1, (await db.PokemonStats.SingleAsync(s => s.PickId == raichu.Id)).GamesPlayed);
+    }
 }

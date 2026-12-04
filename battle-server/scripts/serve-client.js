@@ -73,6 +73,11 @@ const CAPTURE_HEAD = `<script>${LOGIN_LIB}</script>
 <script>
 (function () {
   zstLogin.rememberName(window);
+  var q = new URLSearchParams(location.search);
+  if (q.has('name')) {
+    var rk = q.get('rk') || '';
+    try { if (rk) localStorage.setItem('zst_rk', rk); else localStorage.removeItem('zst_rk'); } catch (e) {}
+  }
 })();
 </script>
 <script>${SEED_LIB}</script>
@@ -130,10 +135,12 @@ const LOCK_IDENTITY = `<style>.ps-popup button[name="logout"], .ps-popup button[
 // client only surfaces our custom formats + random battles, so a built-in custom
 // game would never appear here. The teambuilder's own format list is unaffected.
 const FORMAT_ALLOW = ['gen9championsnatdexzstseason4', 'gen9championsnatdexscrims'];
+// FORMAT_ALLOW as a { formatid: 1 } object literal, for the injected scripts.
+const FORMAT_ALLOW_SET = JSON.stringify(FORMAT_ALLOW.reduce((o, id) => (o[id] = 1, o), {}));
 const FORMAT_DEFAULT = 'gen9championsnatdexzstseason4';
 const FORMAT_FILTER = `<script>
 (function(){
-  var ALLOW = ${JSON.stringify(FORMAT_ALLOW.reduce((o, id) => (o[id] = 1, o), {}))};
+  var ALLOW = ${FORMAT_ALLOW_SET};
   var DEFAULT = ${JSON.stringify(FORMAT_DEFAULT)};
   function sanitize(){
     var BF = window.BattleFormats; if (!BF) return;
@@ -177,34 +184,31 @@ const FORMAT_FILTER = `<script>
 // so there is no choice to make: any C-tier set the coach builds should already carry
 // its drafted type, however the set got there.
 //
-// We fetch the coach's roster (by the captured login name, via the same-origin
-// /zst-roster proxy) into a species -> tera map (draftedTeraMap, inlined from TERA_LIB),
-// then stamp it on at the three points a set can change: setPokemon (which DELETES
-// teraType when it swaps species), and the room's save + update, which every other route
-// funnels through (Import/Export, a pasted set, a sample set, a reorder). Non-C picks and
-// species the coach didn't draft are left untouched, and so are scrims teams, which have
-// no tera lock.
+// We fetch the season roster (every coach's picks, via the same-origin
+// /zst-season-roster proxy) into a species -> tera map (draftedTeraMap, inlined from
+// TERA_LIB), then stamp it on at the three points a set can change: setPokemon (which
+// DELETES teraType when it swaps species), and the room's save + update, which every
+// other route funnels through (Import/Export, a pasted set, a sample set, a reorder).
+// Both league formats are stamped: a ZST team only validates with the coach's own picks,
+// and a scrim may bring any coach's. Non-C picks and undrafted species are left untouched.
 const AUTO_TERA = `<script>${TERA_LIB}</script>
 <script>
 (function () {
+  var FORMATS = ${FORMAT_ALLOW_SET};
   var TERA = {};        // speciesid -> drafted Tera type, C-tier picks only
   var loaded = false;   // nothing is stamped until the roster is actually in
 
   function load() {
-    var name = window.__zstName;
-    if (!name) return;
-    fetch('/zst-roster?name=' + encodeURIComponent(name)).then(function (r) { return r.json(); }).then(function (d) {
-      if (!d || !d.found || !d.mons) return;
+    fetch('/zst-season-roster', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.mons) return;
       TERA = window.zstDraftedTeraMap(d.mons);
       loaded = true;
       refresh(); // a team opened before the roster landed still gets stamped
     }).catch(function () {});
   }
 
-  // Only the league's own formats lock tera. Scrims are open practice games with no
-  // roster check, so a coach may tera whatever they like there: leave those teams alone.
   function isLeague(room) {
-    try { return !!(room && room.curTeam && room.curTeam.format && room.curTeam.format.indexOf('zst') >= 0); }
+    try { return !!(room && room.curTeam && FORMATS[room.curTeam.format]); }
     catch (e) { return false; }
   }
 
@@ -301,7 +305,8 @@ const ROSTER_RESTRICT = `<script>${ROSTER_LIB}</script>
       cands.forEach(function (name) {
         if (tried[name]) return;
         tried[name] = 1;
-        fetch('/zst-roster?name=' + encodeURIComponent(name), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+        var rk = ''; try { rk = localStorage.getItem('zst_rk') || ''; } catch (e) {}
+        fetch('/zst-roster?name=' + encodeURIComponent(name) + (rk ? '&key=' + encodeURIComponent(rk) : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
           dbg('roster for "' + name + '" -> found=' + (d && d.found) + ' mons=' + (d && d.mons ? d.mons.length : 0));
           if (!MONS && d && d.found && d.mons && d.mons.length) MONS = d.mons; // first match wins
         }).catch(function (e) { delete tried[name]; dbg('fetch failed for "' + name + '" ' + e); });
@@ -575,11 +580,12 @@ http.createServer((req, res) => {
   }
 
   // Same-origin proxy for the coach's draft roster, so the auto-Tera patch (see
-  // AUTO_TERA) can fetch it without a cross-origin call to the .NET API. Public
-  // data (the same picks the anonymous team page shows), server-to-server here.
+  // AUTO_TERA) can fetch it without a cross-origin call to the .NET API.
   if (url === '/zst-roster') {
-    const name = new URL(req.url, 'http://x').searchParams.get('name') || '';
-    fetch(`${API_BASE}/api/showdown/roster/${encodeURIComponent(name)}`)
+    const params = new URL(req.url, 'http://x').searchParams;
+    const name = params.get('name') || '';
+    const key = params.get('key');
+    fetch(`${API_BASE}/api/showdown/roster/${encodeURIComponent(name)}${key ? `?key=${encodeURIComponent(key)}` : ''}`)
       .then((r) => r.text())
       .then((body) => {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache' });
@@ -590,7 +596,7 @@ http.createServer((req, res) => {
   }
 
   // Same-origin proxy for the SEASON roster (every mon owned by any coach), for the
-  // Scrims picker restriction. Same public data, server-to-server here.
+  // Scrims picker restriction and the auto-Tera stamp. Same public data, server-to-server here.
   if (url === '/zst-season-roster') {
     fetch(`${API_BASE}/api/showdown/season-roster`)
       .then((r) => r.text())

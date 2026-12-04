@@ -22,6 +22,15 @@ public record TeamSummary(int TeamId, string TeamName, int LeagueId, string Leag
 /// </summary>
 public static class AuthApi
 {
+    private const string AbsoluteUrlPrefix = "https://";
+
+    public static string? AvatarUrl(string discordId, string? hash)
+        => hash is null
+            ? null
+            : hash.StartsWith(AbsoluteUrlPrefix)
+                ? hash
+                : $"https://cdn.discordapp.com/avatars/{discordId}/{hash}.png";
+
     /// <summary>
     /// A reserved identity for a dev/admin token that oversees the league without
     /// being a coach. Deliberately not a Discord snowflake (those are numeric), so a
@@ -174,9 +183,7 @@ public static class AuthApi
             .Select(t => new TeamSummary(t.Id, t.Name, t.LeagueId, t.League.Name))
             .ToListAsync(ct);
 
-        var avatarUrl = user.AvatarHash is null
-            ? null
-            : $"https://cdn.discordapp.com/avatars/{user.DiscordId}/{user.AvatarHash}.png";
+        var avatarUrl = AvatarUrl(user.DiscordId, user.AvatarHash);
 
         return new MeResponse(user.DiscordId, user.Username, avatarUrl, user.IsAdmin, teams);
     }

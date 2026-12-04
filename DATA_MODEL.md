@@ -30,11 +30,14 @@ erDiagram
     Team ||--o{ Pick : makes
     PokemonEntry ||--o{ Pick : drafted
     Team ||--o{ PokemonEntry : "drafted (DraftedByTeamId)"
+    League ||--o| Reroll : "one per league"
+    Reroll ||--o{ RerollEntry : "top 8"
+    RerollEntry ||--o{ RerollOption : offered
 ```
 
 - **User**: one row per Discord account. `DiscordId` (the snowflake) is the
   system-wide identity (`Team.CoachId`, `DeviceRegistration.UserId`,
-  `NotificationRecord.UserId` all hold it). `Username`/`AvatarHash` are display-only.
+  `NotificationRecord.UserId` all hold it). `Username`/`AvatarHash` are display-only. `AvatarHash` is a Discord hash, or a full `https://` URL (used as is; set by `/dev/token?name=&avatar=`).
   `IsAdmin` gates start/abort/rollback. **RefreshToken**: long-lived, hashed.
 - **League**: one season, with its own `Pool`, `Teams`, `TierRules`, one `Draft`.
   `PickTimerSeconds` (default 300) is the per-pick clock.
@@ -55,7 +58,13 @@ erDiagram
 - **OfferedOption**: a mon on offer to the on-clock coach. Persisted so a refresh
   can't reroll; cleared on every advance/rollback/abort.
 - **Pick**: authoritative record, `PickNumber`, `TeamId`, `PokemonEntryId`, `Tier`,
-  `WasAutoPick`, `MadeAt`.
+  `WasAutoPick`, `MadeAt`. `WasReroll` marks a pick a reroll added; `ReplacedAt` is
+  set on the pick it replaced, which then leaves the active roster.
+- **Reroll**: the post-draft round, `State` (`NotStarted → Running → Complete`). An
+  abort returns it to `NotStarted`, keeping each entry that has a `DroppedPick`.
+  **RerollEntry**: one per seeded team, `Seed`, the locked `DroppedPick` and its
+  `Tier`, `Decision` (`Pending`, `Accepted`, `Rejected`), `NewPick`. **RerollOption**: a
+  mon offered to that entry, its rolled `TeraType`, and whether it was `Chosen`.
 
 Seeded format:
 
@@ -99,8 +108,9 @@ stateDiagram-v2
    fills the least valuable open slot (walks C→B→A→S) and marks `WasAutoPick`.
 7. **Rollback** (`POST /api/drafts/{id}/rollback`): returns the last mon to the pool
    and steps `CurrentIndex` back. Allowed for an admin **or** the coach who made it.
+   Blocked while a reroll exists, kept rolls included: only a draft abort clears those.
 8. **Abort** (admin, `POST /api/admin/drafts/{id}/abort`): undoes every pick, restores
-   the pool, clears the clock, returns to `NotStarted`.
+   the pool, clears the clock and the reroll, returns to `NotStarted`.
 9. **Refresh the pool** (admin, `POST /api/admin/drafts/{id}/sync-pokedex`): re-pulls
    the pool from the source sheet without starting anything. Readied players, teams
    and draft state are untouched. `NotStarted` only, since a re-sync deletes undrafted
@@ -118,11 +128,14 @@ auto-pick can never both burn the same turn.
 | POST | `/api/drafts/{id}/rollback` | admin or last picker |
 | POST | `/api/admin/drafts/{id}/start` , `/abort` | admin |
 | POST | `/api/admin/drafts/{id}/sync-pokedex` | admin, `NotStarted` only |
+| GET | `/api/leagues/{id}/reroll` | any signed-in |
+| POST | `/api/leagues/{id}/reroll/offer` , `/accept` , `/reject` | seeded coach |
+| POST | `/api/admin/leagues/{id}/reroll/start` , `/finish` , `/abort` | admin |
 
 Live updates arrive on the `/hubs/draft` SignalR hub (`turnChanged`, `pickMade`,
-`optionsOffered`, `pickSkipped`, `pickRolledBack`, `draftStateChanged`); the client
-re-reads `GET /api/drafts/{id}` on each and falls back to 5s polling if the socket
-drops.
+`optionsOffered`, `pickSkipped`, `pickRolledBack`, `draftStateChanged`,
+`rerollChanged`); the client re-reads `GET /api/drafts/{id}` on each and falls
+back to 5s polling if the socket drops.
 
 ## Beyond the draft
 

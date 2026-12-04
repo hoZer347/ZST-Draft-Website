@@ -138,14 +138,12 @@ function formeGrantedByItem(dex, item, holder) {
   return null;
 }
 
-// Blocking GET of a coach's drafted roster from the .NET league server, at the point
-// of team validation. Team validation in Showdown is SYNCHRONOUS (the worker does
+// Blocking GET of JSON from the .NET league server, at the point of team validation.
+// Team validation in Showdown is SYNCHRONOUS (the worker does
 // `problems = validateTeam(...)` with no await), so we can't use async fetch here;
 // spawnSync a throwaway node that does the fetch and prints a JSON envelope.
-function fetchRosterSync(userid) {
+function fetchJsonSync(url) {
   const { spawnSync } = require('child_process');
-  const base = (process.env.DRAFT_ROSTER_URL || 'http://localhost:5211/api/showdown/roster').replace(/\/+$/, '');
-  const url = base + '/' + encodeURIComponent(userid);
   const script =
     "fetch(process.env.U).then(async r=>{const t=await r.text();process.stdout.write(JSON.stringify({s:r.status,b:t}));})" +
     ".catch(e=>{process.stdout.write(JSON.stringify({s:0,b:String(e&&e.message||e)}));});";
@@ -159,6 +157,17 @@ function fetchRosterSync(userid) {
   if (env.s !== 200) throw new Error(`roster fetch HTTP ${env.s}`);
   try { return JSON.parse(env.b); }
   catch { throw new Error('roster response was not JSON'); }
+}
+
+// A coach's drafted roster, { found, mons: [{ slug, tier, tera, name }] }.
+function fetchRosterSync(userid) {
+  const base = (process.env.DRAFT_ROSTER_URL || 'http://localhost:5211/api/showdown/roster').replace(/\/+$/, '');
+  return fetchJsonSync(base + '/' + encodeURIComponent(userid));
+}
+
+// Every mon any coach drafted this season, { mons: [{ slug, tier, tera, name }] }.
+function fetchSeasonRosterSync() {
+  return fetchJsonSync(process.env.DRAFT_SEASON_ROSTER_URL || 'http://localhost:5211/api/showdown/season-roster');
 }
 
 // The roster rules, factored out of validateTeam so they're unit-testable with a
@@ -284,16 +293,16 @@ function restoreTeraTypes(team, declared, dex) {
 }
 
 // A C-tier pick's Tera type is fixed at DRAFT time: the coach picks nothing, so there is
-// nothing to reject either. Stamp the drafted type onto every C-tier set before the
-// roster check reads it.
+// nothing to reject either. Stamp the drafted type onto every C-tier set (in ZST, before
+// the roster check reads it).
 //
 // Without this a set can reach validation with NO Tera type (the teambuilder deletes it
 // on every species change, and an imported / pasted / clipboarded set never carried one),
 // restoreTeraTypes then falls back to the species' primary type exactly as vanilla does,
 // and a mon whose drafted type is its SECOND type is silently retyped: Aerodactyl
 // (Rock/Flying) drafted as Tera Flying arrives as Tera Rock, and checkRoster refuses a
-// team the coach built correctly. Non-C mons are left alone: they are Tera-barred at
-// battle start anyway (applyTeraRestriction), so their type never matters.
+// team the coach built correctly. Non-C sets keep the coach's type (ZST bars them from
+// Terastallizing at battle start, applyTeraRestriction).
 //
 // Returns the list of "Species: Type" strings it changed, for tests and logging.
 function applyDraftedTera(team, roster, dex) {
@@ -379,6 +388,15 @@ const ZST_BANLIST = [
   'Fire Gem', 'Water Gem', 'Electric Gem', 'Grass Gem', 'Ice Gem', 'Fighting Gem',
   'Poison Gem', 'Ground Gem', 'Flying Gem', 'Psychic Gem', 'Bug Gem', 'Rock Gem',
   'Ghost Gem', 'Dragon Gem', 'Dark Gem', 'Steel Gem', 'Fairy Gem',
+];
+
+// Berries gen 9 dropped whose only use is Natural Gift, which the National Dex keeps.
+// The item check in NATDEX_HOOKS rejects anything gen 7+ doesn't have, so each one is
+// unbanned by name. scripts/patch-client-tiers.js lists every item a ZST format unbans
+// in the teambuilder, so after adding one, re-run it and restart :8787 and :8791.
+const ZST_UNBANLIST = [
+  'Belue Berry', 'Cornn Berry', 'Durin Berry', 'Magost Berry', 'Nanab Berry', 'Nomel Berry',
+  'Pamtre Berry', 'Rabuta Berry', 'Razz Berry', 'Spelon Berry', 'Watmel Berry', 'Wepear Berry',
 ];
 
 // The Champions mod switches Terastallization off outright (its actions.canTerastallize
@@ -506,7 +524,7 @@ exports.Formats = [
         return problems;
       }
       if (!roster || !roster.found) {
-        problems.push(`No drafted team is registered to the Showdown name "${(options && options.user) || userid}". Set your Showdown name in the league app (your profile) to match this account, then reload.`);
+        problems.push(`No drafted team is registered to the Showdown name "${(options && options.user) || userid}". Log in to Showdown with your league (Discord) username, then reload.`);
         return problems;
       }
 
@@ -528,6 +546,7 @@ exports.Formats = [
     actions: LEAGUE_ACTIONS,
     ruleset: ZST_RULESET.slice(),
     banlist: ZST_BANLIST.slice(),
+    unbanlist: ZST_UNBANLIST.slice(),
     ...NATDEX_HOOKS,
   },
   {
@@ -556,6 +575,7 @@ exports.Formats = [
     // random-AI game from hanging a whole simulated season.
     ruleset: ZST_RULESET.slice(),
     banlist: ZST_BANLIST.slice(),
+    unbanlist: ZST_UNBANLIST.slice(),
     ...NATDEX_HOOKS,
   },
   {
@@ -567,13 +587,24 @@ exports.Formats = [
     name: "[Gen 9 Champions] NatDex Scrims",
     desc: "Open Champions doubles scrims. Bring any team; standard battle mods, no clauses or tier bans.",
     // Same mod as ZST Season 4 so a scrim plays by the mechanics league games do
-    // (Champions stats, megas, PP cap), including the restored Terastallization,
-    // which is unrestricted here since there is no roster to check a tier against.
+    // (Champions stats, megas, PP cap), including the restored Terastallization.
+    // Any mon may Terastallize here, but a C-tier pick still does so to its drafted type.
     mod: 'champions',
     gameType: 'doubles',
     rated: false,
     searchShow: true,
     challengeShow: true,
+    // Champions strips teraType during validation, so without the restore every scrim
+    // mon would Terastallize to its primary type whatever the coach chose.
+    validateTeam(team, options) {
+      const declaredTera = (team || []).map((set) => set && set.teraType);
+      const problems = this.baseValidateTeam(team, options) || [];
+      for (const p of restoreTeraTypes(team, declaredTera, this.dex)) problems.push(p);
+      let season = null;
+      try { season = fetchSeasonRosterSync(); } catch { /* scrims are practice games: an unreachable roster only skips the stamp */ }
+      applyDraftedTera(team, season, this.dex);
+      return problems.length ? problems : null;
+    },
     actions: LEAGUE_ACTIONS,
     // NatDex Mod is a no-op on legality here (nothing requires Obtainable), but it
     // keeps the format's name honest about the pool it offers.

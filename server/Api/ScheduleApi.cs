@@ -15,7 +15,7 @@ public record ShowdownReportRequest(string Log, string? P1Export = null, string?
 public record SnapshotDto(SnapTeam[] Teams, SnapPick[] Picks, SnapMatch[] Matches);
 public record SnapTeam(int Id, string CoachId, string CoachName, int? PlayoffSeed = null);
 public record SnapPick(int TeamId, int PickNumber, string Tier, string? TeraType, string Pokemon, string? Sprite, int DexNumber,
-    string? OtherOptions = null, bool WasAutoPick = false);
+    string? OtherOptions = null, bool WasAutoPick = false, bool WasReroll = false, DateTimeOffset? ReplacedAt = null);
 public record SnapMatch(
     int Id, int Week, DateTimeOffset? ScheduledFor, int HomeTeamId, int AwayTeamId,
     string Result, int? HomeScore, int? AwayScore, string? ReplayUrl, string? ReplayLog,
@@ -40,7 +40,7 @@ public static class ScheduleApi
         // that opens in a new tab with no auth header, so it can't sit behind
         // RequireAuthorization. Serves any match whose log we captured or fetched,
         // coach-reported games included.
-        app.MapGet("/api/matches/{matchId:int}/replay", async (int matchId, AppDbContext db, CancellationToken ct) =>
+        app.MapMethods("/api/matches/{matchId:int}/replay", ["GET", "HEAD"], async (int matchId, AppDbContext db, CancellationToken ct) =>
         {
             var log = await db.Matches.Where(m => m.Id == matchId).Select(m => m.ReplayLog).FirstOrDefaultAsync(ct);
             return string.IsNullOrEmpty(log)
@@ -244,6 +244,7 @@ public static class ScheduleApi
 
             // ── reset the league (same shape as an abort) ──
             await db.Matches.Where(m => m.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+            await db.Rerolls.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
             var oldTeamIds = await db.Teams.Where(t => t.LeagueId == leagueId).Select(t => t.Id).ToListAsync(ct);
             await db.Pokemon.Where(p => p.LeagueId == leagueId && p.DraftedByTeamId != null)
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.DraftedByTeamId, (int?)null), ct);
@@ -302,8 +303,9 @@ public static class ScheduleApi
                     Tier = Enum.TryParse<Tier>(p.Tier, out var tier) ? tier : entry.Tier,
                     TeraType = p.TeraType, PokemonEntryId = entry.Id,
                     OtherOptions = p.OtherOptions, WasAutoPick = p.WasAutoPick,
+                    WasReroll = p.WasReroll, ReplacedAt = p.ReplacedAt,
                 });
-                entry.DraftedByTeamId = team.Id;
+                if (p.ReplacedAt is null) entry.DraftedByTeamId = team.Id;
                 matchedPicks++;
             }
             await db.SaveChangesAsync(ct); // picks exist before stats resolve mon -> pick
@@ -367,6 +369,7 @@ public static class ScheduleApi
             await notifier.DraftStateChangedAsync(draft.Id, DraftState.Complete, ct);
             await notifier.PlayersChangedAsync(ct);
             await notifier.ScheduleChangedAsync(leagueId, ct);
+            await notifier.RerollChangedAsync(leagueId, ct);
             return Results.Ok(new { teams = teamMap.Count, picks = matchedPicks, missedPicks, matches = created.Count, recorded });
         });
 
@@ -380,15 +383,12 @@ public static class ScheduleApi
             var league = await db.Leagues.FirstOrDefaultAsync(l => l.Id == leagueId, ct);
             if (league is null) return Results.NotFound();
 
-            var teams = await db.Teams
-                .Where(t => t.LeagueId == leagueId)
-                .Select(t => new { t.Id, t.CoachId, t.CoachName })
-                .ToDictionaryAsync(t => t.Id, ct);
+            var ranked = await Standings.RankAsync(db, leagueId, ct);
 
             // The caller's own team, so the client can highlight their standings row
             // and their mons in the leaderboards.
-            var myTeamId = teams.Values.FirstOrDefault(t => t.CoachId == me.DiscordId())?.Id;
-            var avatars = await TeamAvatarsAsync(db, teams.Values.Select(t => (t.Id, t.CoachId)), ct);
+            var myTeamId = ranked.FirstOrDefault(t => t.CoachId == me.DiscordId())?.TeamId;
+            var avatars = await TeamAvatarsAsync(db, ranked.Select(t => (t.TeamId, t.CoachId)), ct);
 
             // Every played mon in the league, with the raw fields the leaderboards and
             // each team's MVP are built from. Mirrors /api/stats.
@@ -427,22 +427,21 @@ public static class ScheduleApi
                     .OrderByDescending(x => x.k - x.d).ThenByDescending(x => x.k).ThenBy(x => x.pokemon)
                     .First());
 
-            // Standings: every team, games played or not, in Standings order.
-            var standings = (await Standings.ComputeAsync(db, leagueId, ct))
-                .Select(r => new
+            var standings = ranked
+                .Select(t => new
                 {
-                    teamId = r.TeamId,
-                    discordId = teams[r.TeamId].CoachId,
-                    avatarUrl = avatars[r.TeamId],
-                    trainer = teams[r.TeamId].CoachName,
-                    wins = r.Wins,
-                    losses = r.Losses,
-                    draws = r.Draws,
-                    recordDiff = r.RecordDiff,
-                    koDiff = r.KoDiff,
-                    totalKos = r.TotalKos,
-                    totalFaints = r.TotalFaints,
-                    mvp = mvpByTeam.TryGetValue(r.TeamId, out var mv)
+                    teamId = t.TeamId,
+                    discordId = t.CoachId,
+                    avatarUrl = avatars[t.TeamId],
+                    trainer = t.CoachName,
+                    wins = t.Wins,
+                    losses = t.Losses,
+                    draws = t.Draws,
+                    recordDiff = t.RecordDiff,
+                    koDiff = t.KoDiff,
+                    totalKos = t.TotalKos,
+                    totalFaints = t.TotalFaints,
+                    mvp = mvpByTeam.TryGetValue(t.TeamId, out var mv)
                         ? new { mv.pokemon, mv.sprite, mv.dex, mv.tier, mv.tera, kos = mv.k, faints = mv.d }
                         : null,
                 })
@@ -738,12 +737,13 @@ public static class ScheduleApi
     /// Renders a raw Showdown battle log with Showdown's OWN modern replay client
     /// (replays.js), not the older replay-embed. It's the exact page you get at
     /// replay.pokemonshowdown.com (same nav, header, controls, speed/sound, and
-    /// download) because it loads the identical scripts and stylesheets from the
-    /// CDN. The trick that avoids any backend: the client derives a "replay id"
-    /// from the URL (everything after the final slash) and, if it finds inline
-    /// &lt;script&gt; blocks keyed by that id, renders them directly instead of
-    /// fetching. This endpoint is /api/matches/{id}/replay, so that id is always
-    /// the literal "replay", hence replaylog-replay / replaydata-replay below.
+    /// download), loading the scripts and stylesheets from our pinned client
+    /// checkout (<see cref="ShowdownAssets"/>) rather than upstream's CDN. The
+    /// trick that avoids any backend: the client derives a "replay id" from the URL
+    /// (everything after the final slash) and, if it finds inline &lt;script&gt;
+    /// blocks keyed by that id, renders them directly instead of fetching. This
+    /// endpoint is /api/matches/{id}/replay, so that id is always the literal
+    /// "replay", hence replaylog-replay / replaydata-replay below.
     /// </summary>
     private static string ReplayHtml(string log)
     {
@@ -784,13 +784,13 @@ public static class ScheduleApi
             <html><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width,initial-scale=1">
             <title>Battle replay</title>
-            <link rel="stylesheet" href="https://pokemonshowdown.com/style/global.css" />
-            <link rel="stylesheet" href="https://play.pokemonshowdown.com/style/font-awesome.css" />
-            <link rel="stylesheet" href="https://play.pokemonshowdown.com/style/battle.css" />
-            <link rel="stylesheet" href="https://play.pokemonshowdown.com/style/utilichart.css" />
+            <link rel="stylesheet" href="{{ShowdownAssets.Home}}/style/global.css" />
+            <link rel="stylesheet" href="{{ShowdownAssets.Play}}/style/font-awesome.css" />
+            <link rel="stylesheet" href="{{ShowdownAssets.Play}}/style/battle.css" />
+            <link rel="stylesheet" href="{{ShowdownAssets.Play}}/style/utilichart.css" />
             <style>
               /* The replay page's OWN layout CSS (its inline <style>, not in any
-                 CDN sheet): centres and width-caps the app. Without it .bar-wrapper
+                 Showdown sheet): centres and width-caps the app. Without it .bar-wrapper
                  is full-width and everything is left-justified. */
               @media (max-width:820px) {
                 .battle { margin: 0 auto; }
@@ -799,6 +799,7 @@ public static class ScheduleApi
               .optgroup { display: inline-block; line-height: 22px; font-size: 10pt; vertical-align: top; }
               .optgroup .button { height: 25px; padding-top: 0; padding-bottom: 0; }
               .optgroup button.button { padding-left: 12px; padding-right: 12px; }
+              html { background-image: url(https://pokemonshowdown.com/images/bg-starfield.jpg); }
               .linklist { list-style: none; margin: 0.5em 0; padding: 0; }
               .linklist li { padding: 2px 0; }
               .sidebar { float: left; width: 320px; }
@@ -832,33 +833,34 @@ public static class ScheduleApi
             </ul></div></header>
             <div class="main" id="main"><noscript><section class="section">You need to enable JavaScript to use this page; sorry!</section></noscript></div>
             </div>
-            <script defer nomodule src="https://play.pokemonshowdown.com/js/lib/ps-polyfill.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/js/lib/preact.min.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/config/config.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/js/lib/jquery-1.11.0.min.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/js/lib/html-sanitizer-minified.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/js/battle-sound.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/js/battledata.js"></script>
+            <script defer nomodule src="{{ShowdownAssets.Play}}/js/lib/ps-polyfill.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/js/lib/preact.min.js"></script>
+            <script src="{{ShowdownAssets.Play}}/config/config.js"></script>
+            <script>Config.routes.client = 'play.pokemonshowdown.com';</script>
+            <script defer src="{{ShowdownAssets.Play}}/js/lib/jquery-1.11.0.min.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/js/lib/html-sanitizer-minified.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/js/battle-sound.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/js/battledata.js"></script>
             <script defer src="https://play.pokemonshowdown.com/data/pokedex-mini.js"></script>
             <script defer src="https://play.pokemonshowdown.com/data/pokedex-mini-bw.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/data/graphics.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/data/pokedex.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/data/moves.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/data/abilities.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/data/items.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/data/teambuilder-tables.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/js/battle-tooltips.js"></script>
-            <script defer src="https://play.pokemonshowdown.com/js/battle.js"></script>
-            <script defer src="https://replay.pokemonshowdown.com/js/utils.js"></script>
-            <script defer src="https://replay.pokemonshowdown.com/js/replays-battle.js"></script>
-            <script defer src="https://replay.pokemonshowdown.com/js/replays-index.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/data/graphics.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/data/pokedex.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/data/moves.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/data/abilities.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/data/items.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/data/teambuilder-tables.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/js/battle-tooltips.js"></script>
+            <script defer src="{{ShowdownAssets.Play}}/js/battle.js"></script>
+            <script defer src="{{ShowdownAssets.Replay}}/js/utils.js"></script>
+            <script defer src="{{ShowdownAssets.Replay}}/js/replays-battle.js"></script>
+            <script defer src="{{ShowdownAssets.Replay}}/js/replays-index.js"></script>
             <script type="text/plain" class="log" id="replaylog-replay">
             {{logData}}
             </script>
             <script type="application/json" class="data" id="replaydata-replay">
             {{meta}}
             </script>
-            <script defer src="https://replay.pokemonshowdown.com/js/replays.js"></script>
+            <script defer src="{{ShowdownAssets.Replay}}/js/replays.js"></script>
             <script>
               /* The battle scene is a fixed 640x360 canvas, so on a big screen it
                  floats in a sea of empty space. Zoom the whole replay (battle, log
@@ -918,7 +920,7 @@ public static class ScheduleApi
         return list.ToDictionary(
             t => t.Id,
             t => hashByCoach.TryGetValue(t.CoachId, out var hash)
-                ? $"https://cdn.discordapp.com/avatars/{t.CoachId}/{hash}.png"
+                ? AuthApi.AvatarUrl(t.CoachId, hash)
                 : (string?)null);
     }
 

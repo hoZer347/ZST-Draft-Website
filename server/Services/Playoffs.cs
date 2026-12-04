@@ -156,7 +156,7 @@ public static class Playoffs
         if (!teams.Any(t => t.PlayoffSeed is not null))
         {
             if (teams.Count < 2 || regular.Count == 0 || regular.Any(m => m.Result == MatchResult.Pending)) return false;
-            var order = await Standings.ComputeAsync(db, leagueId, ct);
+            var order = await Standings.RankAsync(db, leagueId, ct);
             var byId = teams.ToDictionary(t => t.Id);
             for (var i = 0; i < Math.Min(Qualifiers, order.Count); i++) byId[order[i].TeamId].PlayoffSeed = i + 1;
         }

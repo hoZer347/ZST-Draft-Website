@@ -32,7 +32,7 @@ public static class DraftStatsApi
             var myId = me.DiscordId(); // to flag the caller's own drafted mons
 
             var picks = await db.Picks
-                .Where(p => p.DraftId == draftId)
+                .Where(p => p.DraftId == draftId && !p.WasReroll)
                 .Select(p => new
                 {
                     p.PickNumber,

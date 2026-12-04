@@ -28,19 +28,14 @@ const el = {
   draftSettings: $('draft-settings'), setWeeks: $('set-weeks'), setTimeout: $('set-timeout'), weeksHint: $('weeks-hint'),
   devSignin: $('dev-signin'), devSigninSelect: $('dev-signin-select'),
   // team page
-  teamPage: $('team-page'), teamTitle: $('team-title'), teamBody: $('team-body'),
-  teamTabs: $('team-tabs'),
-  teamIcon: $('team-icon'), teamShowdown: $('team-showdown'), teamEdit: $('team-edit'),
-  teamEditForm: $('team-edit-form'), tpIcon: $('tp-icon'), tpShowdown: $('tp-showdown'),
-  tpCancel: $('tp-cancel'), tpMsg: $('tp-msg'),
+  teamPage: $('team-page'), teamBody: $('team-body'), teamTabs: $('team-tabs'),
   // tier list
   tlSearch: $('tl-search'), tlTiers: $('tl-tiers'), tlType1: $('tl-type1'), tlType2: $('tl-type2'), tlRoles: $('tl-roles'),
   tlAvailable: $('tl-available'), tlClear: $('tl-clear'), tlCount: $('tl-count'), tlBody: $('tl-body'),
   tlFilters: $('tl-filters'), tlFilterOpen: $('tl-filter-open'), tlDone: $('tl-done'),
   // schedule
   schedScroll: $('sched-scroll'), schedFilterbar: $('sched-filterbar'), schedMine: $('sched-mine'),
-  poBracket: $('po-bracket'), poSeries: $('po-series'), poProjected: $('po-projected'),
-  poBar: $('po-bar'), poRevealAll: $('po-reveal-all'),
+  poBracket: $('po-bracket'), poSeries: $('po-series'), poBar: $('po-bar'), poRevealAll: $('po-reveal-all'),
 };
 
 // ── session ────────────────────────────────────────────────────────────
@@ -65,6 +60,7 @@ function signedOut() {
   teardownDraft();
   statsData = null; // drop cached stats so a re-login reloads them
   scoreboardData = null; // and the scoreboard cache
+  powerData = null;
   draftStatsData = null; // and the draft-analytics cache
   loadDevSignin(); // (localhost) repopulate the dev "Sign in as" picker
 }
@@ -190,8 +186,8 @@ async function loadPlayers() {
     li.className = 'player';
     // Clicking a player opens their team page over the draft.
     li.tabIndex = 0;
-    li.onclick = () => openTeam(p.discordId, p.username);
-    li.onkeydown = (e) => { if (e.key === 'Enter') openTeam(p.discordId, p.username); };
+    li.onclick = () => openTeam(p.discordId);
+    li.onkeydown = (e) => { if (e.key === 'Enter') openTeam(p.discordId); };
 
     const avatar = document.createElement('img');
     avatar.className = 'player-avatar';
@@ -317,7 +313,7 @@ async function renderTeamTabs(activeId) {
     nb.className = 'team-tab team-tab--next' + (nextMatchupOpp.coachId === activeId ? ' active' : '');
     nb.textContent = '⚔ Next matchup';
     nb.title = `Scout ${nextMatchupOpp.name}'s team (${nextMatchupOpp.when})`;
-    nb.onclick = () => openTeam(nextMatchupOpp.coachId, nextMatchupOpp.name);
+    nb.onclick = () => openTeam(nextMatchupOpp.coachId);
     tabs.push(nb);
   }
   for (const p of teamTabPlayers) {
@@ -327,7 +323,7 @@ async function renderTeamTabs(activeId) {
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', p.discordId === activeId ? 'true' : 'false');
     b.textContent = p.username;
-    b.onclick = () => openTeam(p.discordId, p.username);
+    b.onclick = () => openTeam(p.discordId);
     tabs.push(b);
   }
   bar.replaceChildren(...tabs);
@@ -338,7 +334,7 @@ async function renderTeamTabs(activeId) {
 // team in the league instead and the tab bar takes them anywhere from there.
 async function openTeamsTab() {
   const u = Auth.user();
-  if (u?.discordId) { openTeam(u.discordId, u.username); return; }
+  if (u?.discordId) { openTeam(u.discordId); return; }
 
   if (!teamTabPlayers) {
     try {
@@ -347,15 +343,10 @@ async function openTeamsTab() {
     } catch { teamTabPlayers = []; }
   }
   const first = teamTabPlayers[0];
-  if (first) { openTeam(first.discordId, first.username); return; }
+  if (first) { openTeam(first.discordId); return; }
 
   // Nobody has a roster yet. Say so, rather than letting the click do nothing.
   teamPageId = null;
-  el.teamTitle.textContent = 'Teams';
-  el.teamEditForm.hidden = true;
-  el.teamIcon.hidden = true;
-  el.teamShowdown.hidden = true;
-  el.teamEdit.hidden = true;
   el.teamBody.replaceChildren(muted('No teams yet, they appear once a draft has started.'));
   el.teamPage.hidden = false;
   document.body.classList.add('team-open');
@@ -390,10 +381,8 @@ async function refreshNextMatchup() {
   if (teamPageId != null) renderTeamTabs(teamPageId);
 }
 
-async function openTeam(discordId, username) {
+async function openTeam(discordId) {
   teamPageId = discordId;
-  el.teamTitle.textContent = username;
-  el.teamEditForm.hidden = true;
   el.teamBody.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Loading…' }));
   el.teamPage.hidden = false;
   // Lift the header above the overlay and slot the overlay beneath it, so the nav
@@ -416,7 +405,6 @@ function closeTeam() {
   document.body.classList.remove('team-open');
   setActiveTab(currentView); // hand the highlight back to the view underneath
   el.teamPage.hidden = true;
-  el.teamEditForm.hidden = true;
   el.teamBody.replaceChildren();
   if (el.teamTabs) { el.teamTabs.replaceChildren(); el.teamTabs.hidden = true; }
   teamTabPlayers = null; // refetch on next open so a roster change shows up
@@ -427,37 +415,19 @@ function closeTeam() {
 // unit-tested headlessly; it's a global here.
 
 function renderTeam(data) {
-  // Teams are identified by their coach's Discord name.
-  el.teamTitle.textContent = data.username;
-
-  // Square team icon.
-  if (data.teamIcon) { el.teamIcon.src = data.teamIcon; el.teamIcon.hidden = false; }
-  else { el.teamIcon.hidden = true; el.teamIcon.removeAttribute('src'); }
-
-  // Showdown handle.
-  if (data.showdownName) { el.teamShowdown.textContent = `Showdown: ${data.showdownName}`; el.teamShowdown.hidden = false; }
-  else { el.teamShowdown.hidden = true; }
-
-  // Only the owner can customise their own team.
-  const mine = data.discordId === Auth.user()?.discordId;
-  el.teamEdit.hidden = !mine;
-  if (mine) {
-    el.tpIcon.value = data.teamIcon ?? '';
-    el.tpShowdown.value = data.showdownName ?? '';
-  }
-
   if (!data.mons.length) {
     el.teamBody.replaceChildren(Object.assign(document.createElement('p'), {
       className: 'muted', textContent: 'No mons drafted yet.',
     }));
     return;
   }
+  const all = [...data.mons, ...(data.replaced ?? [])];
   // Presence needs the team's total battle turns as its denominator.
-  for (const m of data.mons) if (m.stats) m.stats.teamTurns = data.teamTurns ?? 0;
+  for (const m of all) if (m.stats) m.stats.teamTurns = data.teamTurns ?? 0;
 
   // Highlight the team MVP from the battle stats (if any games are logged).
-  const mvp = pickMvp(data.mons);
-  for (const m of data.mons) m.__mvp = m === mvp;
+  const mvp = pickMvp(all);
+  for (const m of all) m.__mvp = m === mvp;
 
   // Blocks read in DRAFT ORDER: by tier (S, A, B, C) then the order each was
   // picked. The server already sorts the mons this way, but sort defensively so the
@@ -466,7 +436,7 @@ function renderTeam(data) {
   // two columns filled as contiguous halves, so each column still reads in order and
   // the two together continue the same run.
   const tierRank = { S: 0, A: 1, B: 2, C: 3 };
-  const sorted = [...data.mons].sort((a, b) =>
+  const sorted = all.sort((a, b) =>
     (tierRank[a.tier] ?? 9) - (tierRank[b.tier] ?? 9) || (a.pickNumber ?? 0) - (b.pickNumber ?? 0));
   const half = Math.ceil(sorted.length / 2);
   const left = sorted.slice(0, half);
@@ -483,7 +453,7 @@ function renderTeam(data) {
 
 function monCard(m) {
   const card = document.createElement('div');
-  card.className = `tm-card tm--${m.tier}` + (m.__mvp ? ' mvp' : '');
+  card.className = `tm-card tm--${m.tier}` + (m.__mvp ? ' mvp' : '') + (m.replaced ? ' tm-card--replaced' : '');
 
   const top = document.createElement('div');
   top.className = 'tm-top';
@@ -515,6 +485,12 @@ function monCard(m) {
   // C-tier mons were drafted with a Tera type, show it on the team page as the
   // same round type-symbol icon the pick feed uses.
   if (m.teraType) name.append(' ', teraIcon(m.teraType));
+  if (m.wasReroll || m.replaced) {
+    const reroll = document.createElement('span');
+    reroll.className = 'auto';
+    reroll.textContent = m.replaced ? 'rerolled out' : 'reroll';
+    name.append(' ', reroll);
+  }
 
   const types = document.createElement('div');
   types.className = 'tm-types';
@@ -724,6 +700,7 @@ async function hydrateDraft() {
     // Warm the schedule so the Teambuilder tab can seed a blank team per matchup on
     // the very first open (best-effort, non-blocking).
     if (leagueId != null) warmMatchups().catch(() => {});
+    if (leagueId != null && Auth.user()) warmRosterKey();
 
     await refreshDraft();
     // Now that draft state (incl. the ready set) is loaded, re-render the roster
@@ -1036,6 +1013,13 @@ function pickRow(p) {
     auto.textContent = 'auto';
     end.append(auto);
   }
+  if (p.wasReroll) {
+    const reroll = document.createElement('span');
+    reroll.className = 'auto';
+    reroll.textContent = 'reroll';
+    end.append(reroll);
+  }
+  if (p.replaced) li.classList.add('pick--replaced');
 
   li.append(main, passed, end);
   return li;
@@ -1206,6 +1190,15 @@ async function connect() {
   ['pickMade', 'pickSkipped', 'pickRolledBack', 'draftStateChanged'].forEach((evt) =>
     conn.on(evt, () => { draftStatsData = null; if (!$('view-draftstats')?.hidden) ensureDraftStats(); }));
 
+  // Any reroll change rebuilds the feed and drops the drafted-mon caches.
+  conn.on('rerollChanged', () => {
+    if (!$('view-reroll')?.hidden) ensureReroll();
+    renderedPicks = 0;
+    poolCache = null;
+    draftStatsData = null;
+    refreshDraft();
+  });
+
   // Roster changes (someone signed in / was removed) fan out to all clients.
   conn.on('playersChanged', () => { loadPlayers(); renderImpersonation(Auth.user()); });
 
@@ -1224,6 +1217,8 @@ async function connect() {
     // now only if the scoreboard is the view being looked at.
     scoreboardData = null;
     if (!$('view-scoreboard')?.hidden) ensureScoreboard();
+    powerData = null;
+    if (!$('view-power')?.hidden) ensurePower();
     if (!$('view-playoffs')?.hidden) ensurePlayoffs();
   });
 
@@ -2049,7 +2044,6 @@ async function ensurePlayoffs() {
 function renderPlayoffs() {
   const data = playoffsData;
   if (!data) return;
-  el.poProjected.hidden = !data.projected;
   el.poBar.hidden = !hiddenGames(data.rounds, schedIsOpen).length;
   if (!data.rounds.length) {
     el.poBracket.replaceChildren(muted('No playoff bracket yet.'));
@@ -2206,7 +2200,9 @@ function showView(name) {
   if (name === 'playoffs') ensurePlayoffs();
   if (name === 'stats') ensureStats();
   if (name === 'scoreboard') ensureScoreboard();
+  if (name === 'power') ensurePower();
   if (name === 'draftstats') ensureDraftStats();
+  if (name === 'reroll') ensureReroll();
   if (name === 'draft') sizePicks();
 }
 
@@ -2474,6 +2470,15 @@ async function warmMatchups() {
 // per player onto the admin's own device on the next teambuilder open.
 let demoTeamsCache = null;
 
+// The signed-in coach's reroll roster key (see reroll.js), warmed on boot.
+let rosterKeyCache = null;
+async function warmRosterKey() {
+  try {
+    const res = await Auth.authFetch(`/api/leagues/${leagueId}/reroll`);
+    if (res.ok) rosterKeyCache = (await res.json()).rosterKey ?? null;
+  } catch { /* best-effort, the picker falls back to the applied roster */ }
+}
+
 // Reuse one named tab so repeated opens focus the same window instead of piling
 // up duplicates. A SINGLE synchronous window.open in the click gesture keeps the
 // popup unblocked and reliably carries ?name for auto-login.
@@ -2482,7 +2487,7 @@ function openTeambuilder() {
   // The "Week X vs <opponent>" folder is seeded with BLANK teams for the coach to
   // fill, we never pre-fill them. Only the admin's demo teams (when built) carry
   // content; those ride along in demoTeamsCache.
-  openTeambuilderWith((...a) => window.open(...a), Auth.user()?.username, matchups, null, demoTeamsCache);
+  openTeambuilderWith((...a) => window.open(...a), Auth.user()?.username, matchups, null, demoTeamsCache, rosterKeyCache);
   if (!matchups.length) warmMatchups().catch(() => {});
 }
 
@@ -2692,6 +2697,75 @@ function standingsMvp(mvp) {
 
 function recordText(r) {
   return r.draws ? `${r.wins}–${r.losses}–${r.draws}` : `${r.wins}–${r.losses}`;
+}
+
+// ── power rankings ─────────────────────────────────────────────────────────
+
+let powerData = null;
+
+async function ensurePower() {
+  const body = $('power-body');
+  if (!body) return;
+  if (powerData) { renderPower(); return; }
+  if (leagueId == null) {
+    body.replaceChildren(muted('No season yet, power rankings appear once a draft has started.'));
+    return;
+  }
+  body.replaceChildren(muted('Loading…'));
+  try {
+    const res = await Auth.authFetch(`/api/leagues/${leagueId}/power-rankings`);
+    if (!res.ok) throw new Error(`Failed (${res.status})`);
+    powerData = await res.json();
+    renderPower();
+  } catch (e) {
+    body.replaceChildren(muted(`Couldn't load the power rankings, ${e.message}`));
+  }
+}
+
+const rateText = (v) => (v == null ? '–' : v.toFixed(3).replace(/^0(?=\.)/, ''));
+const moveText = (n) => (n > 0 ? `▲${n}` : n < 0 ? `▼${-n}` : '–');
+
+function renderPower() {
+  const body = $('power-body');
+  const data = powerData;
+  if (!body || !data) return;
+  const rows = data.rankings || [];
+
+  const card = document.createElement('section');
+  card.className = 'card scoreboard-standings';
+  card.appendChild(Object.assign(document.createElement('div'), { className: 'label', textContent: 'Power Rankings' }));
+  if (!rows.length) {
+    card.appendChild(muted('No teams yet.'));
+    body.replaceChildren(card);
+    return;
+  }
+
+  const list = document.createElement('ol');
+  list.className = 'standings-list';
+  rows.forEach((r, i) => {
+    const li = document.createElement('li');
+    li.className = 'standings-row standings-row--power';
+    li.style.setProperty('--opgb', standingsColor(i, rows.length));
+    if (data.myTeamId != null && r.teamId === data.myTeamId) li.classList.add('standings-row--mine');
+
+    const rank = Object.assign(document.createElement('span'),
+      { className: 'standings-rank', textContent: r.power == null ? '–' : `${i + 1}` });
+    const name = Object.assign(document.createElement('span'), { className: 'standings-name', textContent: r.trainer });
+
+    const stats = document.createElement('span');
+    stats.className = 'standings-stats';
+    stats.append(
+      statChip('Power', rateText(r.power)),
+      statChip('Record', recordText(r), 'Regular-season record: wins-losses' + (r.draws ? '-draws' : '')),
+      statChip('SoS', rateText(r.oppWinPct), "Opponents' win rate, leaving out their games against this team"),
+      statChip('Opp SoS', rateText(r.oppOppWinPct), "Opponents' strength of schedule"),
+      statChip('Move', moveText(r.standingsRank == null ? 0 : r.standingsRank - (i + 1))));
+
+    li.append(rank, avatarBubble(r.avatarUrl, 'standings-avatar'), name, stats);
+    list.appendChild(li);
+  });
+  card.appendChild(list);
+  body.replaceChildren(card);
 }
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 
@@ -3116,7 +3190,7 @@ async function restoreFromFile(file) {
     });
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
-    statsData = null; draftStatsData = null; scoreboardData = null; scheduleData = null;
+    statsData = null; draftStatsData = null; scoreboardData = null; powerData = null; scheduleData = null;
     await refreshDraft();
     loadPlayers();
     showDraftError(`Restored: ${r.teams} teams, ${r.picks} picks${r.missedPicks ? ` (${r.missedPicks} unmatched)` : ''}, ${r.matches} matches (${r.recorded} results recorded).`);
@@ -3222,29 +3296,12 @@ on('ready-all-dummies', async () => {
 });
 
 // The team page has no Back button: leave it by clicking any other nav tab (which
-// closes it via showView) or pressing Escape. Escape closes the team page (or just
-// the edit form if it's open).
+// closes it via showView) or pressing Escape.
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (el.tabs.classList.contains('open')) { setNav(false); return; }
-  if (el.teamEditForm && !el.teamEditForm.hidden) { el.teamEditForm.hidden = true; return; }
   if (el.teamPage && !el.teamPage.hidden) closeTeam();
 });
-
-// Team customisation (own team only).
-on('team-edit', () => { el.tpMsg.textContent = ''; el.teamEditForm.hidden = !el.teamEditForm.hidden; });
-on('tp-cancel', () => { el.teamEditForm.hidden = true; });
-el.teamEditForm.onsubmit = async (e) => {
-  e.preventDefault();
-  el.tpMsg.textContent = 'Saving…';
-  const err = await postDraft('/api/players/me/profile', {
-    teamIcon: el.tpIcon.value,
-    showdownName: el.tpShowdown.value,
-  });
-  if (err) { el.tpMsg.textContent = err; return; }
-  el.teamEditForm.hidden = true;
-  if (teamPageId) openTeam(teamPageId, Auth.user()?.username ?? '');
-};
 
 on('login', async () => {
   try { await Auth.login(); }
@@ -3365,6 +3422,21 @@ on('stop-view-as', () => { Auth.stopImpersonating(); location.reload(); });
   // so it survives the round trip through Discord.
   const invited = !!Auth.captureInvite();
 
+  // DraftBot's dashboard docks this page and opens it as a coach with ?as=<id>.
+  // Only Development serves /dev/token, so elsewhere this just shows the error.
+  const signInAs = new URL(location.href).searchParams.get('as');
+  let openAsTeam = false;
+  if (signInAs) {
+    const url = new URL(location.href);
+    url.searchParams.delete('as');
+    history.replaceState({}, '', url.pathname + url.search + url.hash);
+    try { await Auth.devSignInAs(signInAs); openAsTeam = true; }
+    catch (e) {
+      el.signinError.textContent = e.message;
+      el.signinError.hidden = false;
+    }
+  }
+
   let loginFailed = false;
   try {
     await Auth.handleRedirect();
@@ -3374,7 +3446,11 @@ on('stop-view-as', () => { Auth.stopImpersonating(); location.reload(); });
     loginFailed = true;
   }
 
-  if (Auth.isLoggedIn()) { await signedIn(); return; }
+  if (Auth.isLoggedIn()) {
+    await signedIn();
+    if (openAsTeam) openTeam(signInAs);
+    return;
+  }
 
   // Arriving with an invite means someone was sent here to become a player, so
   // they get the sign-in card. So does a login that just failed, with its reason

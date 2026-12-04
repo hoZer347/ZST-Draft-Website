@@ -29,6 +29,18 @@ if (Test-Path $pause) {
     Write-Host "  cleared a stale .server-paused flag" -ForegroundColor Yellow
 }
 
+# deploy-run.ps1 hands its deploy here when it can't reach a session-0 stack.
+$deploy = Join-Path $root '.deploy-requested'
+if (Test-Path $deploy) {
+    try {
+        & (Join-Path $root 'deploy-run.ps1')
+    } catch {
+        Write-Host "  requested deploy failed: $($_.Exception.Message)" -ForegroundColor Red
+    } finally {
+        Remove-Item $deploy -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # restart-node.ps1 hands its restart here the same way.
 $nodeRestart = Join-Path $root '.node-restart-requested'
 if (Test-Path $nodeRestart) {

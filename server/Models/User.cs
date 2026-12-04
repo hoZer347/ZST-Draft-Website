@@ -27,14 +27,11 @@ public class User
     /// <summary>Site-wide admin, can start drafts and roll picks back.</summary>
     public bool IsAdmin { get; set; }
 
-    // ── team customisation (player-set, shown on the team page) ──────────
-    /// <summary>Custom team name shown beside the coach's Discord name.</summary>
+    // Legacy columns, no longer settable. ShowdownName still keys /api/showdown/roster.
     public string? TeamName { get; set; }
 
-    /// <summary>URL of a square team icon the player supplied.</summary>
     public string? TeamIcon { get; set; }
 
-    /// <summary>The player's Pokémon Showdown username.</summary>
     public string? ShowdownName { get; set; }
 
     public List<RefreshToken> RefreshTokens { get; set; } = [];

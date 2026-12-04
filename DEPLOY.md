@@ -34,7 +34,10 @@ profile so the draft clock keeps firing while unattended. Manage it by its
 `.watchdog.pid` / `.watchdog.alive` files, never by matching command lines (a match
 would kill the watchdog itself).
 
-Relaunch it with the script path quoted, or the space in "Pokemon Draft League"
+After editing the watchdog, `Start-ScheduledTask DraftLeagueBoot`: `start-server.ps1`
+replaces a watchdog whose stamp in `server/.live` no longer matches its code.
+
+Relaunch it by hand with the script path quoted, or the space in "Pokemon Draft League"
 splits the argument and PowerShell exits immediately (silently leaving nothing
 supervised):
 
@@ -58,7 +61,11 @@ dotnet build
 powershell -File deploy-run.ps1   # pauses + kills live, copies bin/Debug/net9.0 to run/, re-creates the exe, unpauses
 ```
 
-The watchdog relaunches from `run/` within ~5s. Config/appsettings-only changes still
+The watchdog relaunches from `run/` within ~5s. When the boot task started the stack it
+runs in session 0, where a normal shell can't kill it, so `deploy-run.ps1` drops a
+`.deploy-requested` flag and starts `DraftLeagueBoot`, whose `start-server.ps1` runs the
+deploy there. `restart-node.ps1 <port>` restarts the Node servers (:8787, :8791) the same
+way, through a `.node-restart-requested` flag. Config/appsettings-only changes still
 need `deploy-run.ps1` (config lives in `run/` too) but no `dotnet build`. See CLAUDE.md
 for the full handshake and the `.server-paused` caveat.
 

@@ -8,9 +8,11 @@ run/
 # Watchdog runtime state, rewritten every few seconds (see keep-server-up.ps1).
 .watchdog.pid
 .watchdog.alive
-
-# Handoff flag for DraftLeagueBoot (see deploy-live.ps1).
+# Handoff flags for DraftLeagueBoot (see deploy-run.ps1, restart-node.ps1).
+.deploy-requested
+.node-restart-requested
 .tunnel-restart-requested
+sprite-cache/
 
 # What each live process was started from (see live-code.ps1).
 .live/

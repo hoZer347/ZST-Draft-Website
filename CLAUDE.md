@@ -6,14 +6,15 @@
 
 ## Dev server (:5211)
 
-- The .NET API and web app run at http://localhost:5211; the Cloudflare tunnels `dev.loomhozer.ca` / `zst.loomhozer.ca` point there.
+- The .NET API and web app run at http://localhost:5211; the Cloudflare tunnels `dev.loomhozer.ca` / `zst.loomhozer.ca` point there; `web/config.js` is same-origin locally.
 - The watchdog `server/keep-server-up.ps1` relaunches it and cloudflared within about 5s of going down, the Showdown servers within about 20s.
 - After any change, restart the server and leave it up; never end a turn with :5211 down. Health check: `curl -s -o /dev/null -w "%{http_code}" http://localhost:5211/` (expect `200`).
 - Live runs `server/run/DraftLeagueLive.exe`, a renamed copy, not the build output (`bin/Debug/net9.0`), so a `dotnet build` does not go live on its own. The process is `DraftLeagueLive`, never `DraftLeague.Web`.
 - To promote a build: `dotnet build` in `server/`, then `powershell -File server/deploy-run.ps1` (sets `.server-paused`, kills live, robocopies to `run/`, re-creates the exe, clears the flag; the watchdog relaunches).
+- A session-0 stack (boot task) denies the kill, so the script hands the deploy to `DraftLeagueBoot` itself. Don't kill live by hand.
 - Never leave `server/.server-paused` behind (it silently keeps the server down); if :5211 is off, delete any stale one first.
 - Config or appsettings-only changes still need `deploy-run.ps1` (config lives in `run/` too) but no rebuild.
-- Never recreate the DB: it holds the live season. New columns go in `server/Data/SchemaUpgrade.cs`.
+- Never recreate the DB: it holds the live season. New tables and columns are added by `server/Data/SchemaPatcher.cs`.
 
 ## Battle servers
 

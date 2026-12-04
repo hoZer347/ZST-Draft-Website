@@ -32,7 +32,7 @@
   // auto-logs in as it, see serve-client.js). `matchups` is an optional
   // [{w: week, o: opponentName}] list the teambuilder seeds a folder of blank
   // teams from. Always returns the real teambuilder URL, never about:blank.
-  function buildTeambuilderUrl(name, matchups, teams, demo) {
+  function buildTeambuilderUrl(name, matchups, teams, demo, rosterKey) {
     let url = TEAMBUILDER_BASE;
     if (name) url += '?name=' + encodeURIComponent(name);
     if (Array.isArray(matchups) && matchups.length) {
@@ -51,6 +51,8 @@
       url += (url.indexOf('?') >= 0 ? '&' : '?') +
         'demo=' + encodeURIComponent(JSON.stringify(demo));
     }
+    // The coach's reroll key, so the picker shows their accepted swap before the round completes.
+    if (rosterKey) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'rk=' + encodeURIComponent(rosterKey);
     return url;
   }
 
@@ -68,8 +70,8 @@
   // and the new tab's auto-login collides with it (nametaken → never logs in).
   // Reusing the tab closes the previous session first, which is what lets login
   // succeed. Do not add noopener back.
-  function openTeambuilderWith(openFn, name, matchups, teams, demo) {
-    return openFn(buildTeambuilderUrl(name, matchups, teams, demo), TEAMBUILDER_TAB);
+  function openTeambuilderWith(openFn, name, matchups, teams, demo, rosterKey) {
+    return openFn(buildTeambuilderUrl(name, matchups, teams, demo, rosterKey), TEAMBUILDER_TAB);
   }
 
   return { TEAMBUILDER_BASE, buildTeambuilderUrl, openTeambuilderWith };

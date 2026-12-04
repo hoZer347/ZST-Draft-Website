@@ -129,6 +129,8 @@ if (builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddScoped<DraftEngine>();
+builder.Services.AddScoped<RerollEngine>();
+builder.Services.AddSingleton<Evolutions>();
 builder.Services.AddScoped<IDraftNotifier, DraftNotifier>();
 
 // Pulls the draft pool from the source sheet when a draft starts. Typed client
@@ -139,6 +141,12 @@ builder.Services.AddHttpClient<PokedexSync>(c => c.Timeout = TimeSpan.FromSecond
 // replay host can't hang the submit request.
 builder.Services.AddHttpClient<ReplayScorer>(c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<MatchStatsRecorder>();
+
+// Showdown's sprite CDN can take 20s on a cold sprite, so sprites are served from a
+// disk cache that fills itself at startup.
+builder.Services.AddHttpClient(SpriteCache.Client, c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<SpriteCache>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SpriteCache>());
 // Random-team generator for the teambuilder "pre-build" option (best-effort;
 // no-ops if the battle-server/Node isn't present).
 builder.Services.AddScoped<NodeTeamGenerator>();
@@ -193,7 +201,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.EnsureCreated();
-    await SchemaUpgrade.ApplyAsync(db);
+    SchemaPatcher.Apply(db);
     if (app.Environment.IsDevelopment()) await DevSeed.SeedAsync(db);
     foreach (var leagueId in await db.Leagues.Select(l => l.Id).ToListAsync())
         await Playoffs.SyncAsync(db, leagueId);
@@ -230,6 +238,7 @@ if (Directory.Exists(webRoot))
         },
     });
 }
+app.UseShowdownAssets();
 
 app.UseHttpsRedirection();
 app.UseRouting();
@@ -246,10 +255,13 @@ app.MapRazorPages().WithStaticAssets();
 app.MapHub<DraftHub>("/hubs/draft").RequireCors(CorsPolicy);
 app.MapAuthApi(CorsPolicy);
 app.MapMobileApi(CorsPolicy);
+app.MapRerollApi(CorsPolicy);
 app.MapPlayersApi(CorsPolicy);
 app.MapScheduleApi(CorsPolicy);
 app.MapPlayoffsApi(CorsPolicy);
+app.MapPowerRankingsApi(CorsPolicy);
 app.MapDraftStatsApi(CorsPolicy);
+app.MapSpritesApi();
 
 if (app.Environment.IsDevelopment())
 {
@@ -399,7 +411,7 @@ if (app.Environment.IsDevelopment())
     // Mints a token for an account so the app can be driven on localhost without
     // standing up Discord. Development only, it is an auth bypass. Returns the full
     // user so the web "Sign in as" picker can store a session shaped like a real login.
-    app.MapPost("/dev/token/{discordId}", async (string discordId, bool? admin, AppDbContext db, TokenService tokens, CancellationToken ct) =>
+    app.MapPost("/dev/token/{discordId}", async (string discordId, bool? admin, string? name, string? avatar, AppDbContext db, TokenService tokens, CancellationToken ct) =>
     {
         var user = await db.Users.FirstOrDefaultAsync(u => u.DiscordId == discordId, ct);
         if (user is null)
@@ -407,15 +419,21 @@ if (app.Environment.IsDevelopment())
             user = new DraftLeague.Web.Models.User
             {
                 DiscordId = discordId,
-                Username = discordId,
+                Username = string.IsNullOrWhiteSpace(name) ? discordId : name,
+                AvatarHash = string.IsNullOrWhiteSpace(avatar) ? null : avatar,
                 IsAdmin = admin ?? false,
             };
             db.Users.Add(user);
             await db.SaveChangesAsync(ct);
         }
-        else if (admin is not null && user.IsAdmin != admin)
+        else
         {
-            user.IsAdmin = admin.Value;
+            if (admin is not null)
+                user.IsAdmin = admin.Value;
+            if (!string.IsNullOrWhiteSpace(name))
+                user.Username = name;
+            if (!string.IsNullOrWhiteSpace(avatar))
+                user.AvatarHash = avatar;
             await db.SaveChangesAsync(ct);
         }
         var pair = await tokens.IssueAsync(user, "dev");

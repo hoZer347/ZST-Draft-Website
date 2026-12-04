@@ -83,6 +83,13 @@ test('empty / missing demo → no demo param', () => {
   assert.doesNotMatch(buildTeambuilderUrl('Admin', null, null, null), /demo=/);
 });
 
+test('the reroll roster key rides along as rk, and only when set', () => {
+  const u = new URL(buildTeambuilderUrl('Coach', null, null, null, 'k-_1'));
+  assert.equal(u.searchParams.get('name'), 'Coach');
+  assert.equal(u.searchParams.get('rk'), 'k-_1');
+  assert.doesNotMatch(buildTeambuilderUrl('Coach', null, null, null, null), /rk=/);
+});
+
 test('name, matchups, teams and demo can all coexist on one URL', () => {
   const mus = [{ w: 1, o: 'Alice' }];
   const teams = ['Charizard||||||||||'];

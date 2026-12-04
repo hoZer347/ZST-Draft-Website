@@ -122,6 +122,11 @@ public static class BuildPageRenderer
         string.IsNullOrEmpty(slug)
             ? (dex is int d ? $"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/{d}.png" : "")
             : Regex.IsMatch(slug, "^https?://", RegexOptions.IgnoreCase) ? slug
+            : $"/sprites/gen5/{slug}.png";
+
+    /// <summary>The slug's gen-5 sprite straight from Showdown's CDN (web/sprite.js showdownDirect).</summary>
+    private static string? ShowdownDirect(string? slug) =>
+        string.IsNullOrEmpty(slug) || Regex.IsMatch(slug, "^https?://", RegexOptions.IgnoreCase) ? null
             : $"https://play.pokemonshowdown.com/sprites/gen5/{slug}.png";
 
     /// <summary>Parses an "EVs:" line into the six stat values (0 for any not listed).</summary>
@@ -196,12 +201,13 @@ public static class BuildPageRenderer
             // A mega (base + stone) → Serebii's Legends Z-A mega artwork as the primary
             // sprite (the SAME image the web app and battle client use), since Showdown
             // has no gen-5 sprite for the newer megas and would otherwise fall to the
-            // base-form dex sprite. Non-megas keep the normal sprite + PokeAPI base net.
+            // base-form dex sprite. Non-megas fall back to the same sprite from Showdown's CDN.
             var serebiiMega = SerebiiMega(slug, dex);
             var url = serebiiMega ?? SpriteUrl(slug, dex);
             var fallback = serebiiMega is not null
                 ? SpriteUrl(slug, dex)
-                : (dex is int dd ? $"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/{dd}.png" : null);
+                : ShowdownDirect(slug)
+                    ?? (dex is int dd ? $"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/{dd}.png" : null);
             sets.Add(new MonSet(display, item, ability, tera, level, nature, evs, ivs, shiny,
                 moves, ParseSpread(evs), url, fallback, tier, block));
         }

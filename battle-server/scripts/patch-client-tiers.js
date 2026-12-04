@@ -149,6 +149,33 @@ for (const k of ['gen9doubles', 'gen9natdex', 'gen9natdexdoubles', 'natdexchampi
   if (T[k]) report[k] = patchTable(T[k]);
 }
 
+// Items a ZST format unbans (ZST_UNBANLIST in showdown-config/custom-formats.js) are
+// missing from the client's item list, and the teambuilder greys out anything not on
+// it as Illegal. File each one under "Items" in order. Idempotent.
+function addUnbannedItems(tbl) {
+  const { Formats } = require(path.join(ROOT, 'showdown-config', 'custom-formats.js'));
+  const { BattleItems } = require(path.join(ROOT, 'client', 'play.pokemonshowdown.com', 'data', 'items.js'));
+  const unbanned = new Set();
+  for (const format of Formats) {
+    for (const name of format.unbanlist || []) {
+      if (BattleItems[toID(name)]) unbanned.add(toID(name));
+    }
+  }
+  const items = tbl.items;
+  const isHeader = (e) => Array.isArray(e);
+  const start = items.findIndex((e) => isHeader(e) && e[1] === 'Items') + 1;
+  let added = 0;
+  for (const id of unbanned) {
+    if (items.includes(id)) continue;
+    let at = start;
+    while (at < items.length && !isHeader(items[at]) && items[at] < id) at++;
+    items.splice(at, 0, id);
+    added++;
+  }
+  return added;
+}
+report['natdexchampions'].UnbannedItems = addUnbannedItems(T.natdexchampions);
+
 // Write it back in Showdown's own compact form: JSON.parse('<json>') with a
 // SINGLE-quoted string, so the JSON's double-quotes don't need escaping.
 // (Double-stringifying with JSON.stringify escapes every " as \" and roughly

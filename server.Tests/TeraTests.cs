@@ -148,4 +148,32 @@ public class TeraTests : DraftScenarioBase
         Assert.Equal("C", Str(mon, "tier"));
         Assert.Equal(offeredTera, Str(mon, "teraType"));
     }
+
+    [Fact]
+    public async Task The_season_roster_carries_each_picks_drafted_tier_and_tera_type()
+    {
+        var (admin, draftId, byTeam) = await StartWithAsync("coach-1", "coach-2");
+
+        var (cTeam, cClient, cOffered) = await OpenTierAsync(admin, draftId, byTeam, C);
+        var cMon = cOffered.First(o => Str(o, "teraType") != null);
+        (await cClient.PostAsJsonAsync($"/api/drafts/{draftId}/pick",
+            new { teamId = cTeam, pokemonEntryId = Int(cMon, "pokemonEntryId") })).EnsureSuccessStatusCode();
+
+        var (sTeam, sClient, sOffered) = await OpenTierAsync(admin, draftId, byTeam, S);
+        var sMon = sOffered.First();
+        (await sClient.PostAsJsonAsync($"/api/drafts/{draftId}/pick",
+            new { teamId = sTeam, pokemonEntryId = Int(sMon, "pokemonEntryId") })).EnsureSuccessStatusCode();
+
+        var roster = await Factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/showdown/season-roster");
+        var mons = roster.GetProperty("mons").EnumerateArray().ToList();
+        Assert.Equal(2, mons.Count);
+
+        var c = mons.Single(m => Str(m, "name") == Str(cMon, "name"));
+        Assert.Equal("C", Str(c, "tier"));
+        Assert.Equal(Str(cMon, "teraType"), Str(c, "tera"));
+
+        var s = mons.Single(m => Str(m, "name") == Str(sMon, "name"));
+        Assert.Equal("S", Str(s, "tier"));
+        Assert.Null(Str(s, "tera"));
+    }
 }

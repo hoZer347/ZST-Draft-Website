@@ -182,6 +182,9 @@ public class DraftNotifier(
         // The schedule/standings changed (generated, scored, or cleared on abort).
         hub.Clients.All.SendAsync("scheduleChanged", new { leagueId }, ct);
 
+    public Task RerollChangedAsync(int leagueId, CancellationToken ct = default) =>
+        hub.Clients.All.SendAsync("rerollChanged", new { leagueId }, ct);
+
     // ── helpers ────────────────────────────────────────────────────────
 
     private static string Group(int draftId) => $"draft-{draftId}";

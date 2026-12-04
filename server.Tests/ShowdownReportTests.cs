@@ -1,11 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DraftLeague.Web.Data;
 using DraftLeague.Web.Models;
 using DraftLeague.Web.Services;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Match = DraftLeague.Web.Models.Match;
 
 namespace DraftLeague.Web.Tests;
 
@@ -303,6 +306,30 @@ public class ShowdownReportTests : DraftScenarioBase
         Assert.Equal($"/api/matches/{match.Id}/replay", match.ReplayUrl);
         Assert.False(string.IsNullOrEmpty(match.ReplayLog));
         Assert.Equal("p1", match.ReplayHomeSide);
+    }
+
+    [Fact]
+    public async Task Replay_page_loads_its_client_from_our_checkout()
+    {
+        var seed = await SeedAsync();
+        (await ReportClient().PostAsJsonAsync("/api/showdown/report", new { log = Log })).EnsureSuccessStatusCode();
+        var client = Factory.CreateClient();
+        var url = $"/api/matches/{seed.Match.Id}/replay";
+
+        var html = await client.GetStringAsync(url);
+        var assets = Regex.Matches(html, "(?:src|href)=\"([^\"]+\\.(?:js|css))\"").Select(m => m.Groups[1].Value).ToList();
+        Assert.NotEmpty(assets);
+        Assert.All(assets.Where(a => a.StartsWith("https://")), a => Assert.Contains("/data/pokedex-mini", a));
+        Assert.Contains("Config.routes.client = 'play.pokemonshowdown.com'", html);
+
+        // The checkout is built locally and gitignored, so only a machine that has it can serve it.
+        var root = Factory.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath;
+        if (Directory.Exists(Path.Combine(root, "..", "battle-server", "client")))
+            foreach (var asset in assets.Where(a => a.StartsWith('/')))
+                Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(asset)).StatusCode);
+
+        var head = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, url));
+        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
     }
 
     [Fact]

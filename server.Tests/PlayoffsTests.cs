@@ -353,7 +353,7 @@ public class PlayoffsTests : IAsyncLifetime
         MatchReporting.ApplyToStandings(game, game.Result, +1);
         await db.SaveChangesAsync();
 
-        var rows = (await Standings.ComputeAsync(db, league.Id, CancellationToken.None)).ToDictionary(r => r.TeamId);
+        var rows = (await Standings.RankAsync(db, league.Id, CancellationToken.None)).ToDictionary(r => r.TeamId);
         var (home, away) = (rows[game.HomeTeamId], rows[game.AwayTeamId]);
         Assert.Equal((2, -2), (home.KoDiff, away.KoDiff));
         Assert.Equal(2, away.TotalFaints);
@@ -441,7 +441,6 @@ public class PlayoffsTests : IAsyncLifetime
         }
 
         var projected = await GetAsync();
-        Assert.True(projected.GetProperty("projected").GetBoolean());
         var rounds = projected.GetProperty("rounds").EnumerateArray().ToList();
         Assert.Equal(["Round 1", "Quarterfinals", "Semifinals", "Final"], rounds.Select(r => r.GetProperty("name").GetString()));
         var topBye = rounds[0].GetProperty("slots")[0];
@@ -460,7 +459,6 @@ public class PlayoffsTests : IAsyncLifetime
         }
 
         var seeded = await GetAsync();
-        Assert.False(seeded.GetProperty("projected").GetBoolean());
         var opening = Assert.Single(seeded.GetProperty("rounds")[0].GetProperty("slots")[1].GetProperty("games").EnumerateArray());
         Assert.Equal((1, "Pending"), (opening.GetProperty("game").GetInt32(), opening.GetProperty("result").GetString()));
 

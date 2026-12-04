@@ -167,7 +167,7 @@ public static class MobileApi
             if (team is null) return Results.Ok(new { teams = Array.Empty<string>() });
 
             var picks = await db.Picks.Include(p => p.PokemonEntry)
-                .Where(p => p.TeamId == team.Id).ToListAsync(ct);
+                .Where(p => p.TeamId == team.Id && p.ReplacedAt == null).ToListAsync(ct);
             var roster = picks.Select(p =>
                 !string.IsNullOrWhiteSpace(p.PokemonEntry.Sprite) && !p.PokemonEntry.Sprite.StartsWith("http")
                     ? p.PokemonEntry.Sprite
@@ -202,7 +202,7 @@ public static class MobileApi
             // Each team's drafted roster, so a player who HAS drafted gets their own mons.
             var teamIds = draft.League.Teams.Select(t => t.Id).ToList();
             var rosterByTeam = (await db.Picks.Include(p => p.PokemonEntry)
-                    .Where(p => teamIds.Contains(p.TeamId)).ToListAsync(ct))
+                    .Where(p => teamIds.Contains(p.TeamId) && p.ReplacedAt == null).ToListAsync(ct))
                 .GroupBy(p => p.TeamId)
                 .ToDictionary(g => g.Key, g => g.Select(p => Slug(p.PokemonEntry)).ToList());
 
@@ -326,7 +326,7 @@ public static class MobileApi
             var slotsPerRoster = draft.League.TierRules.Sum(r => r.SlotsPerTeam);
             var participants = draft.Order.Select(s => s.TeamId).Distinct().Count();
             var totalPicks = participants * slotsPerRoster;
-            var picksMade = draft.Picks.Count;
+            var picksMade = draft.Picks.Count(p => !p.WasReroll);
 
             // How many picks until the caller is next on the clock. Walk the laid-down
             // snake order forward from the current position, simulating each team
@@ -405,6 +405,7 @@ public static class MobileApi
                         p.PickNumber, p.TeamId, p.PokemonEntryId,
                         p.PokemonEntry.Name, p.PokemonEntry.DexNumber, p.PokemonEntry.Sprite,
                         tier = p.Tier.ToString(), p.WasAutoPick, p.TeraType,
+                        p.WasReroll, replaced = p.ReplacedAt != null,
                         // JSON snapshot of the options passed on this turn (client parses it).
                         p.OtherOptions,
                     }),

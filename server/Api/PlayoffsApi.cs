@@ -8,8 +8,8 @@ namespace DraftLeague.Web.Api;
 
 /// <summary>
 /// The playoff bracket (see <see cref="Playoffs"/>). Before the regular season ends
-/// no seeds are frozen, so it serves the bracket the current standings would make,
-/// flagged as projected. Read-only: games are created by <see cref="Playoffs.SyncAsync"/>.
+/// no seeds are frozen, so it serves the bracket the current standings would make.
+/// Read-only: games are created by <see cref="Playoffs.SyncAsync"/>.
 /// </summary>
 public static class PlayoffsApi
 {
@@ -32,7 +32,7 @@ public static class PlayoffsApi
 
             var projected = !teams.Values.Any(t => t.PlayoffSeed is not null);
             var seeded = projected
-                ? (await Standings.ComputeAsync(db, leagueId, ct)).Take(Playoffs.Qualifiers).Select(r => r.TeamId).ToList()
+                ? (await Standings.RankAsync(db, leagueId, ct)).Take(Playoffs.Qualifiers).Select(r => r.TeamId).ToList()
                 : teams.Values.Where(t => t.PlayoffSeed is not null).OrderBy(t => t.PlayoffSeed).Select(t => t.Id).ToList();
             // Only what the bracket shows: the stored logs and builds stay in the database.
             var games = projected
@@ -60,7 +60,6 @@ public static class PlayoffsApi
             {
                 leagueId,
                 myTeamId,
-                projected,
                 rounds = bracket.Select((slots, i) => new
                 {
                     round = i + 1,

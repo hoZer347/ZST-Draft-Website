@@ -12,7 +12,7 @@ server/         ASP.NET Core 9 (net9.0). REST API + SignalR hub + the draft
                 the site and the API are same-origin in production. EF Core over
                 SQLite (draftleague.db).
 web/            Static frontend (plain HTML/CSS/JS, no build step): the draft,
-                schedule, playoffs, scoreboard, stats, and teambuilder tabs. Loaded by the
+                schedule, playoffs, scoreboard, power rankings, stats, and teambuilder tabs. Loaded by the
                 .NET server above.
 battle-server/  Node service wrapping a real Pokemon Showdown build (the
                 Champions-capable checkout under client/caches, see lib/engine.js):
@@ -62,15 +62,15 @@ cd server
 dotnet run --urls http://localhost:5211
 ```
 
-On first run it creates `draftleague.db` (SQLite, via `EnsureCreated`) and, in
+On first run it creates `draftleague.db` (SQLite, via `EnsureCreated`, then
+[SchemaPatcher](server/Data/SchemaPatcher.cs) adds any table or column a newer
+model has that an existing DB lacks) and, in
 Development, seeds a "Test Season 1" league: the tier rules and the full Pokedex
 pool, plus an empty draft. Teams and the snake order are built from whoever is
 signed in when an admin presses Start (there is no fixed coach roster). Open
-`http://localhost:5211`. A page served from localhost calls the server that served
-it (`web/config.js`; only the static host on :8000 goes to `localhost:5211`) and
-Showdown at `localhost:8787`. `EnsureCreated` never alters an existing database, so a
-new column goes in [SchemaUpgrade](server/Data/SchemaUpgrade.cs), which adds it at
-startup; the database is never recreated for a schema change.
+`http://localhost:5211`; served from localhost, `web/config.js` calls the API on
+the page's own origin (so an instance on any port talks to itself) and Showdown
+at `localhost:8787`.
 
 On the dev machine the whole stack (server, Cloudflare tunnel, both Showdown
 servers) is kept alive by `server/keep-server-up.ps1`. `server/start-server.ps1`
@@ -97,11 +97,11 @@ These are auth bypasses and exist **only in Development**:
 
 | Endpoint | Does |
 | --- | --- |
-| `POST /dev/token/{discordId}?admin=true` | Mints a bearer token for any id, so the draft can be driven without Discord. Use the `accessToken` as `Authorization: Bearer` |
+| `POST /dev/token/{discordId}?admin=true&name=Brock&avatar=<https url>` | Mints a bearer token for any id, so the draft can be driven without Discord. Use the `accessToken` as `Authorization: Bearer` |
 | `GET /dev/accounts` | Lists seeded/known accounts |
 | `POST /dev/drafts/{id}/expire` | Forces the pick clock to expire, triggering auto-pick |
-| `POST /dev/simulate-season` / `POST /dev/simulate-random-season` | Seeds and plays a full test season (real Showdown battles), then scrapes stats from the replays |
-| `POST /dev/play-out-season` | Battles every unplayed regular-season game, then the playoffs, keeping the league's teams, rosters and results |
+| `POST /dev/simulate-season` / `POST /dev/simulate-random-season` | Seeds and plays a full test season (real Showdown battles), then scrapes stats from the replays. Set the `DRAFTLEAGUE_BATTLE_SCRIPT` setting (or env var) to a Node script path to use another battler with the same stdin/stdout contract as `battle-server/scripts/simulate-season.js` |
+| `POST /dev/play-out-season` | Battles every unplayed regular-season game, then the playoffs, keeping the league's teams, rosters and results. Also honours the `DRAFTLEAGUE_BATTLE_SCRIPT` setting |
 | `POST /dev/sync-pokedex` | Re-syncs the pool from the source Pokedex sheet |
 | `POST /dev/snapshot-now` | Takes a season snapshot immediately |
 
@@ -140,6 +140,26 @@ Load-bearing rules, all covered by the test suite:
 - **Rollback returns the Pokemon to the pool** and restores the pick number and
   clock.
 
+## The reroll
+
+After the draft, an admin opens a reroll round (Reroll tab). The top 8 of the
+standings each choose one of their mons to replace, see a sample from that mon's
+tier's remaining pool, and either take an option in its place or reject and keep
+their team. The sample skips any form of a species the team holds or of anything a
+team mon evolves from (Goodra bars Sliggoo-H and Goomy). An open offer and a taken mon are held from other
+coaches; what a coach passes on goes back to the pool. Decisions are hidden until
+all 8 are in, then the swaps apply together: the Reroll tab reveals every reroll
+and rejection, and only then do the Tier list, Teams tab and Scrims roster
+change hands. A coach's own Teambuilder picker shows their swap once they accept
+(the link carries a per-round key); battles keep the applied roster until then.
+The admin can finish early (undecided coaches reject) or abort
+(every swap undone; refused once a rerolled mon has played). An abort keeps every
+roll, with its offers and the coach's own decision, and the next start brings them back, so a
+coach can't roll twice. A replaced pick is
+kept with `ReplacedAt` set: it drops off the active roster but stays on the Teams
+tab, dimmed, with the stats it earned. Engine:
+[RerollEngine](server/Services/RerollEngine.cs).
+
 ## The season, battles, and stats
 
 Once a draft finishes the server lays down a round-robin schedule
@@ -156,7 +176,10 @@ their drafted Tera type. That Tera type is decided at draft time, so nobody pick
 the validator STAMPS it onto every C-tier set (`applyDraftedTera`) and the teambuilder
 does the same as you build (`battle-server/lib/roster-tera.js`), because a set that
 arrives without one would otherwise fall back to the species' primary type and be
-rejected (Aerodactyl drafted Tera Flying validating as Tera Rock).
+rejected (Aerodactyl drafted Tera Flying validating as Tera Rock). Scrims
+(`gen9championsnatdexscrims`) let any mon Terastallize to the type its coach chose,
+except a C-tier pick, which is stamped with its drafted type from
+`/api/showdown/season-roster`.
 
 A forme a mon changes into mid-battle through a signature
 move (Keldeo-Resolute via Secret Sword) counts as the same pick as its base, so
@@ -179,6 +202,9 @@ Scrims games are never recorded, by any reporting path.
 attributes every effect to a source: direct hits, delayed attacks (Future Sight,
 Doom Desire), entry hazards, status chip, weather, Perish Song, bind moves,
 Destiny Bond, recoil and other self-damage, and absorb-ability healing.
+The replay link (`/api/matches/{id}/replay`) plays the stored log in Showdown's replay
+client, served from our pinned checkout under `/ps/*`
+([ShowdownAssets](server/Services/ShowdownAssets.cs)), not upstream's CDN.
 
 A finished game stays spoiler-free on the Schedule tab: it renders collapsed, showing
 only the week, the two coaches and the replay link, so you can watch the battle before
@@ -195,8 +221,14 @@ scraped like any other, keeping its replay and both teams' pastes, and counts to
 per-mon stats and KO totals but not the win/loss record. A drawn game counts for
 neither side, so the series gets another game. Results stand once the next round is
 played. Before seeding, the Playoffs tab shows the bracket the current standings
-would make, marked Projected. Playoff games share the Schedule tab's reveal set,
-and "Show all results" opens every hidden one at once.
+would make. Playoff games share the Schedule tab's reveal set, and "Show all results"
+opens every hidden one at once.
+
+**Power rankings.** The Power Rankings tab ranks teams RPI-style
+([PowerRankings](server/Services/PowerRankings.cs)) over played regular-season games:
+25% win rate, 50% opponents' win rate (excluding their games against the team), 25%
+opponents' opponents' win rate. A draw is half a win, a schedule with nothing to
+average counts as .500, and ties fall back to the standings.
 
 **The Champions mod.** Every league format runs on Pokemon Champions (Regulation
 M-B), so megas, including the ones vanilla Showdown never shipped, are native to
@@ -211,14 +243,17 @@ legality to the gen-9 National Dex validator, so the league's pool is the full
 National Dex with Champions mechanics on top. The npm
 `pokemon-showdown` package predates the mod, so the server runs the
 Champions-capable Showdown checkout the client build maintains, resolved by
-[battle-server/lib/engine.js](battle-server/lib/engine.js). Icons for megas without
+[battle-server/lib/engine.js](battle-server/lib/engine.js). Showdown's gen-5 sprites are
+served at `/sprites/gen5/<slug>.png` from `server/sprite-cache/`, which the server fills
+for the whole pool at startup ([SpriteCache.cs](server/Services/SpriteCache.cs)). Icons for megas without
 a Showdown sprite fall back through Serebii's Z-A artwork and PokeAPI (see
 [web/sprite.js](web/sprite.js)).
 
 Two build-artifact patches keep the vendored client in step, and both must be
 re-run after `cd client && node build`:
 `scripts/patch-client-tiers.js` writes the league's X/S/A/B/C/Z tiers into the
-teambuilder tables, and `scripts/patch-client-tera.js` puts back the Tera Type
+teambuilder tables and lists the items a ZST format unbans in its item list, and
+`scripts/patch-client-tera.js` puts back the Tera Type
 control the teambuilder hides for any format whose id says "champions".
 
 **Season simulation.** The dev "Simulate season" flow builds fully random teams
@@ -228,7 +263,7 @@ one through Showdown's own TeamValidator (the engine behind the Teambuilder's
 "Validate" button) and repairs anything illegal, so a synthetic team is legal exactly
 where a coach's is. Both the battles and that gate use
 `[Gen 9 Champions] NatDex ZST Sim`, which shares the live format's ruleset, banlist,
-National Dex hooks and restored Terastallization and drops only the draft-roster
+unbanlist, National Dex hooks and restored Terastallization and drops only the draft-roster
 check a headless run has no coach for, so a simulated season plays by the rules real
 games do. It then plays a
 whole season of real Showdown battles headlessly, playoffs included, and scrapes the

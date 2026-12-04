@@ -7,6 +7,10 @@ public enum DraftState { NotStarted, Running, Paused, Complete }
 
 public enum MatchResult { Pending, HomeWin, AwayWin, Draw }
 
+public enum RerollState { NotStarted, Running, Complete }
+
+public enum RerollDecision { Pending, Accepted, Rejected }
+
 /// <summary>
 /// A league is one season of a draft league: its own pokemon pool,
 /// roster rules, teams and schedule.
@@ -262,8 +266,82 @@ public class Pick
 
     public DateTimeOffset MadeAt { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>True for a mon taken in the post-season reroll rather than the draft.</summary>
+    public bool WasReroll { get; set; }
+
+    /// <summary>
+    /// Set when a reroll swapped this mon out. The row stays so the games it
+    /// already played keep their stats; rosters read only picks where this is null.
+    /// </summary>
+    public DateTimeOffset? ReplacedAt { get; set; }
+
     /// <summary>Battle stats scraped from the season's replays. Null until scored.</summary>
     public PokemonStat? Stat { get; set; }
+}
+
+/// <summary>
+/// A league's reroll round: the top of the standings each swap one mon for a fresh
+/// offer from the undrafted pool, or reject and keep their team. Choices stay hidden
+/// until every entry is decided, then the swaps are applied together.
+/// </summary>
+public class Reroll
+{
+    public int Id { get; set; }
+    public int LeagueId { get; set; }
+    public League League { get; set; } = null!;
+
+    public RerollState State { get; set; } = RerollState.NotStarted;
+
+    public List<RerollEntry> Entries { get; set; } = [];
+}
+
+/// <summary>One eligible coach's reroll, seeded by their standing when the round began.</summary>
+public class RerollEntry
+{
+    public int Id { get; set; }
+    public int RerollId { get; set; }
+    public Reroll Reroll { get; set; } = null!;
+
+    public int TeamId { get; set; }
+    public Team Team { get; set; } = null!;
+
+    /// <summary>Order among the round's teams by standings at its start, 1 = first.</summary>
+    public int Seed { get; set; }
+
+    /// <summary>The tier of <see cref="DroppedPick"/>, which the offers come from.</summary>
+    public Tier? Tier { get; set; }
+
+    public RerollDecision Decision { get; set; } = RerollDecision.Pending;
+
+    /// <summary>The pick the coach chose to replace. Null until they choose; locked after.</summary>
+    public int? DroppedPickId { get; set; }
+    public Pick? DroppedPick { get; set; }
+
+    /// <summary>The pick the swap created, set when the round completes.</summary>
+    public int? NewPickId { get; set; }
+    public Pick? NewPick { get; set; }
+
+    public DateTimeOffset? DecidedAt { get; set; }
+
+    public List<RerollOption> Offered { get; set; } = [];
+}
+
+/// <summary>A mon offered to a reroll entry. Kept after the round and through an abort, so what was passed stays on record.</summary>
+public class RerollOption
+{
+    public int Id { get; set; }
+    public int RerollEntryId { get; set; }
+    public RerollEntry Entry { get; set; } = null!;
+
+    public int PokemonEntryId { get; set; }
+    public PokemonEntry PokemonEntry { get; set; } = null!;
+
+    public Tier Tier { get; set; }
+
+    /// <summary>Rolled for C tier, as in the draft.</summary>
+    public string? TeraType { get; set; }
+
+    public bool Chosen { get; set; }
 }
 
 /// <summary>

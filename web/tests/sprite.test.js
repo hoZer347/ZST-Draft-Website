@@ -2,13 +2,13 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { spriteUrl, serebiiMega, baseGen5Slug, spriteChain } = require('../sprite.js');
+const { spriteUrl, showdownDirect, serebiiMega, baseGen5Slug, spriteChain } = require('../sprite.js');
 
 // The load-bearing guarantee these guard: EVERY mon gets a non-empty fallback
 // chain, so an icon can never render broken/missing (the M-Barbaracle-in-the-
 // Schedule regression, where a row without a dex had no fallback at all).
 
-const GEN5 = (s) => `https://play.pokemonshowdown.com/sprites/gen5/${s}.png`;
+const GEN5 = (s) => `/sprites/gen5/${s}.png`;
 const POKEAPI = (d) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${d}.png`;
 
 test('the chain is never empty, even for a mon with no dex (the missing-icon bug)', () => {
@@ -69,4 +69,20 @@ test('a full-URL sprite is used as-is and derives no base-form net', () => {
 test('the chain de-duplicates (a non-mega base equals its primary)', () => {
   const chain = spriteChain({ name: 'Garchomp', sprite: 'garchomp', dex: 445 });
   assert.equal(new Set(chain).size, chain.length, 'no repeated URLs');
+});
+
+test('an alt form tries its own sprite on Showdown\'s CDN before any base-form net', () => {
+  const CDN = (s) => `https://play.pokemonshowdown.com/sprites/gen5/${s}.png`;
+  for (const [mon, slug, dex] of [
+    [{ name: 'Kyurem-B', sprite: 'kyurem-black', dexNumber: 646 }, 'kyurem-black', 646],
+    [{ name: 'Indeedee-F', sprite: 'indeedee-f', dexNumber: 876 }, 'indeedee-f', 876],
+    [{ pokemon: 'Raichu-A', sprite: 'raichu-alola', dex: 26 }, 'raichu-alola', 26],
+    [{ name: 'M-Charizard-X', sprite: 'charizard-megax', dexNumber: 6 }, 'charizard-megax', 6],
+  ]) {
+    const chain = spriteChain(mon);
+    assert.deepEqual(chain.slice(0, 2), [GEN5(slug), CDN(slug)], `${slug}: cache, then CDN`);
+    assert.ok(chain.indexOf(CDN(slug)) < chain.indexOf(POKEAPI(dex)), `${slug}: own form before the dex sprite`);
+  }
+  assert.equal(showdownDirect({ sprite: 'https://cdn.example/x.png' }), null);
+  assert.equal(showdownDirect({ sprite: '', dex: 25 }), null);
 });

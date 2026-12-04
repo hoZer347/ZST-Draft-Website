@@ -17,18 +17,16 @@
       <span></span><span></span><span></span>
     </button>
     <h1>Draft League</h1>
-    <a class="kofi" href="https://ko-fi.com/zstdraftleague" target="_blank" rel="noopener" title="Support the league on Ko-fi">
-      <span class="kofi-cup" aria-hidden="true">☕</span>
-      <span class="kofi-label">Buy me a coffee</span>
-    </a>
     <nav id="tabs" class="tabs" hidden>
       <button class="tab" data-view="scoreboard">Scoreboard</button>
+      <button class="tab" data-view="power">Power Rankings</button>
       <button class="tab active" data-view="draft">Draft</button>
       <button class="tab" data-view="teams">Teams</button>
       <button class="tab" data-view="schedule">Schedule</button>
       <button class="tab" data-view="playoffs">Playoffs</button>
       <button class="tab" data-view="stats">Stats</button>
       <button class="tab" data-view="draftstats">Draft Stats</button>
+      <button class="tab" data-view="reroll">Reroll</button>
       <button class="tab" data-view="tierlist">Tier list</button>
       <button class="tab" data-view="teambuilder">Teambuilder</button>
     </nav>
@@ -239,7 +237,6 @@
       </div>
 
       <div id="view-playoffs" class="view playoffs-view" hidden>
-        <div id="po-projected" class="po-projected label" hidden>Projected</div>
         <div class="po-bar" id="po-bar" hidden>
           <button type="button" class="match-replay-btn" id="po-reveal-all">Show all results</button>
         </div>
@@ -272,8 +269,57 @@
         <div id="scoreboard-body"><p class="muted">Loading…</p></div>
       </div>
 
+      <div id="view-power" class="view" hidden>
+        <div id="power-body"><p class="muted">Loading…</p></div>
+      </div>
+
       <div id="view-draftstats" class="view draftstats-view" hidden>
         <div id="draftstats-body"><p class="muted">Loading…</p></div>
+      </div>
+
+      <div id="view-reroll" class="view layout" hidden>
+        <aside class="players card">
+          <div class="label">Rerolls</div>
+          <ol id="reroll-seeds" class="players-list"></ol>
+        </aside>
+
+        <section class="draft">
+          <div class="card draft-status">
+            <div class="draft-status-row">
+              <div>
+                <div class="label">Reroll</div>
+                <div id="reroll-state" class="big">–</div>
+              </div>
+              <div>
+                <div class="label">Decided</div>
+                <div id="reroll-count" class="big">–</div>
+              </div>
+              <div class="draft-actions">
+                <button id="reroll-start" class="play-btn" hidden>▶ Start reroll</button>
+                <button id="reroll-finish" class="linkish" hidden>Finish now</button>
+                <button id="reroll-abort" class="abort-btn" hidden>Abort reroll</button>
+              </div>
+            </div>
+            <div id="reroll-banner" class="banner" hidden></div>
+            <p id="reroll-error" class="error" hidden></p>
+          </div>
+
+          <div id="reroll-turn" class="card turn" hidden>
+            <div class="label" id="reroll-label">Your reroll, choose a pokemon to replace</div>
+            <div id="reroll-roster" class="options reroll-roster"></div>
+            <div id="reroll-options-label" class="label reroll-options-label" hidden>Offers</div>
+            <div id="reroll-options" class="options"></div>
+            <div class="turn-foot reroll-foot">
+              <button id="reroll-confirm" class="play-btn" hidden>Confirm reroll</button>
+              <button id="reroll-reject" class="skip-btn">Reject</button>
+            </div>
+          </div>
+
+          <div id="reroll-results-card" class="card" hidden>
+            <div class="label">Rerolls</div>
+            <ol id="reroll-results" class="picks"></ol>
+          </div>
+        </section>
       </div>
 
       <div id="view-teambuilder" class="view" hidden>
@@ -294,32 +340,8 @@
 
     <!-- Team page: covers the draft when a name in the roster is clicked. -->
     <div id="team-page" class="team-page" hidden>
-      <div class="team-page-head">
-        <img id="team-icon" class="team-icon" alt="" hidden>
-        <div class="team-heading">
-          <h2 id="team-title" class="team-title"></h2>
-          <span id="team-showdown" class="team-showdown" hidden></span>
-        </div>
-        <button id="team-edit" class="linkish team-edit" hidden>Edit team</button>
-      </div>
-
       <!-- One tab per player who has a team this season; picks whose team to show. -->
       <div id="team-tabs" class="team-tabs" role="tablist" hidden></div>
-
-      <!-- Own-team customisation form, revealed by the Edit button. -->
-      <form id="team-edit-form" class="team-edit-form card" hidden>
-        <label class="setting">Team icon URL <span class="muted">(square image)</span>
-          <input id="tp-icon" type="url" maxlength="500" placeholder="https://…">
-        </label>
-        <label class="setting">Showdown name
-          <input id="tp-showdown" type="text" maxlength="40" placeholder="Your PS! username">
-        </label>
-        <div class="team-edit-actions">
-          <button type="submit" class="play-btn">Save</button>
-          <button type="button" id="tp-cancel" class="linkish">Cancel</button>
-          <span id="tp-msg" class="muted"></span>
-        </div>
-      </form>
 
       <div id="team-body" class="team-body"></div>
     </div>
@@ -333,6 +355,7 @@
   <script src="sprite.js?v=356"></script>
   <script src="teambuilder.js?v=356"></script>
   <script src="landing.js?v=356"></script>
+  <script src="reroll.js?v=356"></script>
   <script src="playoff-logic.js?v=356"></script>
   <script src="app.js?v=357"></script>
 </body>

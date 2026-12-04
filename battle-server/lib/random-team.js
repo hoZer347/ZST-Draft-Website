@@ -22,10 +22,10 @@ const { Teams, Dex, toID, TeamValidator } = require('./engine').requireEngine();
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
-function sampleN(arr, n) {
+function sampleN(arr, n, rng = Math.random) {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a.slice(0, n);
@@ -232,6 +232,7 @@ const VALIDATION_FORMAT = 'gen9championsnatdexzstsim';
 
 // One TeamValidator per distinct unban set (usually the empty one). Built lazily and
 // cached, since a validator's rule table is a bit expensive to construct.
+const VALIDATOR_CACHE_LIMIT = 64;
 const _validatorCache = new Map();
 function validatorForSets(sets) {
   const unbans = new Set();
@@ -255,6 +256,7 @@ function validatorForSets(sets) {
     // first unban needs the `@@@`; appending with a comma would make the whole string
     // an unknown format id, which the sim reports as "should be a 'Format'".
     const sep = VALIDATION_FORMAT.includes('@@@') ? ',' : '@@@';
+    if (_validatorCache.size >= VALIDATOR_CACHE_LIMIT) _validatorCache.delete(_validatorCache.keys().next().value);
     _validatorCache.set(key, new TeamValidator(key ? `${VALIDATION_FORMAT}${sep}${key}` : VALIDATION_FORMAT));
   }
   return _validatorCache.get(key);
@@ -269,7 +271,10 @@ function validatorForSets(sets) {
 // A forme that transforms via a move (Mega Rayquaza + Dragon Ascent, species.requiredMove)
 // always keeps that move. Returns true if the set ends up legal, false if it couldn't be
 // legalised in `rounds` tries (the caller logs and proceeds; the battle still runs).
-function legalizeSet(set, validator, rounds = 14) {
+// `rng` is the draw used for the reshuffles (default Math.random); a seeded one makes
+// the repair reproducible.
+const LEGALIZE_ROUNDS = 14;
+function legalizeSet(set, validator, rounds = LEGALIZE_ROUNDS, rng = Math.random) {
   const species = Dex.species.get(set.species);
   const requiredMove = species.requiredMove || null;
   const requiredId = requiredMove ? toID(requiredMove) : null;
@@ -277,7 +282,7 @@ function legalizeSet(set, validator, rounds = 14) {
   const draw = () => {
     const pool = movePool(species).filter((m) => !banned.has(toID(m)) && toID(m) !== requiredId);
     const picks = requiredMove ? [requiredMove] : [];
-    for (const m of sampleN(pool, pool.length)) {
+    for (const m of sampleN(pool, pool.length, rng)) {
       if (picks.length >= 4) break;
       picks.push(m);
     }
@@ -386,6 +391,6 @@ function buildTeamWithTera(mons, count = 6) {
 
 module.exports = {
   buildRandomTeam, buildTeamWithTera, randomSet, movePool, learnsetFor,
-  legalizeSet, validateTeam, validatorForSets, VALIDATION_FORMAT,
+  legalizeSet, LEGALIZE_ROUNDS, validateTeam, validatorForSets, VALIDATION_FORMAT,
   USABLE_ITEMS, RESTRICTIONS, RESTRICTION_FORMAT,
 };

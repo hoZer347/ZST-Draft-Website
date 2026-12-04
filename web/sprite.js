@@ -10,17 +10,21 @@
 //
 // The chain, in order (applySprite walks it on each load error):
 //   1. the primary sprite: a full URL in the sheet's `sprite` field used as-is,
-//      else Showdown's gen-5 pixel sprite for the slug;
-//   2. serebiiMega: the real Legends Z-A mega ARTWORK, for the newer megas
+//      else Showdown's gen-5 pixel sprite for the slug, through the server's
+//      sprite cache (SpriteCache.cs), since their CDN can take 20s on a cold one;
+//   2. showdownDirect: the same gen-5 sprite straight from Showdown's CDN, so a miss
+//      on our route (a deploy window, a 404 a proxy cached) still shows the right
+//      form (Kyurem-B, Indeedee-F, a mega) rather than a base-form dex sprite;
+//   3. serebiiMega: the real Legends Z-A mega ARTWORK, for the newer megas
 //      (M-Barbaracle, M-Raichu-X, …) that Showdown has no gen-5 sprite for, so a
 //      missing mega shows its actual mega form (needs the mon's national dex);
-//   3. the PokeAPI sprite by dex number (a base-form safety net that needs a dex);
-//   4. the gen-5 base-form slug (mega suffix stripped) — a LAST-RESORT net that
+//   4. the PokeAPI sprite by dex number (a base-form safety net that needs a dex);
+//   5. the gen-5 base-form slug (mega suffix stripped): a LAST-RESORT net that
 //      needs NO dex, so even a row that forgot to send one still shows something
 //      rather than a broken image.
-// Steps 2 and 3 fire only when the row carries a dex; step 4 is what guarantees
-// the chain is never empty regardless. A proper mega (step 2) always beats a
-// base-form fallback because it comes first.
+// Steps 3 and 4 fire only when the row carries a dex; step 5 is what guarantees
+// the chain is never empty regardless. Every form-specific image (steps 1 to 3)
+// comes before any base-form fallback.
 (function (root, factory) {
   const api = factory();
   if (typeof module !== 'undefined' && module.exports) module.exports = api; // Node
@@ -28,7 +32,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const SHOWDOWN_GEN5 = (slug) => `https://play.pokemonshowdown.com/sprites/gen5/${slug}.png`;
+  const SHOWDOWN_GEN5 = (slug) => `${globalThis.DRAFT_CONFIG?.apiBase ?? ''}/sprites/gen5/${slug}.png`;
+  const SHOWDOWN_CDN = (slug) => `https://play.pokemonshowdown.com/sprites/gen5/${slug}.png`;
   const POKEAPI = (dex) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dex}.png`;
 
   // Tolerate both row shapes: pool/pick rows use name/dexNumber, stats/schedule
@@ -46,6 +51,11 @@
       : /^https?:\/\//.test(mon.sprite)
         ? mon.sprite
         : SHOWDOWN_GEN5(mon.sprite);
+
+  // The mon's own gen-5 sprite straight from Showdown's CDN, or null when the
+  // sprite field holds no slug.
+  const showdownDirect = (mon) =>
+    !mon.sprite || /^https?:\/\//.test(mon.sprite) ? null : SHOWDOWN_CDN(mon.sprite);
 
   // Serebii's Legends Z-A artwork URL for a mega form, keyed by national dex +
   // mega suffix (-mx / -my / -mz / -m), or null when the mon isn't a mega (or has
@@ -77,9 +87,9 @@
   }
 
   // The ordered, de-duplicated, always-non-empty list of URLs to try for a mon's
-  // icon: primary first, then the mega/dex/base-form fallbacks (see file header).
+  // icon: primary first, then the CDN/mega/dex/base-form fallbacks (see file header).
   function spriteChain(mon) {
-    const urls = [spriteUrl(mon), serebiiMega(mon)];
+    const urls = [spriteUrl(mon), showdownDirect(mon), serebiiMega(mon)];
     const dex = dexOf(mon);
     if (dex) urls.push(POKEAPI(dex));
     urls.push(baseGen5Slug(mon));
@@ -87,5 +97,5 @@
     return urls.filter((u) => u && !seen.has(u) && seen.add(u));
   }
 
-  return { spriteUrl, serebiiMega, baseGen5Slug, spriteChain };
+  return { spriteUrl, showdownDirect, serebiiMega, baseGen5Slug, spriteChain };
 });

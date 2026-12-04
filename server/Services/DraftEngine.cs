@@ -22,7 +22,7 @@ public record DraftActionResult(bool Ok, string? Error = null, Pick? Pick = null
 /// </summary>
 public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<DraftEngine> log)
 {
-    private static readonly SemaphoreSlim GlobalLock = new(1, 1);
+    internal static readonly SemaphoreSlim GlobalLock = new(1, 1);
 
     /// <summary>How many times a coach may skip (defer) a pick over the draft.</summary>
     public const int MaxSkipsPerTeam = 5;
@@ -55,7 +55,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
     public static bool TeraBarred(string name, string? sprite) =>
         IsMega(name, sprite) || name.Equals("Shedinja", StringComparison.OrdinalIgnoreCase);
 
-    private static string? RollTera(Tier tier, string name, string? sprite) =>
+    internal static string? RollTera(Tier tier, string name, string? sprite) =>
         tier == Tier.C && !TeraBarred(name, sprite) ? RandomTera() : null;
 
     /// <summary>
@@ -91,7 +91,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             // one it already holds, that would stack alternate forms of the same
             // species (megas, regional/gender forms). Dex numbers come straight
             // from the sheet; 0 means "unset" and is ignored so it can't block.
-            var teamDex = await TeamDexNumbersAsync(teamId, ct);
+            var teamDex = await TeamDexNumbersAsync(db, teamId, ct);
 
             var pool = await db.Pokemon
                 .Where(p => p.LeagueId == draft.LeagueId && p.Tier == tier && p.DraftedByTeamId == null
@@ -100,7 +100,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
 
             // One mega per team: once a coach holds a mega, stop offering them more
             // (a mega already transforms; a second would double up that power).
-            if (pool.Count > 0 && await TeamHasMegaAsync(teamId, ct))
+            if (pool.Count > 0 && await TeamHasMegaAsync(db, teamId, ct))
                 pool = pool.Where(p => !IsMega(p.Name, p.Sprite)).ToList();
 
             if (pool.Count == 0) return DraftActionResult.Fail($"No {tier} tier pokemon left");
@@ -227,9 +227,9 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                 {
                     // Same dex-number guard as a manual offer: never auto-pick a
                     // form of a species the team already holds.
-                    var teamDex = await TeamDexNumbersAsync(teamId.Value, ct);
+                    var teamDex = await TeamDexNumbersAsync(db, teamId.Value, ct);
                     // And the same one-mega-per-team cap (see OfferOptionsAsync).
-                    var teamHasMega = await TeamHasMegaAsync(teamId.Value, ct);
+                    var teamHasMega = await TeamHasMegaAsync(db, teamId.Value, ct);
 
                     // Randomise client-side. Ordering by Guid.NewGuid() is a SQL
                     // Server idiom that EF cannot translate for SQLite, and it
@@ -326,6 +326,10 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
 
             var last = draft.Picks.OrderByDescending(p => p.PickNumber).FirstOrDefault();
             if (last is null) return DraftActionResult.Fail("Nothing to roll back");
+            if (await db.Rerolls.AnyAsync(r => r.LeagueId == draft.LeagueId && r.State == RerollState.NotStarted, ct))
+                return DraftActionResult.Fail("Kept rerolls block rollback; only aborting the draft clears them");
+            if (await db.Rerolls.AnyAsync(r => r.LeagueId == draft.LeagueId, ct) || draft.Picks.Any(p => p.WasReroll))
+                return DraftActionResult.Fail("Abort the reroll first");
 
             // Returning the pokemon to the pool is the step the Python version
             // left to the sheet write; if that failed the pokemon stayed locked.
@@ -389,6 +393,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             // starts from a clean slate rather than fixtures for teams that are
             // about to re-draft.
             await db.Matches.Where(m => m.LeagueId == draft.LeagueId).ExecuteDeleteAsync(ct);
+            await db.Rerolls.Where(r => r.LeagueId == draft.LeagueId).ExecuteDeleteAsync(ct);
 
             // Reset everything the season fed into: skip allowance, standings, playoff
             // seeds and the battle-turn totals behind Presence.
@@ -405,6 +410,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             await db.SaveChangesAsync(ct);
             await notifier.DraftStateChangedAsync(draft.Id, DraftState.NotStarted, ct);
             await notifier.ScheduleChangedAsync(draft.LeagueId, ct);
+            await notifier.RerollChangedAsync(draft.LeagueId, ct);
             return DraftActionResult.Success();
         }
         finally { GlobalLock.Release(); }
@@ -569,7 +575,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
     /// </summary>
     private async Task<string?> LowestTierOfferSnapshotAsync(Draft draft, int teamId, CancellationToken ct)
     {
-        var teamDex = await TeamDexNumbersAsync(teamId, ct);
+        var teamDex = await TeamDexNumbersAsync(db, teamId, ct);
         foreach (var tier in new[] { Tier.C, Tier.B, Tier.A, Tier.S })
         {
             if (RemainingSlots(draft, teamId, tier) <= 0) continue;
@@ -625,7 +631,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
     /// species" rule. Reads the drafted mons' real dex number from the pool; 0
     /// (unset) is dropped so it can never block an unrelated mon.
     /// </summary>
-    private Task<List<int>> TeamDexNumbersAsync(int teamId, CancellationToken ct) =>
+    internal static Task<List<int>> TeamDexNumbersAsync(AppDbContext db, int teamId, CancellationToken ct) =>
         db.Pokemon
             .Where(p => p.DraftedByTeamId == teamId && p.DexNumber > 0)
             .Select(p => p.DexNumber)
@@ -638,7 +644,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
     /// case-insensitive check <see cref="IsMega"/> uses everywhere else, rather than
     /// a database LIKE with its own collation rules.
     /// </summary>
-    private async Task<bool> TeamHasMegaAsync(int teamId, CancellationToken ct)
+    internal static async Task<bool> TeamHasMegaAsync(AppDbContext db, int teamId, CancellationToken ct)
     {
         var drafted = await db.Pokemon
             .Where(p => p.DraftedByTeamId == teamId)

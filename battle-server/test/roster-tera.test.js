@@ -246,9 +246,21 @@ function injectedTeraScript() {
   assert.ok(end > start, 'the AUTO_TERA template literal is still terminated by </script>`;');
   const body = SERVE_CLIENT.slice(start + head.length, end);
   assert.ok(body.includes('${TERA_LIB}'), 'AUTO_TERA inlines lib/roster-tera.js rather than its own copy');
+  // AUTO_TERA also inlines serve-client's league format set (FORMAT_ALLOW_SET);
+  // substitute it the same way so the block runs standalone here.
+  assert.ok(body.includes('${FORMAT_ALLOW_SET}'), 'AUTO_TERA inlines the shared league format set');
   return body
     .replace('${TERA_LIB}', fs.readFileSync(path.join(__dirname, '..', 'lib', 'roster-tera.js'), 'utf8'))
+    .replace('${FORMAT_ALLOW_SET}', formatAllowSet())
     .replace(/<\/?script>/g, '');
+}
+
+// FORMAT_ALLOW_SET as serve-client.js computes it, from its FORMAT_ALLOW literal.
+function formatAllowSet() {
+  const match = SERVE_CLIENT.match(/const FORMAT_ALLOW = (\[[^\]]*\]);/);
+  assert.ok(match, 'serve-client.js still defines FORMAT_ALLOW');
+  const ids = vm.runInNewContext(match[1]);
+  return JSON.stringify(Object.fromEntries(ids.map((id) => [id, 1])));
 }
 
 // A stand-in for the classic client's TeambuilderRoom: only the methods AUTO_TERA hooks,
@@ -281,11 +293,11 @@ function room(sandbox, format) {
 function boot(mons) {
   let resolve;
   const pending = new Promise((r) => { resolve = r; });
+  const fetched = [];
   const sandbox = {
     TeambuilderRoom: makeRoomClass(),
     app: { rooms: {} },
-    __zstName: 'CAMKART100',
-    fetch: () => pending.then(() => ({ json: () => Promise.resolve({ found: true, mons: mons }) })),
+    fetch: (url) => { fetched.push(url); return pending.then(() => ({ json: () => Promise.resolve({ mons: mons }) })); },
     setInterval: (fn) => { fn(); return 0; }, // patch() succeeds on the first poll
     clearInterval: () => {},
     setTimeout: () => 0,
@@ -296,7 +308,7 @@ function boot(mons) {
   vm.runInContext(injectedTeraScript(), sandbox);
   // Let the roster land: resolve the fetch, then drain the promise chain behind it.
   const load = async () => { resolve(); await pending; await null; await null; await null; };
-  return { sandbox, load };
+  return { sandbox, load, fetched };
 }
 
 test('the injected script stamps a C-tier pick the moment its species is chosen', async () => {
@@ -341,10 +353,25 @@ test('a team open before the roster lands is stamped as soon as it does', async 
   assert.ok(r.updates > 0, 'and the open builder is redrawn');
 });
 
-test('a scrims team is left alone: no roster check there, so no Tera lock', async () => {
-  const { sandbox, load } = boot(MONS);
+test('the drafted types come from the season roster, which needs no login', async () => {
+  const { load, fetched } = boot(MONS);
+  await load();
+  assert.deepEqual(fetched, ['/zst-season-roster']);
+});
+
+test('REGRESSION: a scrims team is stamped too, so a C-tier pick keeps its drafted type there', async () => {
+  // Mr.Whale's Frosmoth (Ice/Bug, drafted Tera Fairy) Terastallized to Ice in a scrim.
+  const { sandbox, load } = boot([{ tier: 'C', tera: 'Fairy', name: 'Frosmoth', slug: 'frosmoth' }]);
   await load();
   const r = room(sandbox, 'gen9championsnatdexscrims');
+  r.setPokemon('Frosmoth');
+  assert.equal(r.curSetList[0].teraType, 'Fairy');
+});
+
+test("a team in a format that is not the league's is left alone", async () => {
+  const { sandbox, load } = boot(MONS);
+  await load();
+  const r = room(sandbox, 'gen9randombattle');
   r.curSetList = [{ species: 'Aerodactyl', teraType: 'Rock' }];
   r.save();
   assert.equal(r.curSetList[0].teraType, 'Rock');
@@ -354,7 +381,6 @@ test('a failed roster fetch leaves the builder working, just unstamped', async (
   const sandbox = {
     TeambuilderRoom: makeRoomClass(),
     app: { rooms: {} },
-    __zstName: 'CAMKART100',
     fetch: () => Promise.reject(new Error('offline')),
     setInterval: (fn) => { fn(); return 0; },
     clearInterval: () => {}, setTimeout: () => 0, console: console,
