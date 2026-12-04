@@ -8,8 +8,10 @@ namespace DraftLeague.Web.Services;
 /// Writes a season snapshot for every league to a folder on the desktop once a day
 /// at 3am US Eastern (an automatic backup). Registered as a hosted service; also
 /// resolvable directly so a dev endpoint can trigger a save on demand.
+/// Snapshots:Daily set false turns the daily save off (an archived copy of the
+/// site shares the desktop folder and would overwrite the live league's files).
 /// </summary>
-public class SnapshotScheduler(IServiceProvider services, ILogger<SnapshotScheduler> log) : BackgroundService
+public class SnapshotScheduler(IServiceProvider services, IConfiguration config, ILogger<SnapshotScheduler> log) : BackgroundService
 {
     private const int HourEastern = 3; // 3am ET
 
@@ -21,6 +23,7 @@ public class SnapshotScheduler(IServiceProvider services, ILogger<SnapshotSchedu
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        if (!config.GetValue("Snapshots:Daily", true)) return;
         while (!ct.IsCancellationRequested)
         {
             TimeSpan delay;
