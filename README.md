@@ -182,6 +182,14 @@ rejected (Aerodactyl drafted Tera Flying validating as Tera Rock). Scrims
 except a C-tier pick, which is stamped with its drafted type from
 `/api/showdown/season-roster`.
 
+Random ZST (`gen9championsnatdexrandomzst`) is a doubles practice format with
+server-built teams ([random-zst-teams.js](battle-server/showdown-config/random-zst-teams.js)):
+each side gets 6 Pokemon, all 12 different species, drawn from every mon ever drafted
+(`/api/showdown/random-pool`), at most 1 S, 2 A, 3 B and 4 C per side. A mon's tier is
+the one from the most recent season it was drafted in. Its set comes from the stored
+team pastes, nickname included, so a drafted mon nobody has a paste for is left out. Only C-tier mons
+may Terastallize.
+
 A forme a mon changes into mid-battle through a signature
 move (Keldeo-Resolute via Secret Sword) counts as the same pick as its base, so
 drafting one lets a coach bring either; so does a forme you get by choosing the
@@ -198,7 +206,7 @@ When a battle ends, the Showdown server POSTs its log to
 `/api/showdown/report` (shared-secret guarded). The server matches it to the
 pending fixture, scores it, updates standings, and folds per-mon battle stats
 (KOs, faints, damage dealt/taken, healing, presence, crits) into the Stats tab.
-Scrims games are never recorded, by any reporting path.
+Scrims and Random ZST games are never recorded, by any reporting path.
 [ReplayStatsScraper](server/Services/ReplayStatsScraper.cs) parses the log and
 attributes every effect to a source: direct hits, delayed attacks (Future Sight,
 Doom Desire), entry hazards, status chip, weather, Perish Song, bind moves,
