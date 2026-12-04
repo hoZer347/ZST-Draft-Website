@@ -879,8 +879,9 @@ public static class ScheduleApi
         MatchReporting.RecordReportAsync(db, recorder, hub, match, report, replayUrl, reporterId, ct, p1Export, p2Export);
 
     /// <summary>
-    /// Each team's coach Discord avatar URL, by team id. Synthetic coaches (dummies /
-    /// sim) and anyone without an avatar map to null, so their side shows no icon.
+    /// Each team's coach Discord avatar URL, by team id. A coach without a custom avatar
+    /// gets Discord's default one; synthetic coaches (dummies / sim) map to null, so their
+    /// side shows no icon.
     /// </summary>
     public static async Task<Dictionary<int, string?>> TeamAvatarsAsync(
         AppDbContext db, IEnumerable<(int Id, string CoachId)> teams, CancellationToken ct)
@@ -888,10 +889,10 @@ public static class ScheduleApi
         var list = teams.ToList();
         var coachIds = list.Select(t => t.CoachId).ToList();
         var hashByCoach = (await db.Users
-                .Where(u => coachIds.Contains(u.DiscordId) && u.AvatarHash != null)
+                .Where(u => coachIds.Contains(u.DiscordId))
                 .Select(u => new { u.DiscordId, u.AvatarHash })
                 .ToListAsync(ct))
-            .ToDictionary(u => u.DiscordId, u => u.AvatarHash!);
+            .ToDictionary(u => u.DiscordId, u => u.AvatarHash);
         return list.ToDictionary(
             t => t.Id,
             t => hashByCoach.TryGetValue(t.CoachId, out var hash)

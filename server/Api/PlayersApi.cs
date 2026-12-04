@@ -35,23 +35,23 @@ public static class PlayersApi
 
             var players = await db.Users
                 .Where(u => u.DiscordId != AuthApi.AdminDiscordId || adminPlays)
-                .Select(u => new PlayerDto(
+                .Select(u => new
+                {
                     u.DiscordId,
                     u.Username,
-                    u.AvatarHash == null
-                        ? null
-                        : u.AvatarHash.StartsWith("https://")
-                        ? u.AvatarHash
-                        : $"https://cdn.discordapp.com/avatars/{u.DiscordId}/{u.AvatarHash}.png",
+                    u.AvatarHash,
                     u.IsAdmin,
                     // Inlined rather than a helper call so EF can translate it.
-                    u.DiscordId.StartsWith("coach-") ? "dummy" : "discord",
+                    Source = u.DiscordId.StartsWith("coach-") ? "dummy" : "discord",
                     // Whether this player coaches a team in the current season, so the
                     // Teams page can offer a tab only for players who actually have one.
-                    db.Teams.Any(t => t.CoachId == u.DiscordId && t.LeagueId == Seasons.IdsNewestFirst(db).First())))
+                    HasTeam = db.Teams.Any(t => t.CoachId == u.DiscordId && t.LeagueId == Seasons.IdsNewestFirst(db).First()),
+                })
                 .ToListAsync(ct);
 
             return Results.Ok(players
+                .Select(u => new PlayerDto(
+                    u.DiscordId, u.Username, AuthApi.AvatarUrl(u.DiscordId, u.AvatarHash), u.IsAdmin, u.Source, u.HasTeam))
                 .OrderByDescending(p => p.Source == "discord")
                 .ThenBy(p => p.Username, StringComparer.OrdinalIgnoreCase));
         });

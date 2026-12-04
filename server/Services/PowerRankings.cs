@@ -85,7 +85,7 @@ public static class PowerRankings
                 : teamNames.GetValueOrDefault(id) ?? showdownNames.GetValueOrDefault(id) ?? id);
         var rows = Rank(games, names);
         return rows
-            .Select(r => users.TryGetValue(r.PlayerId, out var u) && u.AvatarHash is not null
+            .Select(r => users.TryGetValue(r.PlayerId, out var u)
                 ? r with { AvatarUrl = AuthApi.AvatarUrl(r.PlayerId, u.AvatarHash) }
                 : r)
             .ToList();
