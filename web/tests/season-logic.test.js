@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, statsPath, draftStatsPath,
+  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, statsPath, draftStatsPath,
   statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
 } = require('../season-logic.js');
 
@@ -225,4 +225,31 @@ test('the Season column sorts by a row\'s newest season', () => {
   assert.equal(seasonSortValue(statRow('Pikachu', ZST_1, 'alice', 1), NEWEST_FIRST), 1);
   assert.equal(seasonSortValue(combined, NEWEST_FIRST), 2);
   assert.equal(seasonSortValue(statRow('Pikachu', UNLISTED_SEASON, 'alice', 1), NEWEST_FIRST), 0);
+});
+
+test('without All the options are the current season then each past one', () => {
+  assert.deepEqual(seasonOptions(seasons, { withAll: false }), [
+    { value: CURRENT_SEASON, label: 'Current (ZST 6)' },
+    { value: '2', label: 'ZST 5' },
+    { value: '1', label: 'ZST 4' },
+  ]);
+});
+
+// Shaped like GET /api/drafts: one per league, the current season's first.
+const drafts = [
+  { id: 9, leagueId: 3, league: 'ZST 6', state: 'Running' },
+  { id: 8, leagueId: 2, league: 'ZST 5', state: 'Complete' },
+];
+
+test('the current season shows the newest draft', () => {
+  assert.equal(draftForSeason(drafts, CURRENT_SEASON).id, 9);
+});
+
+test('a past season shows the draft of its own league', () => {
+  assert.equal(draftForSeason(drafts, '2').id, 8);
+});
+
+test('a season with no draft shows none', () => {
+  assert.equal(draftForSeason(drafts, '1'), null);
+  assert.equal(draftForSeason([], CURRENT_SEASON), null);
 });

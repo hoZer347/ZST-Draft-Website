@@ -24,15 +24,23 @@
   });
 
   // The selector's options from /api/seasons (current first, then older seasons
-  // newest first): the current season, each past one, then every season combined.
-  function seasonOptions(seasons) {
+  // newest first): the current season, each past one, then every season combined
+  // unless withAll is off.
+  function seasonOptions(seasons, { withAll = true } = {}) {
     const current = seasons.find((s) => s.current);
     const past = seasons.filter((s) => !s.current);
     return [
       ...(current ? [{ value: CURRENT_SEASON, label: `Current (${current.name})` }] : []),
       ...past.map((s) => ({ value: String(s.id), label: s.name })),
-      { value: ALL_SEASONS, label: 'All' },
+      ...(withAll ? [{ value: ALL_SEASONS, label: 'All' }] : []),
     ];
+  }
+
+  // The draft a season selection shows, from /api/drafts (current season's first), or null.
+  function draftForSeason(drafts, season) {
+    return season === CURRENT_SEASON
+      ? drafts[0] ?? null
+      : drafts.find((d) => String(d.leagueId) === season) ?? null;
   }
 
   // The stats endpoint for a season selection, regular-season and playoff games
@@ -132,7 +140,7 @@
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, statsPath, draftStatsPath,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, statsPath, draftStatsPath,
     statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
   };
 });

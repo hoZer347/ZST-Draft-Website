@@ -556,6 +556,7 @@ main {
 }
 .tb-open-btn:hover { filter: brightness(1.08); }
 
+.players-season { margin-bottom: 12px; }
 .players-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 
 /* Admin "Add dummy" button under the roster. */

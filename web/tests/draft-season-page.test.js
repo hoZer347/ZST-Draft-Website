@@ -1,0 +1,153 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadPage } = require('./page.js');
+
+const CURRENT_LEAGUE = 10;
+const PAST_LEAGUE = 20;
+const LIVE_DRAFT = 1;
+const PAST_DRAFT = 2;
+const SEASON_FILTER = 'draft-filter-season';
+
+const SEASONS = [
+  { id: CURRENT_LEAGUE, name: 'ZST 5', current: true },
+  { id: PAST_LEAGUE, name: 'ZST 4', current: false },
+];
+const DRAFTS = [
+  { id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, league: 'ZST 5', state: 'Running' },
+  { id: PAST_DRAFT, leagueId: PAST_LEAGUE, league: 'ZST 4', state: 'Complete' },
+];
+const PLAYERS = [{ discordId: '1', username: 'live player', avatarUrl: null, isAdmin: false, source: 'discord' }];
+
+function pick(pickNumber, teamId, name, tier) {
+  return {
+    pickNumber, teamId, pokemonEntryId: pickNumber, name, dexNumber: 1, sprite: name.toLowerCase(),
+    tier, wasAutoPick: false, teraType: null, wasReroll: false, replaced: false, otherOptions: null,
+  };
+}
+
+function team(id, coachName, avatarUrl = null) {
+  return { id, name: coachName, coachName, coachId: `c${id}`, skipsRemaining: 0, avatarUrl };
+}
+
+function draftState(extra) {
+  return {
+    pickNumber: 1, totalPicks: 4, onClockTeamId: null, myTeamId: null, picksUntilMyTurn: null,
+    isAdmin: true, ready: [], myReady: false, canReady: false, weeks: 8, scheduledWeeks: 8,
+    pickTimerSeconds: 3600, secondsRemaining: null, tierRules: [], order: [], offered: [], skips: [],
+    ...extra,
+  };
+}
+
+const LIVE = draftState({
+  id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, state: 'Running', current: true, onClockTeamId: 1,
+  secondsRemaining: 600, teams: [team(1, 'alice')], order: [1, 1],
+  picks: [pick(1, 1, 'Gengar', 'A')],
+});
+const PAST = draftState({
+  id: PAST_DRAFT, leagueId: PAST_LEAGUE, state: 'Complete', current: false,
+  teams: [team(5, 'second'), team(4, 'first', 'https://avatar/first.png')], order: [4, 5, 5, 4],
+  picks: [pick(1, 4, 'Mew', 'S'), pick(2, 5, 'Ditto', 'C')],
+});
+
+function answer(path) {
+  const { pathname } = new URL(path, 'http://localhost');
+  if (pathname === '/api/seasons') return SEASONS;
+  if (pathname === '/api/drafts') return DRAFTS;
+  if (pathname === `/api/drafts/${LIVE_DRAFT}`) return LIVE;
+  if (pathname === `/api/drafts/${PAST_DRAFT}`) return PAST;
+  if (pathname === '/api/players') return PLAYERS;
+  return [];
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+async function draftPage() {
+  const page = loadPage();
+  const fetched = [];
+  const auth = page.evaluate('Auth');
+  auth.user = () => null;
+  auth.authFetch = async (path) => {
+    fetched.push(new URL(path, 'http://localhost').pathname);
+    return { ok: true, status: 200, json: async () => answer(path) };
+  };
+  await page.evaluate('resolveLeague()');
+  await page.evaluate('hydrateDraft()');
+  await settled();
+  return { page, fetched, $: (id) => page.document.getElementById(id) };
+}
+
+async function chooseSeason({ page, $ }, value) {
+  const select = $(SEASON_FILTER);
+  select.value = value;
+  page.fire(select, 'change');
+  await settled();
+}
+
+const pickNames = ({ $ }) => $('picks').querySelectorAll('.pick-name').map((n) => n.textContent);
+const pickClasses = ({ $ }) => $('picks').querySelectorAll('li').map((li) => li.className);
+const roster = ({ $ }) => $('player-list').querySelectorAll('.player-name').map((n) => n.textContent);
+
+test('the Draft season list has every season and no All', async () => {
+  const view = await draftPage();
+
+  assert.deepEqual(view.$(SEASON_FILTER).querySelectorAll('option').map((o) => [o.value, o.textContent]),
+    [['current', 'Current (ZST 5)'], [String(PAST_LEAGUE), 'ZST 4']]);
+  assert.equal(view.$(SEASON_FILTER).value, 'current');
+});
+
+test('the current season shows the live draft with its controls', async () => {
+  const view = await draftPage();
+
+  assert.deepEqual(pickNames(view), ['Gengar']);
+  assert.equal(view.$('turn').hidden, false);
+  assert.equal(view.$('rollback').hidden, false);
+  assert.deepEqual(roster(view), ['live player']);
+});
+
+test('a past season shows its picks, tiers and coaches', async () => {
+  const view = await draftPage();
+
+  await chooseSeason(view, String(PAST_LEAGUE));
+
+  assert.deepEqual(pickNames(view), ['Ditto', 'Mew']);
+  assert.deepEqual(pickClasses(view), ['pick tier-fill tier--C', 'pick tier-fill tier--S']);
+  assert.deepEqual(roster(view), ['first', 'second']);
+  assert.equal(view.$('player-list').querySelector('.player-avatar').src, 'https://avatar/first.png');
+});
+
+test('a past season is read-only', async () => {
+  const view = await draftPage();
+
+  await chooseSeason(view, String(PAST_LEAGUE));
+
+  for (const id of ['turn', 'skip', 'ready', 'play', 'rollback', 'abort', 'new-season', 'restore-season',
+    'snapshot-season', 'sync-pokedex', 'copy-invite', 'add-dummy', 'draft-settings', 'on-clock-box'])
+    assert.equal(view.$(id).hidden, true, id);
+  assert.equal(view.$('timer').textContent, '–');
+});
+
+test('live updates leave a past season on screen', async () => {
+  const view = await draftPage();
+  await chooseSeason(view, String(PAST_LEAGUE));
+  const liveFetches = view.fetched.length;
+
+  await view.page.evaluate('refreshDraft()');
+  await view.page.evaluate('loadPlayers()');
+
+  assert.equal(view.fetched.length, liveFetches);
+  assert.deepEqual(pickNames(view), ['Ditto', 'Mew']);
+  assert.deepEqual(roster(view), ['first', 'second']);
+});
+
+test('going back to the current season restores the live draft', async () => {
+  const view = await draftPage();
+  await chooseSeason(view, String(PAST_LEAGUE));
+
+  await chooseSeason(view, 'current');
+
+  assert.deepEqual(pickNames(view), ['Gengar']);
+  assert.equal(view.$('rollback').hidden, false);
+  assert.equal(view.$('turn').hidden, false);
+  assert.deepEqual(roster(view), ['live player']);
+});

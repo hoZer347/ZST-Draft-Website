@@ -152,7 +152,7 @@ async function renderImpersonation(user) {
 
 async function loadPlayers() {
   const list = el.playerList;
-  if (!list) return;
+  if (!list || viewingPastDraft()) return;
   // Only show the placeholder on a cold load. On a refresh (a broadcast, a
   // deletion) keep the existing rows visible until the new data swaps in, so
   // repeated refreshes don't flash "Loading…".
@@ -171,6 +171,7 @@ async function loadPlayers() {
     list.appendChild(li);
     return;
   }
+  if (viewingPastDraft()) return;
 
   if (!players.length) {
     list.innerHTML = '<li class="muted">No players yet.</li>';
@@ -183,25 +184,11 @@ async function loadPlayers() {
   const canRemove = !!me?.isAdmin;
 
   list.replaceChildren(...players.map((p) => {
-    const li = document.createElement('li');
-    li.className = 'player';
+    const { li, avatar, name } = playerRow(p.avatarUrl, p.username);
     // Clicking a player opens their team page over the draft.
     li.tabIndex = 0;
     li.onclick = () => openTeam(p.discordId);
     li.onkeydown = (e) => { if (e.key === 'Enter') openTeam(p.discordId); };
-
-    const avatar = document.createElement('img');
-    avatar.className = 'player-avatar';
-    avatar.alt = '';
-    if (p.avatarUrl) avatar.src = p.avatarUrl;
-    else avatar.classList.add('player-avatar--blank');
-    avatar.onerror = () => { avatar.removeAttribute('src'); avatar.classList.add('player-avatar--blank'); };
-
-    const name = document.createElement('span');
-    name.className = 'player-name';
-    // textContent, not innerHTML, usernames come from Discord and must not
-    // be interpreted as markup.
-    name.textContent = p.username;
 
     // The right-hand tag reports ready status. Readied-up coaches show a green
     // "ready" from the latest draft state. Before the draft starts an admin can
@@ -235,6 +222,39 @@ async function loadPlayers() {
       rm.onclick = (e) => { e.stopPropagation(); removePlayer(p, li); };
       li.append(rm);
     }
+    return li;
+  }));
+}
+
+// One roster row's avatar and name. textContent, not innerHTML: usernames come
+// from Discord and must not be interpreted as markup.
+function playerRow(avatarUrl, username) {
+  const li = document.createElement('li');
+  li.className = 'player';
+  const avatar = document.createElement('img');
+  avatar.className = 'player-avatar';
+  avatar.alt = '';
+  if (avatarUrl) avatar.src = avatarUrl;
+  else avatar.classList.add('player-avatar--blank');
+  avatar.onerror = () => { avatar.removeAttribute('src'); avatar.classList.add('player-avatar--blank'); };
+  const name = document.createElement('span');
+  name.className = 'player-name';
+  name.textContent = username;
+  return { li, avatar, name };
+}
+
+// A past season's coaches, in draft order, read-only.
+function renderSeasonCoaches(s) {
+  const firstSlot = (t) => {
+    const i = s.order.indexOf(t.id);
+    return i < 0 ? s.order.length : i;
+  };
+  const teams = [...s.teams].sort((a, b) => firstSlot(a) - firstSlot(b));
+  el.playerList.replaceChildren(...teams.map((t) => {
+    const { li, avatar, name } = playerRow(t.avatarUrl, t.coachName);
+    const tag = document.createElement('span');
+    tag.className = 'player-ready';
+    li.append(avatar, name, tag);
     return li;
   }));
 }
@@ -614,6 +634,11 @@ let myTeamId = null;   // which team (if any) this user coaches in this draft
 let deadline = null;   // wall-clock ms when the current pick expires
 let pollTimer = null;
 let conn = null;
+let seasonDrafts = [];              // /api/drafts, the current season's first
+let draftSeason = CURRENT_SEASON;   // the Draft tab's season selection
+let draftSeasonRequest = 0;
+let draftSeasonWired = false;
+const viewingPastDraft = () => draftSeason !== CURRENT_SEASON;
 
 // Teams are identified by their coach, not a separate team name.
 const teamName = (id) => {
@@ -687,6 +712,7 @@ async function resolveLeague() {
     // The newest league's draft comes first: the site follows the current season.
     // Teams are built at Start, so a viewer needn't own a team to open it, the
     // server tells us our team id once it exists.
+    seasonDrafts = drafts;
     draftId = drafts[0].id;
     leagueId = drafts[0].leagueId ?? null;
   } catch (e) {
@@ -705,6 +731,7 @@ async function hydrateDraft() {
     if (leagueId != null) warmMatchups().catch(() => {});
     if (leagueId != null && Auth.user()) warmRosterKey();
 
+    wireDraftSeason();
     await refreshDraft();
     // Now that draft state (incl. the ready set) is loaded, re-render the roster
     // so ready markers show on first paint.
@@ -724,6 +751,10 @@ function teardownDraft() {
   draft = null;
   myTeamId = null;
   deadline = null;
+  seasonDrafts = [];
+  draftSeason = CURRENT_SEASON;
+  draftSeasonRequest++;
+  $('draft-filter-season').value = CURRENT_SEASON;
   scheduleData = null;
   playoffsData = null;
   renderedPicks = 0; // force a clean rebuild of the feed for the next draft
@@ -734,12 +765,13 @@ function teardownDraft() {
 // both re-render for the same change.
 let refreshInFlight = null;
 function refreshDraft() {
-  if (draftId == null) return Promise.resolve();
+  if (draftId == null || viewingPastDraft()) return Promise.resolve();
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
       const res = await Auth.authFetch(`/api/drafts/${draftId}`);
       if (res.status === 401) return signedOut();
+      if (viewingPastDraft()) return; // a past season took the tab while this was in flight
       if (!res.ok) { showDraftError(`Can't reach the draft (${res.status})`); return; }
       render(await res.json());
       showDraftError('');
@@ -748,6 +780,40 @@ function refreshDraft() {
     }
   })();
   return refreshInFlight;
+}
+
+// The Draft tab's season selector: the season list the stats tabs share, no All.
+// Live updates only ever refresh the current season (refreshDraft).
+function wireDraftSeason() {
+  if (!statsSeasons) loadSeasons().catch(() => {});
+  if (draftSeasonWired) return;
+  draftSeasonWired = true;
+  $('draft-filter-season').addEventListener('change', (e) => showDraftSeason(e.target.value));
+}
+
+async function showDraftSeason(season) {
+  draftSeason = season;
+  $('draft-filter-season').value = season;
+  const request = ++draftSeasonRequest;
+  renderedPicks = 0;
+  showDraftError('');
+  if (!viewingPastDraft()) {
+    await refreshDraft();
+    loadPlayers();
+    return;
+  }
+  try {
+    const target = draftForSeason(seasonDrafts, season);
+    if (!target) throw new Error('none for this season');
+    const res = await Auth.authFetch(`/api/drafts/${target.id}`);
+    if (!res.ok) throw new Error(`Failed (${res.status})`);
+    const s = await res.json();
+    if (request !== draftSeasonRequest) return; // a newer selection owns the tab
+    render(s);
+    renderSeasonCoaches(s);
+  } catch (e) {
+    if (request === draftSeasonRequest) showDraftError(`Can't load the draft, ${e.message}`);
+  }
 }
 
 function render(s) {
@@ -763,12 +829,14 @@ function render(s) {
   renderTurnCountdown(s);
   // Once the draft is done there's no one on the clock, hide that box for
   // non-admins (admins keep it for oversight).
-  el.onClockBox.hidden = s.state === 'Complete' && !s.isAdmin;
+  // A past season's draft is read-only: admin controls are for the current one.
+  const isAdmin = !!s.isAdmin && s.current;
+  el.onClockBox.hidden = s.state === 'Complete' && !isAdmin;
   el.pickNo.textContent = s.state === 'Complete' ? 'done' : `${s.pickNumber} / ${s.totalPicks}`;
 
   // Pre-start settings (admin only). Populate from state but never clobber an
   // input the admin is actively editing.
-  const showSettings = s.state === 'NotStarted' && s.isAdmin;
+  const showSettings = s.state === 'NotStarted' && isAdmin;
   el.draftSettings.hidden = !showSettings;
   if (showSettings) {
     if (document.activeElement !== el.setWeeks) el.setWeeks.value = s.weeks;
@@ -793,7 +861,7 @@ function render(s) {
     el.ready.hidden = true;
   }
 
-  deadline = s.secondsRemaining == null ? null : Date.now() + s.secondsRemaining * 1000;
+  deadline = s.secondsRemaining == null || !s.current ? null : Date.now() + s.secondsRemaining * 1000;
   renderTimer();
 
   // Banner for any non-running state.
@@ -809,7 +877,6 @@ function render(s) {
 
   // Play and Undo are admin-only. isAdmin comes from the draft state (live DB),
   // not the cached login token, a demoted coach must not keep seeing admin controls.
-  const isAdmin = !!s.isAdmin;
   const canUndo = isAdmin && s.picks.length > 0 && s.state !== 'NotStarted';
   el.play.hidden = !(isAdmin && (s.state === 'NotStarted' || s.state === 'Paused'));
   el.rollback.hidden = !canUndo;
@@ -882,7 +949,7 @@ function renderTurnCountdown(s) {
 // act; everybody else (including the admin) gets the same panel read-only.
 function renderTurn(mine, s) {
   const canAct = mine;
-  if (s.state !== 'Running') { el.turn.hidden = true; el.skip.hidden = true; return; }
+  if (s.state !== 'Running' || !s.current) { el.turn.hidden = true; el.skip.hidden = true; return; }
   el.turn.hidden = false;
   el.turn.classList.toggle('readonly', !canAct);
 
@@ -2318,18 +2385,22 @@ async function ensureStats() {
   }
 }
 
-// Fills the Season dropdown: the current season, each past one, then All.
-// Shared by the Stats and Draft Stats pages: one fetch fills both selects.
+// Fills the Season dropdowns: the current season, each past one, then All (not on
+// the Draft tab). Shared by the Stats, Draft Stats and Draft pages: one fetch fills all three.
 async function loadSeasons() {
   const res = await Auth.authFetch('/api/seasons');
   if (!res.ok) throw new Error(`Failed (${res.status})`);
   statsSeasons = await res.json();
   const options = seasonOptions(statsSeasons);
-  const known = (season) => options.some((o) => o.value === season);
-  if (!known(statsFilter.season)) statsFilter.season = CURRENT_SEASON;
-  if (!known(draftStatsSeason)) draftStatsSeason = CURRENT_SEASON;
+  const draftOptions = seasonOptions(statsSeasons, { withAll: false });
+  const known = (choices, season) => choices.some((o) => o.value === season);
+  if (!known(options, statsFilter.season)) statsFilter.season = CURRENT_SEASON;
+  if (!known(options, draftStatsSeason)) draftStatsSeason = CURRENT_SEASON;
   for (const id of ['stats-filter-season', 'draftstats-filter-season'])
     $(id).replaceChildren(...options.map((o) => new Option(o.label, o.value)));
+  $('draft-filter-season').replaceChildren(...draftOptions.map((o) => new Option(o.label, o.value)));
+  if (known(draftOptions, draftSeason)) $('draft-filter-season').value = draftSeason;
+  else if (viewingPastDraft()) showDraftSeason(CURRENT_SEASON);
 }
 
 function statsRow(r) {
