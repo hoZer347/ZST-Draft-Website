@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using DraftLeague.Web.Data;
 using DraftLeague.Web.Models;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -37,7 +39,30 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
         }
     }
 
-    private WebApplicationFactory<Program> With(StubCdn cdn, bool warm = false) =>
+    // Runs a callback once, as the next query for a sprite is about to execute.
+    private sealed class BeforeSpriteQuery : DbCommandInterceptor
+    {
+        private Func<Task>? pending;
+
+        public void Arm(Func<Task> callback) => pending = callback;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken ct = default)
+        {
+            if (command.CommandText.Contains("\"Sprite\""))
+            {
+                var callback = Interlocked.Exchange(ref pending, null);
+                if (callback != null)
+                    await callback();
+            }
+            return result;
+        }
+    }
+
+    private WebApplicationFactory<Program> With(StubCdn cdn, bool warm = false, BeforeSpriteQuery? interceptor = null) =>
         factory.WithWebHostBuilder(b =>
         {
             b.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
@@ -45,7 +70,12 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
                 ["Sprites:Warm"] = warm.ToString(),
                 ["Sprites:CacheDir"] = Path.Combine(factory.SpriteDir, Guid.NewGuid().ToString("N")),
             }));
-            b.ConfigureTestServices(s => s.AddHttpClient(SpriteCache.Client).ConfigurePrimaryHttpMessageHandler(() => cdn));
+            b.ConfigureTestServices(s =>
+            {
+                s.AddHttpClient(SpriteCache.Client).ConfigurePrimaryHttpMessageHandler(() => cdn);
+                if (interceptor != null)
+                    s.ConfigureDbContext<AppDbContext>(o => o.AddInterceptors(interceptor));
+            });
         });
 
     private static async Task AddToPoolAsync(WebApplicationFactory<Program> app, params string[] sprites)
@@ -121,6 +151,25 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
             .Select(_ => client.GetAsync("/sprites/gen5/test-shared.png")));
         Assert.All(all, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         Assert.Equal(1, cdn.Asked["test-shared"]);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public async Task A_request_whose_pool_check_outlasts_a_fetch_does_not_fetch_again(
+        HttpStatusCode status,
+        bool onDisk)
+    {
+        var slug = $"test-late-{(int)status}";
+        var cdn = new StubCdn(status);
+        var interceptor = new BeforeSpriteQuery();
+        await using var app = With(cdn, interceptor: interceptor);
+        await AddToPoolAsync(app, slug);
+        var cache = app.Services.GetRequiredService<SpriteCache>();
+
+        interceptor.Arm(() => cache.EnsureAsync(slug, CancellationToken.None));
+        Assert.Equal(onDisk, await cache.EnsureAsync(slug, CancellationToken.None));
+        Assert.Equal(1, cdn.Asked[slug]);
     }
 
     [Fact]

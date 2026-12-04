@@ -59,6 +59,9 @@ public partial class SpriteCache(
     {
         try
         {
+            // A caller that checked before the last fetch finished gets here after it.
+            if (File.Exists(PathOf(slug))) return true;
+            if (missing.ContainsKey(slug)) return false;
             using var res = await http.CreateClient(Client).GetAsync(upstream + slug + ".png");
             if (res.StatusCode == HttpStatusCode.NotFound)
             {
