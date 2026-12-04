@@ -29,6 +29,13 @@ class SpeciesTests(unittest.TestCase):
         self.assertIsNone(species.resolve({'pikachu': 'Pikachu'}, 'Raichu'))
         self.assertIsNone(species.resolve({'pikachu': 'Pikachu'}, 'Raichu-Alola'))
 
+    def test_a_family_drops_every_form_and_mega_but_keeps_a_hyphenated_name(self):
+        for name, family in (('Urshifu-Rapid-Strike', 'urshifu'), ('Charizard-Mega-X', 'charizard'),
+                             ('Mega Slowbro', 'slowbro'), ('Mega Charizard Y', 'charizard'), ('Primal Groudon', 'groudon'), ('Chi-Yu', 'chiyu'),
+                             ('Ho-Oh', 'hooh'), ('Kommo-o-Totem', 'kommoo'), ('Porygon-Z', 'porygonz'),
+                             ('Yanmega', 'yanmega'), ('Meganium', 'meganium')):
+            self.assertEqual(species.family_id(name), family, name)
+
 
 if __name__ == '__main__':
     unittest.main()
