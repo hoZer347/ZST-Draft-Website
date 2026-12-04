@@ -263,6 +263,7 @@ app.MapPlayoffsApi(CorsPolicy);
 app.MapPowerRankingsApi(CorsPolicy);
 app.MapDraftStatsApi(CorsPolicy);
 app.MapSeasonsApi(CorsPolicy);
+app.MapPastesApi(CorsPolicy);
 app.MapSpritesApi();
 
 if (app.Environment.IsDevelopment())

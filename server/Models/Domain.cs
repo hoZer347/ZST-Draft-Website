@@ -568,3 +568,80 @@ public class Match
     public string? HomePlayerName { get; set; }
     public string? AwayPlayerName { get; set; }
 }
+
+/// <summary>Where a stored team paste came from. Battle pastes are the teams a recorded match was played with.</summary>
+public enum PasteSource { Discord, Sheet, MatchResults, Battle }
+
+/// <summary>How a paste was tied to a game.</summary>
+public enum PasteLink { Team, Results, Sheet, Again, Reused, Time, Battle }
+
+/// <summary>A team export (pokepaste text) a coach used in a season, with where it came from.</summary>
+public class TeamPaste
+{
+    public int Id { get; set; }
+    public int LeagueId { get; set; }
+    public League League { get; set; } = null!;
+
+    /// <summary>Discord id of the coach whose team this is.</summary>
+    public required string CoachId { get; set; }
+    public required string CoachName { get; set; }
+
+    public PasteSource Source { get; set; }
+
+    /// <summary>Unique identity of the paste in its source, so a re-import updates it in place.</summary>
+    public required string SourceKey { get; set; }
+
+    public string? Url { get; set; }
+    public string? AuthorId { get; set; }
+    public string? AuthorName { get; set; }
+    public DateTimeOffset? PostedAt { get; set; }
+    public string? Title { get; set; }
+    public string? Label { get; set; }
+    public string? MessageUrl { get; set; }
+    public required string Export { get; set; }
+
+    public List<TeamPasteSet> Sets { get; set; } = [];
+    public List<TeamPasteGame> Games { get; set; } = [];
+}
+
+/// <summary>One mon of a <see cref="TeamPaste"/>, parsed from its export.</summary>
+public class TeamPasteSet
+{
+    public int Id { get; set; }
+    public int TeamPasteId { get; set; }
+    public TeamPaste TeamPaste { get; set; } = null!;
+
+    public int Slot { get; set; }
+    public required string Species { get; set; }
+
+    /// <summary>Showdown id of the species as written, a leading Mega/Primal turned into the suffix form.</summary>
+    public required string SpeciesId { get; set; }
+
+    /// <summary>Id of the species without its form or mega.</summary>
+    public required string BaseSpeciesId { get; set; }
+
+    public string? Item { get; set; }
+    public string? Ability { get; set; }
+    public string? TeraType { get; set; }
+    public string? Nature { get; set; }
+    public string? Evs { get; set; }
+    public string? Ivs { get; set; }
+    public int? Level { get; set; }
+    public List<string> Moves { get; set; } = [];
+    public required string Text { get; set; }
+}
+
+/// <summary>A game a <see cref="TeamPaste"/> was brought to, for one side of the match.</summary>
+public class TeamPasteGame
+{
+    public int Id { get; set; }
+    public int TeamPasteId { get; set; }
+    public TeamPaste TeamPaste { get; set; } = null!;
+
+    public int MatchId { get; set; }
+    public Match Match { get; set; } = null!;
+
+    /// <summary>"home" or "away".</summary>
+    public required string Side { get; set; }
+    public PasteLink How { get; set; }
+}

@@ -236,7 +236,7 @@ public static class ScheduleApi
         // reassigned, so a stored local replay link is re-pointed at the new match id.
         api.MapPost("/leagues/{leagueId:int}/snapshot", async (
             int leagueId, SnapshotDto snap, ClaimsPrincipal me, AppDbContext db,
-            MatchStatsRecorder recorder, IDraftNotifier notifier, CancellationToken ct) =>
+            MatchStatsRecorder recorder, IDraftNotifier notifier, IConfiguration config, CancellationToken ct) =>
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
             var league = await db.Leagues.FirstOrDefaultAsync(l => l.Id == leagueId, ct);
@@ -360,6 +360,7 @@ public static class ScheduleApi
 
             await db.SaveChangesAsync(ct);
             await Playoffs.SyncAsync(db, leagueId, ct);
+            await TeamPasteStore.ImportLeagueAsync(db, config, leagueId, ct);
             await notifier.DraftStateChangedAsync(draft.Id, DraftState.Complete, ct);
             await notifier.PlayersChangedAsync(ct);
             await notifier.ScheduleChangedAsync(leagueId, ct);
@@ -921,6 +922,7 @@ public static class ScheduleApi
         }
         await db.DraftParticipants.Where(p => p.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.OfferedOptions.Where(o => o.DraftId == draftId).ExecuteDeleteAsync(ct);
+        await TeamPasteStore.SyncBattleAsync(db, leagueId, ct);
     }
 
     /// <summary>

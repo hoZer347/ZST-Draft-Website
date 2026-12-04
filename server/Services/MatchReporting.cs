@@ -63,6 +63,7 @@ public static class MatchReporting
             await recorder.ApplyAsync(match, report.HomeSide, report.Log, report.Outcome, +1, ct);
 
         await db.SaveChangesAsync(ct);
+        await TeamPasteStore.SyncBattleAsync(db, match.LeagueId, ct);
         await Playoffs.SyncAsync(db, match.LeagueId, ct);
         await hub.Clients.All.SendAsync("scheduleChanged", new { leagueId = match.LeagueId }, ct);
     }

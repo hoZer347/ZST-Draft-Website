@@ -94,6 +94,7 @@ public sealed class SeasonHistoryImporter(
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        await TeamPasteStore.ImportLeagueAsync(db, config, league.Id, ct);
 
         log.LogInformation("Imported season {Name} from {Slug}: {Matches} matches, {Replays} from replays",
             league.Name, slug, file.Matches.Count, replays);
@@ -118,7 +119,9 @@ public sealed class SeasonHistoryImporter(
         return found.OrderBy(i => i.Slug, StringComparer.Ordinal).ToList();
     }
 
-    private string Root()
+    private string Root() => RootFor(config);
+
+    public static string RootFor(IConfiguration config)
     {
         var configured = config[RootKey];
         return string.IsNullOrWhiteSpace(configured)

@@ -34,6 +34,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PokemonStat> PokemonStats => Set<PokemonStat>();
     public DbSet<PlayoffStat> PlayoffStats => Set<PlayoffStat>();
     public DbSet<Match> Matches => Set<Match>();
+    public DbSet<TeamPaste> TeamPastes => Set<TeamPaste>();
+    public DbSet<TeamPasteSet> TeamPasteSets => Set<TeamPasteSet>();
+    public DbSet<TeamPasteGame> TeamPasteGames => Set<TeamPasteGame>();
     public DbSet<Reroll> Rerolls => Set<Reroll>();
     public DbSet<RerollEntry> RerollEntries => Set<RerollEntry>();
     public DbSet<RerollOption> RerollOptions => Set<RerollOption>();
@@ -137,6 +140,44 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .WithMany()
             .HasForeignKey(m => m.AwayTeamId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        b.Entity<TeamPaste>()
+            .HasOne(p => p.League)
+            .WithMany()
+            .HasForeignKey(p => p.LeagueId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<TeamPaste>()
+            .HasIndex(p => p.SourceKey)
+            .IsUnique();
+
+        b.Entity<TeamPasteSet>()
+            .HasOne(s => s.TeamPaste)
+            .WithMany(p => p.Sets)
+            .HasForeignKey(s => s.TeamPasteId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<TeamPasteSet>().HasIndex(s => s.SpeciesId);
+        b.Entity<TeamPasteSet>().HasIndex(s => s.BaseSpeciesId);
+
+        b.Entity<TeamPasteGame>()
+            .HasOne(g => g.TeamPaste)
+            .WithMany(p => p.Games)
+            .HasForeignKey(g => g.TeamPasteId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Deleting a match (a season reset) drops its links, never the pastes.
+        b.Entity<TeamPasteGame>()
+            .HasOne(g => g.Match)
+            .WithMany()
+            .HasForeignKey(g => g.MatchId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<TeamPasteGame>()
+            .HasIndex(g => new { g.TeamPasteId, g.MatchId, g.Side })
+            .IsUnique();
+
+        b.Entity<TeamPasteGame>().HasIndex(g => g.MatchId);
 
         // One reroll round per league, one entry per team in it.
         b.Entity<Reroll>()
