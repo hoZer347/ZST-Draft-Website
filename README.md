@@ -188,7 +188,7 @@ each side gets 6 Pokemon, all 12 different species, drawn from every mon ever dr
 (`/api/showdown/random-pool`), at most 1 S, 2 A, 3 B and 4 C per side. A mon's tier is
 the one from the most recent season it was drafted in. Its set comes from the stored
 [team pastes](DATA_MODEL.md#team-pastes), nickname included, so a drafted mon nobody has a paste for is left out. Only C-tier mons
-may Terastallize.
+may Terastallize, and there is no Sleep Clause.
 
 A forme a mon changes into mid-battle through a signature
 move (Keldeo-Resolute via Secret Sword) counts as the same pick as its base, so

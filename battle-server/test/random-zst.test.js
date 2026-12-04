@@ -495,6 +495,14 @@ test('the Random ZST format is a doubles random format on the champions rules', 
 	assert.match(serveClient.match(/const FORMAT_ALLOW = \[[^\]]*\]/)[0], new RegExp(FORMAT_ID));
 });
 
+test('Random ZST has no Sleep Clause while the other league formats keep it', () =>
+{
+	const sleepClause = (id) => Dex.formats.getRuleTable(Dex.formats.get(id)).has('sleepclausemod');
+	assert.strictEqual(sleepClause(FORMAT_ID), false);
+	for (const id of ['gen9championsnatdexzstseason4', VALIDATOR_FORMAT, 'gen9championsnatdexscrims'])
+		assert.strictEqual(sleepClause(id), true, id);
+});
+
 const BATTLE_SCRIPT = `
 const { BattleStream } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'engine'))}).requireEngine();
 const stream = new BattleStream();
