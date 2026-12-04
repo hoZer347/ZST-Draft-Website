@@ -25,5 +25,33 @@ public static class SeasonsApi
             await notifier.PlayersChangedAsync(ct);
             return Results.Ok(result.Season);
         });
+
+        admin.MapGet("/seasons/importable", async (SeasonHistoryImporter importer, CancellationToken ct) =>
+            Results.Ok(await importer.ListAsync(ct)));
+
+        admin.MapPost("/seasons/import/{slug}", async (string slug, SeasonHistoryImporter importer, CancellationToken ct) =>
+        {
+            var result = await importer.ImportAsync(slug, ct);
+            return result.Outcome switch
+            {
+                ImportOutcome.NotFound => Results.NotFound(),
+                ImportOutcome.Invalid => Results.BadRequest(new
+                {
+                    error = "The season file breaks the import rules.",
+                    problems = result.Problems,
+                }),
+                _ => Results.Ok(new
+                {
+                    leagueId = result.LeagueId,
+                    name = result.Name,
+                    teams = result.Teams,
+                    picks = result.Picks,
+                    skips = result.Skips,
+                    swaps = result.Swaps,
+                    matches = result.Matches,
+                    replays = result.Replays,
+                }),
+            };
+        });
     }
 }

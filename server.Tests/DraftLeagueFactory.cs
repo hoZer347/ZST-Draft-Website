@@ -25,6 +25,11 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public string SpriteDir { get; } =
         Path.Combine(Path.GetTempPath(), $"draftleague-test-sprites-{Guid.NewGuid():N}");
 
+    /// <summary>Where this instance looks for past seasons to import: never the machine's real
+    /// history folder. Empty until a test writes a season into it; removed with the DB.</summary>
+    public string HistoryDir { get; } =
+        Path.Combine(Path.GetTempPath(), $"draftleague-test-history-{Guid.NewGuid():N}");
+
     /// <summary>Shared secret the /api/showdown/report tests send as X-Report-Secret.</summary>
     public const string ReportSecret = "test-report-secret";
 
@@ -43,6 +48,7 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 // Nor fill the sprite cache from Showdown's CDN at every boot.
                 ["Sprites:Warm"] = "false",
                 ["Sprites:CacheDir"] = SpriteDir,
+                ["History:Root"] = HistoryDir,
             }));
 
         builder.ConfigureServices(services =>
@@ -67,6 +73,7 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         if (File.Exists(_dbPath)) File.Delete(_dbPath);
         if (Directory.Exists(SpriteDir)) Directory.Delete(SpriteDir, recursive: true);
+        if (Directory.Exists(HistoryDir)) Directory.Delete(HistoryDir, recursive: true);
     }
 
     /// <summary>

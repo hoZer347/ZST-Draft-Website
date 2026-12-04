@@ -141,6 +141,7 @@ builder.Services.AddHttpClient<PokedexSync>(c => c.Timeout = TimeSpan.FromSecond
 // replay host can't hang the submit request.
 builder.Services.AddHttpClient<ReplayScorer>(c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<MatchStatsRecorder>();
+builder.Services.AddScoped<SeasonHistoryImporter>();
 
 // Showdown's sprite CDN can take 20s on a cold sprite, so sprites are served from a
 // disk cache that fills itself at startup.
