@@ -53,6 +53,8 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["Sprites:Warm"] = "false",
                 ["Sprites:CacheDir"] = SpriteDir,
                 ["History:Root"] = HistoryDir,
+                // Development loads the server's user secrets, bot token included: never call Discord.
+                ["Discord:BotToken"] = "",
             }));
 
         builder.ConfigureServices(services =>

@@ -37,7 +37,7 @@ erDiagram
 
 - **User**: one row per Discord account. `DiscordId` (the snowflake) is the
   system-wide identity (`Team.CoachId`, `DeviceRegistration.UserId`,
-  `NotificationRecord.UserId` all hold it). `Username`/`AvatarHash` are display-only. `AvatarHash` is a Discord hash, or a full `https://` URL (used as is; set by `/dev/token?name=&avatar=`).
+  `NotificationRecord.UserId` all hold it). `Username`/`AvatarHash` are display-only, set at sign-in and refreshed from Discord by `DiscordProfileSync`; a new username also renames the coach's teams (`Name`, `CoachName`) in seasons that aren't imported. `AvatarHash` is a Discord hash, null (Discord's default avatar is shown), or a full `https://` URL (used as is; set by `/dev/token?name=&avatar=`).
   `IsAdmin` gates start/abort/rollback. **RefreshToken**: long-lived, hashed.
 - **League**: one season, with its own `Pool`, `Teams`, `TierRules`, one `Draft`.
   The newest by `CreatedAt` (then `Id`) is the current season; older leagues are history

@@ -36,6 +36,11 @@ variables (`Discord__ClientSecret`, double underscore maps to nested config). Th
 frontend reads the client id from `/api/auth/config`, so it isn't duplicated in
 `web/config.js`.
 
+Optional `Discord:BotToken` (the league bot's token): the server uses it to refresh each
+coach's Discord username (and their team names in live seasons) and avatar at start and every `Discord:ProfileSyncMinutes`
+(default 30), since sign-in is otherwise the only time they update. Unset, the sync is
+skipped and avatars only refresh when a coach signs in again.
+
 ## The two keys, and their blast radius
 
 - **`Discord:ClientSecret`**: lets anyone exchange codes as your app.

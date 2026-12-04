@@ -24,9 +24,14 @@ public static class AuthApi
 {
     private const string AbsoluteUrlPrefix = "https://";
 
+    private const int DefaultAvatarShift = 22;
+    private const ulong DefaultAvatarCount = 6;
+
     public static string? AvatarUrl(string discordId, string? hash)
         => hash is null
-            ? null
+            ? DiscordProfileSync.IsSnowflake(discordId)
+                ? $"https://cdn.discordapp.com/embed/avatars/{(ulong.Parse(discordId) >> DefaultAvatarShift) % DefaultAvatarCount}.png"
+                : null
             : hash.StartsWith(AbsoluteUrlPrefix)
                 ? hash
                 : $"https://cdn.discordapp.com/avatars/{discordId}/{hash}.png";
@@ -135,6 +140,7 @@ public static class AuthApi
                 if (shouldBeAdmin) user.IsAdmin = true;
             }
             await db.SaveChangesAsync(ct);
+            await DiscordProfileSync.RenameTeamsAsync(db, user.DiscordId, user.Username, ct);
 
             // A new player just joined the roster, refresh it for everyone.
             if (isNew) await notifier.PlayersChangedAsync(ct);

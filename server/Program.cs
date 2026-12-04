@@ -148,6 +148,10 @@ builder.Services.AddScoped<SeasonHistoryImporter>();
 builder.Services.AddHttpClient(SpriteCache.Client, c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<SpriteCache>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SpriteCache>());
+// Refreshes coaches' Discord username and avatar hash from Discord's API (bot token).
+builder.Services.AddHttpClient(DiscordProfileSync.Client, c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddSingleton<DiscordProfileSync>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordProfileSync>());
 // Random-team generator for the teambuilder "pre-build" option (best-effort;
 // no-ops if the battle-server/Node isn't present).
 builder.Services.AddScoped<NodeTeamGenerator>();
