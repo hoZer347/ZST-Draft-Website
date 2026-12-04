@@ -129,30 +129,10 @@ test('a past season names itself on every row', async () => {
   assert.equal(combineOffered(page), false);
 });
 
-test('All lists every pick apart, season by season, and offers Combine unticked', async () => {
+test('All adds a Pokemon\'s picks together across trainers and seasons, with no Trainer column', async () => {
   const page = await statsPage();
 
   await choose(page, SEASON_FILTER, ALL);
-
-  assert.deepEqual(table(page).labels.slice(0, 4), ['', 'Pokémon', 'Trainer', 'Season']);
-  assert.deepEqual(cells(page, 'Pokémon', 'Trainer', 'Season', 'GP'), [
-    ['Gengar', 'bob', 'ZST 4', '1'],
-    ['Pikachu', 'alice', 'ZST 1', '4'],
-    ['Pikachu', 'alice', 'ZST 4', '3'],
-    ['Pikachu', 'bob', 'ZST 3', '2'],
-    ['Snorlax', 'bob', 'ZST 1', '5'],
-    ['Eevee', 'alice', 'ZST 3', '2'],
-  ]);
-  assert.equal(combineOffered(page), true);
-  assert.equal(page.document.getElementById(COMBINE).checked, false);
-  assert.equal(summary(page), '6 mons · sort by any column');
-});
-
-test('Combine adds a Pokemon\'s picks together across trainers and seasons, with no Trainer column', async () => {
-  const page = await statsPage();
-  await choose(page, SEASON_FILTER, ALL);
-
-  await choose(page, COMBINE, true);
 
   const { labels, rows } = table(page);
   assert.deepEqual(labels.slice(0, 4), ['', 'Pokémon', 'Season', 'GP']);
@@ -164,14 +144,34 @@ test('Combine adds a Pokemon\'s picks together across trainers and seasons, with
     ['Snorlax', 'ZST 1', '5', '2', '4', '-2', '2–3', '40%'],
     ['Eevee', 'ZST 3', '2', '0', '4', '-4', '0–2', '0%'],
   ]);
+  assert.equal(combineOffered(page), true);
+  assert.equal(page.document.getElementById(COMBINE).checked, true);
   assert.equal(summary(page), '4 mons · sort by any column');
+});
+
+test('unticking Combine lists every pick apart, season by season', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+
+  await choose(page, COMBINE, false);
+
+  assert.deepEqual(table(page).labels.slice(0, 4), ['', 'Pokémon', 'Trainer', 'Season']);
+  assert.deepEqual(cells(page, 'Pokémon', 'Trainer', 'Season', 'GP'), [
+    ['Gengar', 'bob', 'ZST 4', '1'],
+    ['Pikachu', 'alice', 'ZST 1', '4'],
+    ['Pikachu', 'alice', 'ZST 4', '3'],
+    ['Pikachu', 'bob', 'ZST 3', '2'],
+    ['Snorlax', 'bob', 'ZST 1', '5'],
+    ['Eevee', 'alice', 'ZST 3', '2'],
+  ]);
+  assert.equal(combineOffered(page), true);
+  assert.equal(summary(page), '6 mons · sort by any column');
 });
 
 test('a combined row takes its tier from the newest season it was used in', async () => {
   const page = await statsPage();
-  await choose(page, SEASON_FILTER, ALL);
 
-  await choose(page, COMBINE, true);
+  await choose(page, SEASON_FILTER, ALL);
 
   const [pikachu] = table(page).rendered.children[1].children;
   assert.equal(pikachu.classList.contains('tier--A'), true);
@@ -180,7 +180,6 @@ test('a combined row takes its tier from the newest season it was used in', asyn
 test('the Trainer and Tier filters narrow the picks before they are combined', async () => {
   const page = await statsPage();
   await choose(page, SEASON_FILTER, ALL);
-  await choose(page, COMBINE, true);
 
   await choose(page, TRAINER_FILTER, 'bob');
 
@@ -200,6 +199,7 @@ test('the Trainer and Tier filters narrow the picks before they are combined', a
 test('a table sorted by Trainer falls back to the default sort once combined', async () => {
   const page = await statsPage();
   await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
   clickHeader(page, 'Trainer');
   assert.equal(sortedBy(page), 'Trainer ▴');
 
@@ -212,6 +212,7 @@ test('a table sorted by Trainer falls back to the default sort once combined', a
 test('the Season column sorts by season, a combined row by its newest', async () => {
   const page = await statsPage();
   await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
 
   clickHeader(page, 'Season');
 
@@ -230,10 +231,9 @@ test('the Season column sorts by season, a combined row by its newest', async ()
   ]);
 });
 
-test('leaving All brings the Trainer column back and withdraws Combine, and All remembers it', async () => {
+test('leaving All brings the Trainer column back and withdraws Combine', async () => {
   const page = await statsPage();
   await choose(page, SEASON_FILTER, ALL);
-  await choose(page, COMBINE, true);
 
   await choose(page, SEASON_FILTER, CURRENT);
 
@@ -242,11 +242,18 @@ test('leaving All brings the Trainer column back and withdraws Combine, and All 
     ['Gengar', 'bob', 'ZST 4'],
     ['Pikachu', 'alice', 'ZST 4'],
   ]);
+});
+
+test('All remembers Combine was unticked', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
+  await choose(page, SEASON_FILTER, CURRENT);
 
   await choose(page, SEASON_FILTER, ALL);
 
   assert.equal(combineOffered(page), true);
-  assert.equal(page.document.getElementById(COMBINE).checked, true);
-  assert.equal(table(page).labels.includes('Trainer'), false);
-  assert.equal(table(page).rows.length, 4);
+  assert.equal(page.document.getElementById(COMBINE).checked, false);
+  assert.equal(table(page).labels.includes('Trainer'), true);
+  assert.equal(table(page).rows.length, PICKS.length);
 });

@@ -230,12 +230,12 @@ began) is the current one the whole site runs. An admin's "New season" button st
 the next one ([Seasons](server/Services/Seasons.cs)): a new league with the current
 one's tier rules, settings and pool (none of it drafted) and a fresh draft, refused
 while a draft is under way. The Stats tab's season filter shows the current season,
-any past one, or all of them, each row naming its season; under All, the Combine box
-adds a mon's rows together across coaches and seasons. Its Playoffs box leaves
-playoff games out: `GET /api/stats?season=<id|all>&playoffs=false`, both optional,
-one row per pick. The Draft Stats tab has the same season choice
-(`GET /api/draft-stats?season=<id|all>`). The Scoreboard counts regular-season games
-only.
+any past one, or all of them, each row naming its season; under All, a mon's rows are
+added together across coaches and seasons unless the Combine box is unticked. Its
+Playoffs box leaves playoff games out:
+`GET /api/stats?season=<id|all>&playoffs=false`, both optional, one row per pick. The
+Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
+The Scoreboard counts regular-season games only.
 
 **Past seasons.** A season played before the site existed is imported from a folder
 of its collected history ([SeasonHistoryImporter](server/Services/SeasonHistoryImporter.cs)):

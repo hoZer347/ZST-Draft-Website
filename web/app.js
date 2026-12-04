@@ -2220,7 +2220,7 @@ let statsSeasons = null;
 let statsRequest = 0;
 const DEFAULT_STATS_SORT = { key: 'plusminus', dir: -1 };
 let statsSort = DEFAULT_STATS_SORT;
-let statsFilter = { season: CURRENT_SEASON, playoffs: true, tier: 'all', trainer: 'all', combine: false };
+let statsFilter = { season: CURRENT_SEASON, playoffs: true, tier: 'all', trainer: 'all', combine: true };
 let statsFiltersWired = false;
 
 function resetStats() {
