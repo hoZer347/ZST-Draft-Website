@@ -266,6 +266,8 @@ Standings, Draft, Teams, Schedule, Playoffs and Reroll tabs: a past season's dra
 read-only, and its teams come from `GET /api/teams?season=<id>` and
 `GET /api/players/<discordId>/team?season=<id>`. The Tier list picks its own season and
 shows that season's pool and tiers (`GET /api/pool?season=<id>`).
+Any coach name opens that coach's Team page in the season of the view it was clicked in
+(for a row spanning seasons, such as All on Stats or Draft Stats, that row's own season).
 The Tier Shifts tab picks one season too and lists the mons whose tier rose, dropped, or
 that were added to or removed from the pool since the season before (`GET /api/tier-shifts?season=<id>`).
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
