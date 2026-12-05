@@ -212,6 +212,9 @@ public class Draft
     /// <summary>When the current pick's clock expires. Null when not running.</summary>
     public DateTimeOffset? PickDeadline { get; set; }
 
+    /// <summary>When the coach now on the clock went on it. Null when not running.</summary>
+    public DateTimeOffset? TurnStartedAt { get; set; }
+
     /// <summary>
     /// Options offered for the pick currently on the clock, cached so a
     /// refresh cannot reroll them. Cleared on every advance/rollback.
@@ -306,6 +309,10 @@ public class Pick
     public string? OtherOptions { get; set; }
 
     public DateTimeOffset MadeAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>When the coach went on the clock for this pick. Null for picks made before
+    /// it was recorded, whose turn began at the draft's previous pick or skip.</summary>
+    public DateTimeOffset? TurnStartedAt { get; set; }
 
     /// <summary>True for a mon taken in the post-season reroll rather than the draft.</summary>
     public bool WasReroll { get; set; }
@@ -420,6 +427,9 @@ public class DraftSkip
     public string? OtherOptions { get; set; }
 
     public DateTimeOffset MadeAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>When the coach went on the clock for this turn, as on <see cref="Pick.TurnStartedAt"/>.</summary>
+    public DateTimeOffset? TurnStartedAt { get; set; }
 }
 
 /// <summary>

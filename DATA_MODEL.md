@@ -67,6 +67,7 @@ erDiagram
   [DevSeed](server/Data/DevSeed.cs).
 - **Draft**: `State` (`NotStarted → Running → Complete`, plus `Paused`), `Order` (the
   flat snake sequence of `DraftSlot`s), `CurrentIndex` (whose turn), `PickDeadline`,
+  `TurnStartedAt` (when that coach went on the clock; a pick or `DraftSkip` keeps it too),
   `Offered` (current turn only), `Picks` (history).
 - **DraftSlot**: one position, `Position` + `TeamId`. Built at Start; the engine just
   walks it (round *r* forward on even rounds, reversed on odd).

@@ -190,7 +190,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                     draft.Skips.Add(new DraftSkip
                     {
                         DraftId = draft.Id, TeamId = teamId.Value,
-                        AfterPickNumber = draft.Picks.Count, WasAuto = true,
+                        AfterPickNumber = draft.Picks.Count, WasAuto = true, TurnStartedAt = draft.TurnStartedAt,
                         OtherOptions = snapshot,
                     });
                     db.OfferedOptions.RemoveRange(draft.Offered);
@@ -267,7 +267,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             draft.Skips.Add(new DraftSkip
             {
                 DraftId = draft.Id, TeamId = teamId.Value,
-                AfterPickNumber = draft.Picks.Count, WasAuto = true,
+                AfterPickNumber = draft.Picks.Count, WasAuto = true, TurnStartedAt = draft.TurnStartedAt,
             });
             await AdvanceAsync(draft, ct);
             await notifier.PickSkippedAsync(draft.Id, teamId.Value, ct);
@@ -301,7 +301,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             draft.Skips.Add(new DraftSkip
             {
                 DraftId = draft.Id, TeamId = teamId,
-                AfterPickNumber = draft.Picks.Count, WasAuto = false,
+                AfterPickNumber = draft.Picks.Count, WasAuto = false, TurnStartedAt = draft.TurnStartedAt,
                 // They passed on everything offered this turn, snapshot it for the feed.
                 OtherOptions = OfferedSnapshot(draft),
             });
@@ -381,7 +381,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             db.OfferedOptions.RemoveRange(draft.Offered);
             draft.CurrentIndex = 0;
             draft.State = DraftState.NotStarted;
-            draft.PickDeadline = null;
+            StopClock(draft);
 
             // Abort is a full reset, so the settings panel should offer the
             // defaults again for the next draft, not whatever the aborted run
@@ -682,6 +682,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             PokemonEntryId = pokemonId,
             Tier = tier,
             WasAutoPick = auto,
+            TurnStartedAt = draft.TurnStartedAt,
             TeraType = teraType,
         };
         // Snapshot the options offered but not taken, before they're cleared,
@@ -742,7 +743,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             if (AllRostersFull(draft) || draft.CurrentIndex >= draft.Order.Count)
             {
                 draft.State = DraftState.Complete;
-                draft.PickDeadline = null;
+                StopClock(draft);
                 break;
             }
 
@@ -760,8 +761,18 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
         await db.SaveChangesAsync(ct);
     }
 
-    private static void ResetClock(Draft draft) =>
-        draft.PickDeadline = DateTimeOffset.UtcNow.AddSeconds(draft.League.PickTimerSeconds);
+    private static void ResetClock(Draft draft)
+    {
+        var now = DateTimeOffset.UtcNow;
+        draft.TurnStartedAt = now;
+        draft.PickDeadline = now.AddSeconds(draft.League.PickTimerSeconds);
+    }
+
+    internal static void StopClock(Draft draft)
+    {
+        draft.TurnStartedAt = null;
+        draft.PickDeadline = null;
+    }
 
     private async Task AnnounceTurnAsync(Draft draft, CancellationToken ct)
     {

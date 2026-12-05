@@ -149,7 +149,7 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         }
         draft.CurrentIndex = pos;
         draft.State = DraftState.Complete;
-        draft.PickDeadline = null;
+        DraftEngine.StopClock(draft);
         await db.SaveChangesAsync(ct);
 
         // ── matches from replays ───────────────────────────────────────────

@@ -84,7 +84,7 @@ public class RandomSeasonSimulator(
         await db.Teams.Where(t => t.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         draft.State = DraftState.NotStarted;
         draft.CurrentIndex = 0;
-        draft.PickDeadline = null;
+        DraftEngine.StopClock(draft);
         await db.SaveChangesAsync(ct);
 
         // ── coaches: real signed-in members first, then synthetic sim coaches, all

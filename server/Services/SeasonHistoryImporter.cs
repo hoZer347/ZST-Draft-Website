@@ -519,7 +519,7 @@ public sealed class SeasonHistoryImporter(
         var draft = league.Draft!;
         draft.State = DraftState.Complete;
         draft.CurrentIndex = file.Draft.Slots.Count;
-        draft.PickDeadline = null;
+        DraftEngine.StopClock(draft);
         for (var position = 0; position < file.Draft.Slots.Count; position++)
             db.DraftSlots.Add(new DraftSlot
             {
