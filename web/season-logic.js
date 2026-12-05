@@ -43,9 +43,19 @@
       : drafts.find((d) => String(d.leagueId) === season) ?? null;
   }
 
-  // The tier list's pool for a season selection: the server's default is the current season.
+  // An endpoint for one season selection: the server's default is the current season.
+  function oneSeasonPath(base, season) {
+    return season === CURRENT_SEASON ? base : `${base}?season=${encodeURIComponent(season)}`;
+  }
+
+  // The tier list's pool for a season selection.
   function poolPath(season) {
-    return season === CURRENT_SEASON ? '/api/pool' : `/api/pool?season=${encodeURIComponent(season)}`;
+    return oneSeasonPath('/api/pool', season);
+  }
+
+  // The tier-shifts endpoint for a season selection.
+  function tierShiftsPath(season) {
+    return oneSeasonPath('/api/tier-shifts', season);
   }
 
   // The stats endpoint for a season selection, regular-season and playoff games
@@ -145,7 +155,7 @@
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, statsPath, draftStatsPath,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, statsPath, draftStatsPath,
     statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
   };
 });

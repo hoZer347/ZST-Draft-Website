@@ -2218,6 +2218,10 @@ a.po-game:hover { background: var(--accent); color: #fff; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dstat-drafter--none { font-style: italic; }
+.shift-tiers { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; flex: none; }
+.shift-arrow { font-size: 11px; }
+.shift-row--up .shift-arrow { color: var(--ok); }
+.shift-row--down .shift-arrow { color: var(--accent); }
 .dstat-value { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
 
 /* Tera rows: the Tera-type symbol, its name, a proportional bar, then the value.

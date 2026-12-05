@@ -63,6 +63,7 @@ function signedOut() {
   powerData = null;
   resetDraftStats(); // and the draft-analytics cache
   resetTierList();
+  resetTierShifts();
   loadDevSignin(); // (localhost) repopulate the dev "Sign in as" picker
 }
 
@@ -1365,6 +1366,90 @@ async function showTierListSeason(season) {
   renderTierList();
 }
 
+let tierShiftsSeason = CURRENT_SEASON;
+let tierShiftsRequest = 0;
+
+const SHIFT_GROUPS = [
+  { change: 'up', title: 'Rises' },
+  { change: 'down', title: 'Drops' },
+  { change: 'added', title: 'Added' },
+  { change: 'removed', title: 'Removed' },
+];
+const SHIFT_ARROWS = { up: '▲', down: '▼' };
+
+function resetTierShifts() {
+  tierShiftsSeason = CURRENT_SEASON;
+  tierShiftsRequest++;
+  $('tiershifts-filter-season').value = CURRENT_SEASON;
+}
+
+async function ensureTierShifts() {
+  wireSeasonSelect('tiershifts-filter-season', showTierShiftsSeason);
+  await showTierShiftsSeason(tierShiftsSeason);
+}
+
+async function showTierShiftsSeason(season) {
+  tierShiftsSeason = season;
+  $('tiershifts-filter-season').value = season;
+  const request = ++tierShiftsRequest;
+  const body = $('tiershifts-body');
+  body.replaceChildren(muted('Loading…'));
+  try {
+    const res = await Auth.authFetch(tierShiftsPath(season));
+    if (!res.ok) throw new Error(`Failed (${res.status})`);
+    const data = await res.json();
+    if (request === tierShiftsRequest) renderTierShifts(data);
+  } catch (e) {
+    if (request === tierShiftsRequest) body.replaceChildren(muted(`Couldn't load the tier shifts, ${e.message}`));
+  }
+}
+
+function shiftTierBadge(tier) {
+  const badge = document.createElement('span');
+  badge.className = `tier-badge tier-badge--${tier}`;
+  badge.textContent = tier;
+  return badge;
+}
+
+function shiftRow(shift) {
+  const li = document.createElement('li');
+  li.className = `dstat-row tier-entry tier--${shift.to ?? shift.from} shift-row shift-row--${shift.change}`;
+  const name = document.createElement('span');
+  name.className = 'dstat-name';
+  name.textContent = shift.name;
+  const tiers = document.createElement('span');
+  tiers.className = 'shift-tiers';
+  if (shift.from && shift.to) {
+    const arrow = document.createElement('span');
+    arrow.className = 'shift-arrow';
+    arrow.textContent = SHIFT_ARROWS[shift.change];
+    tiers.append(shiftTierBadge(shift.from), arrow, shiftTierBadge(shift.to));
+  } else {
+    tiers.append(shiftTierBadge(shift.to ?? shift.from));
+  }
+  li.append(monImg(shift), name, tiers);
+  return li;
+}
+
+function renderTierShifts(data) {
+  const body = $('tiershifts-body');
+  if (data.previous == null) { body.replaceChildren(muted('No earlier season.')); return; }
+  if (!data.shifts.length) { body.replaceChildren(muted('No tier changes.')); return; }
+  const grid = document.createElement('div');
+  grid.className = 'dstat-grid';
+  for (const { change, title } of SHIFT_GROUPS) {
+    const rows = data.shifts.filter((s) => s.change === change);
+    if (!rows.length) continue;
+    const card = dstatCard(title);
+    const ol = document.createElement('ol');
+    ol.className = 'dstat-list';
+    ol.append(...rows.map(shiftRow));
+    card.append(ol);
+    grid.append(card);
+  }
+  body.replaceChildren(grid);
+}
+
 function tlCheckbox(value, cls) {
   const label = document.createElement('label');
   label.className = 'tl-check';
@@ -2301,6 +2386,7 @@ function showView(name) {
   document.body.classList.toggle('sched-view', name === 'schedule');
   try { localStorage.setItem('activeTab', name); } catch { /* private mode */ } // remember for next login
   if (name === 'tierlist') ensureTierList();
+  if (name === 'tiershifts') ensureTierShifts();
   if (name === 'schedule') ensureSchedule();
   if (name === 'playoffs') ensurePlayoffs();
   if (name === 'stats') ensureStats();
@@ -2434,6 +2520,7 @@ async function loadSeasons() {
   const oneSeasonSelects = [
     { id: 'draft-filter-season', season: draftSeason, show: showDraftSeason },
     { id: 'tierlist-filter-season', season: tierListSeason, show: showTierListSeason },
+    { id: 'tiershifts-filter-season', season: tierShiftsSeason, show: showTierShiftsSeason },
   ];
   for (const { id, season, show } of oneSeasonSelects) {
     $(id).replaceChildren(...oneSeasonOptions.map((o) => new Option(o.label, o.value)));

@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, statsPath, draftStatsPath,
+  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, statsPath, draftStatsPath,
   statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
 } = require('../season-logic.js');
 
@@ -260,4 +260,12 @@ test('the current season reads the default pool', () => {
 
 test('a past season reads its own league\'s pool', () => {
   assert.equal(poolPath('2'), '/api/pool?season=2');
+});
+
+test("the current season's tier shifts need no season", () => {
+  assert.equal(tierShiftsPath(CURRENT_SEASON), '/api/tier-shifts');
+});
+
+test("a past season's tier shifts name its league", () => {
+  assert.equal(tierShiftsPath('2'), '/api/tier-shifts?season=2');
 });

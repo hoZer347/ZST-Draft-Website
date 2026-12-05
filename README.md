@@ -249,6 +249,8 @@ per pick. Its headers after Trainer drag to reorder, and Reset restores every se
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
 The Draft and Tier list tabs each pick one season, no All: the Draft tab shows a past
 season's draft read-only, the Tier list its own pool and tiers (`GET /api/pool?season=<id>`).
+The Tier Shifts tab picks one season too and lists the mons whose tier rose, dropped, or
+that were added to or removed from the pool since the season before (`GET /api/tier-shifts?season=<id>`).
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
 under All, Instant picks counts the seasons it was drafted without one.
 A mon shown across seasons (a combined row, Draft Stats under All) takes its tier from
