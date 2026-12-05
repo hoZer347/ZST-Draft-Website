@@ -257,6 +257,9 @@ The Tier Shifts tab picks one season too and lists the mons whose tier rose, dro
 that were added to or removed from the pool since the season before (`GET /api/tier-shifts?season=<id>`).
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
 under All, Instant picks counts the seasons it was drafted without one.
+Drafters ranks every coach by their median time on the clock per pick or skip, timed-out
+turns included. A turn starts at its recorded `TurnStartedAt`, or for older drafts at the
+previous pick or skip, so each draft's first such turn is left out.
 A mon shown across seasons (a combined row, Draft Stats under All) takes its tier from
 the newest pool that lists it; one season's row shows the tier the mon has in that season,
 which can differ from the slot it was drafted into (`Pick.Tier`, what slot counting,

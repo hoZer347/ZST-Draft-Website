@@ -2278,6 +2278,19 @@ a.po-game:hover { background: var(--accent); color: #fff; }
   background: var(--tcol, var(--accent));
 }
 
+/* Drafters card: rank, avatar, coach over their turn count, median time. */
+.dstat-speed-row { padding-left: 9px; }
+.dstat-speed-row .standings-avatar { width: 28px; height: 28px; }
+.dstat-rank { min-width: 1.4em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+.dstat-order { display: flex; align-self: flex-start; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.dstat-order button {
+  background: none; border: 0; padding: 3px 10px; font: inherit; font-size: 12px; font-weight: 700;
+  color: var(--muted); cursor: pointer;
+}
+.dstat-order button + button { border-left: 1px solid var(--line); }
+.dstat-order button:hover { color: var(--text); background: var(--bg); }
+.dstat-order button[aria-pressed="true"] { color: #fff; background: var(--accent); }
+
 /* A past season's site, shown in place by its URL fragment (archive-logic.js). */
 .archive-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
 

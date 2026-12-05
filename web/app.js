@@ -3436,6 +3436,7 @@ const draftStatsCache = new Map(); // season value → response
 let draftStatsSeason = CURRENT_SEASON;
 let draftStatsRequest = 0;
 let draftStatsWired = false;
+let draftSpeedSlowestFirst = false;
 
 function resetDraftStats() {
   draftStatsData = null;
@@ -3502,6 +3503,7 @@ function renderDraftStats() {
     teraCountCard('Tera Most Picked', d.tera.mostPicked, 'Most common Tera type among chosen picks.'),
     teraCountCard('Tera Most Rejected', d.tera.mostRejected, 'Most common Tera type among passed-over options.'),
     teraRateCard('Tera Pick Rate', d.tera.pickRate),
+    drafterSpeedCard(d.drafters),
   );
 
   body.replaceChildren(grid);
@@ -3556,6 +3558,47 @@ function monListCard(title, rows, hint, opts = {}) {
   }
   card.append(ol);
   return card;
+}
+
+// Every coach ranked by their median time on the clock; the toggle flips the order.
+function drafterSpeedCard(drafters) {
+  const card = dstatCard('Drafters', 'Median time on the clock per turn, timed-out turns included.');
+  card.classList.add('dstat-speed-card');
+  if (!drafters || !drafters.length) { card.append(muted('No pick times recorded.')); return card; }
+
+  const seg = document.createElement('div');
+  seg.className = 'dstat-order';
+  const ol = document.createElement('ol');
+  ol.className = 'dstat-list';
+  const buttons = [['Fastest', false], ['Slowest', true]].map(([label, slowest]) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+    b.onclick = () => { draftSpeedSlowestFirst = slowest; fill(); };
+    return [b, slowest];
+  });
+  seg.append(...buttons.map(([b]) => b));
+
+  const fill = () => {
+    for (const [b, slowest] of buttons) b.setAttribute('aria-pressed', String(slowest === draftSpeedSlowestFirst));
+    ol.replaceChildren(...drafterOrder(drafters, draftSpeedSlowestFirst).map(drafterSpeedRow));
+  };
+  fill();
+  card.append(seg, ol);
+  return card;
+}
+
+function drafterSpeedRow(r) {
+  const li = document.createElement('li');
+  li.className = `dstat-row tier-entry dstat-speed-row${r.mine ? ' tier-entry--mine' : ''}`;
+  const rank = Object.assign(document.createElement('span'), { className: 'dstat-rank', textContent: r.rank });
+  const who = document.createElement('span');
+  who.className = 'dstat-who';
+  who.append(
+    Object.assign(document.createElement('span'), { className: 'dstat-name', textContent: r.name }),
+    Object.assign(document.createElement('span'), { className: 'dstat-drafter', textContent: `${r.turns} turn${r.turns === 1 ? '' : 's'}` }),
+  );
+  const val = Object.assign(document.createElement('span'), { className: 'dstat-value', textContent: turnDuration(r.medianSeconds) });
+  li.append(rank, avatarBubble(r.avatarUrl, 'standings-avatar'), who, val);
+  return li;
 }
 
 function teraCountCard(title, rows, hint) {

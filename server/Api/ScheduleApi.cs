@@ -917,16 +917,24 @@ public static class ScheduleApi
         AppDbContext db, IEnumerable<(int Id, string CoachId)> teams, CancellationToken ct)
     {
         var list = teams.ToList();
-        var coachIds = list.Select(t => t.CoachId).ToList();
+        var byCoach = await CoachAvatarsAsync(db, list.Select(t => t.CoachId), ct);
+        return list.ToDictionary(t => t.Id, t => byCoach[t.CoachId]);
+    }
+
+    /// <summary>Each coach's Discord avatar URL, by coach id, as <see cref="TeamAvatarsAsync"/> picks it.</summary>
+    public static async Task<Dictionary<string, string?>> CoachAvatarsAsync(
+        AppDbContext db, IEnumerable<string> coachIds, CancellationToken ct)
+    {
+        var ids = coachIds.Distinct().ToList();
         var hashByCoach = (await db.Users
-                .Where(u => coachIds.Contains(u.DiscordId))
+                .Where(u => ids.Contains(u.DiscordId))
                 .Select(u => new { u.DiscordId, u.AvatarHash })
                 .ToListAsync(ct))
             .ToDictionary(u => u.DiscordId, u => u.AvatarHash);
-        return list.ToDictionary(
-            t => t.Id,
-            t => hashByCoach.TryGetValue(t.CoachId, out var hash)
-                ? AuthApi.AvatarUrl(t.CoachId, hash)
+        return ids.ToDictionary(
+            id => id,
+            id => hashByCoach.TryGetValue(id, out var hash)
+                ? AuthApi.AvatarUrl(id, hash)
                 : (string?)null);
     }
 

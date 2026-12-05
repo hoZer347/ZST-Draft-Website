@@ -8,9 +8,10 @@ namespace DraftLeague.Web.Services;
 /// <summary>
 /// Analytics over one or more seasons' drafts: which mons were snapped up the instant they
 /// were offered, which were passed over the most, and how Tera types fared among
-/// chosen picks vs rejected options. Everything is derived from the picks + skips
-/// and their OtherOptions snapshots, the options offered but not taken each turn,
-/// so nothing here is stored separately; it's a read-only view over the draft.
+/// chosen picks vs rejected options, plus each coach's time on the clock (<see cref="DraftSpeed"/>).
+/// Everything is derived from the picks + skips, their times and their OtherOptions
+/// snapshots, the options offered but not taken each turn, so nothing here is stored
+/// separately; it's a read-only view over the draft.
 /// Positions compare by season (oldest first) and then by place in that season's draft.
 /// </summary>
 public static class DraftStats
@@ -239,6 +240,7 @@ public static class DraftStats
             totalPicks = picks.Count,
             pokemon = new { instantPicks, mostRejected, putMeInCoach, undraftables },
             tera = new { mostPicked = teraMostPicked, mostRejected = teraMostRejected, pickRate = teraPickRate },
+            drafters = await DraftSpeed.ComputeAsync(db, withDraft, myId, ct),
         };
     }
 }
