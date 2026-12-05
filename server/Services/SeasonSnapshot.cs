@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DraftLeague.Web.Services;
 
 /// <summary>
-/// Builds the JSON season snapshot (every team's draft picks and every match's
+/// Builds the JSON season snapshot (every team's draft picks and skips, and every match's
 /// stored replay + captured team builds), shared by the download endpoint and the
 /// daily auto-snapshot background job. The restore endpoint reads exactly this shape.
 /// </summary>
@@ -47,8 +47,14 @@ public static partial class SeasonSnapshot
                 p.TeamId, p.PickNumber, tier = p.Tier.ToString(), p.TeraType,
                 pokemon = p.PokemonEntry.Name, p.PokemonEntry.Sprite, p.PokemonEntry.DexNumber,
                 p.OtherOptions, p.WasAutoPick, // the passed-options run + auto-pick flag, for the pick feed
-                p.WasReroll, p.ReplacedAt,
+                p.WasReroll, p.ReplacedAt, p.MadeAt, p.TurnStartedAt,
             }).ToListAsync(ct);
+
+        var skips = await db.DraftSkips
+            .Where(s => s.Team.LeagueId == leagueId)
+            .OrderBy(s => s.AfterPickNumber).ThenBy(s => s.Id)
+            .Select(s => new { s.TeamId, s.AfterPickNumber, s.WasAuto, s.OtherOptions, s.MadeAt, s.TurnStartedAt })
+            .ToListAsync(ct);
 
         var matches = await db.Matches.Where(m => m.LeagueId == leagueId)
             .OrderBy(m => m.Week).ThenBy(m => m.Id)
@@ -64,7 +70,7 @@ public static partial class SeasonSnapshot
         {
             league = league.Name, leagueId, label = CleanLabel(label), capturedAt = DateTimeOffset.UtcNow,
             fileName = FileName(leagueId, label, SnapshotScheduler.EasternNow()),
-            teams, picks, matches,
+            teams, picks, skips, matches,
         };
     }
 }

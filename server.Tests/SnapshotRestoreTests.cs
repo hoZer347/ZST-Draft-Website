@@ -267,6 +267,78 @@ public class SnapshotRestoreTests : IAsyncLifetime
         Assert.Equal(beforeStats, afterStats);
     }
 
+    private static readonly DateTimeOffset DraftStart = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
+
+    // Gives every pick a turn that began an hour after the last and took `n` minutes, and
+    // adds one skip, so the round trip has pick times and skips to keep.
+    private async Task TimeTheDraftAsync(int leagueId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var picks = await db.Picks.Where(p => p.Draft.LeagueId == leagueId).OrderBy(p => p.PickNumber).ToListAsync();
+        foreach (var pick in picks)
+        {
+            pick.TurnStartedAt = DraftStart.AddHours(pick.PickNumber);
+            pick.MadeAt = pick.TurnStartedAt.Value.AddMinutes(pick.PickNumber);
+        }
+        var last = picks[^1];
+        db.DraftSkips.Add(new DraftSkip
+        {
+            DraftId = last.DraftId, TeamId = last.TeamId, AfterPickNumber = last.PickNumber, WasAuto = true,
+            OtherOptions = OtherOptionsFor("Skipped"),
+            TurnStartedAt = last.MadeAt, MadeAt = last.MadeAt.AddHours(24),
+        });
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<string> DraftTimesAsync(int leagueId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var picks = await db.Picks.Where(p => p.Draft.LeagueId == leagueId).OrderBy(p => p.PickNumber)
+            .Select(p => $"{p.PickNumber} {p.Team.CoachId} {p.TurnStartedAt:O} {p.MadeAt:O}").ToListAsync();
+        var skips = await db.DraftSkips.Where(s => s.Draft.LeagueId == leagueId).OrderBy(s => s.AfterPickNumber)
+            .Select(s => $"skip {s.AfterPickNumber} {s.Team.CoachId} {s.WasAuto} {s.OtherOptions} {s.TurnStartedAt:O} {s.MadeAt:O}").ToListAsync();
+        return string.Join("\n", picks.Concat(skips));
+    }
+
+    [Fact]
+    public async Task Restore_keeps_pick_times_and_skips()
+    {
+        var leagueId = await SeedAsync(matchCount: 1, played: 1);
+        await TimeTheDraftAsync(leagueId);
+        var admin = await AdminAsync();
+        var before = await DraftTimesAsync(leagueId);
+        var drafters = (await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{leagueId}/draft-stats")).GetProperty("drafters").GetRawText();
+
+        var snap = await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{leagueId}/snapshot");
+        Assert.Single(snap.GetProperty("skips").EnumerateArray());
+        await RestoreAsync(admin, leagueId, snap);
+
+        Assert.Equal(before, await DraftTimesAsync(leagueId));
+        Assert.Equal(drafters, (await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{leagueId}/draft-stats")).GetProperty("drafters").GetRawText());
+    }
+
+    [Fact]
+    public async Task Restoring_a_snapshot_from_before_pick_times_keeps_the_leagues_own()
+    {
+        var leagueId = await SeedAsync(matchCount: 1, played: 1);
+        await TimeTheDraftAsync(leagueId);
+        var admin = await AdminAsync();
+        var before = await DraftTimesAsync(leagueId);
+
+        var snap = JsonNode.Parse(await admin.GetStringAsync($"/api/leagues/{leagueId}/snapshot"))!.AsObject();
+        snap.Remove("skips");
+        foreach (var pick in snap["picks"]!.AsArray())
+        {
+            pick!.AsObject().Remove("madeAt");
+            pick.AsObject().Remove("turnStartedAt");
+        }
+        await RestoreAsync(admin, leagueId, JsonSerializer.SerializeToElement(snap));
+
+        Assert.Equal(before, await DraftTimesAsync(leagueId));
+    }
+
     [Fact]
     public async Task Restore_brings_a_scrims_result_back_unplayed()
     {

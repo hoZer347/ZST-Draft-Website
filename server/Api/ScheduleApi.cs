@@ -12,10 +12,12 @@ public record SubmitReplayRequest(string ReplayUrl);
 public record ShowdownReportRequest(string Log, string? P1Export = null, string? P2Export = null);
 
 // Shapes of a season snapshot (see the GET .../snapshot endpoint), for restoring one.
-public record SnapshotDto(SnapTeam[] Teams, SnapPick[] Picks, SnapMatch[] Matches);
+public record SnapshotDto(SnapTeam[] Teams, SnapPick[] Picks, SnapMatch[] Matches, SnapSkip[]? Skips = null);
 public record SnapTeam(int Id, string CoachId, string CoachName, int? PlayoffSeed = null);
 public record SnapPick(int TeamId, int PickNumber, string Tier, string? TeraType, string Pokemon, string? Sprite, int DexNumber,
-    string? OtherOptions = null, bool WasAutoPick = false, bool WasReroll = false, DateTimeOffset? ReplacedAt = null);
+    string? OtherOptions = null, bool WasAutoPick = false, bool WasReroll = false, DateTimeOffset? ReplacedAt = null,
+    DateTimeOffset? MadeAt = null, DateTimeOffset? TurnStartedAt = null);
+public record SnapSkip(int TeamId, int AfterPickNumber, bool WasAuto, string? OtherOptions, DateTimeOffset MadeAt, DateTimeOffset? TurnStartedAt);
 public record SnapMatch(
     int Id, int Week, DateTimeOffset? ScheduledFor, int HomeTeamId, int AwayTeamId,
     string Result, int? HomeScore, int? AwayScore, string? ReplayUrl, string? ReplayLog,
@@ -219,7 +221,7 @@ public static class ScheduleApi
         });
 
         // A snapshot of the season so far, for archiving/backup: every team's draft
-        // picks, and every match's stored replay + captured team builds. Admin-only;
+        // picks and skips, and every match's stored replay + captured team builds. Admin-only;
         // the client downloads it as a JSON file, named by the optional label.
         api.MapGet("/leagues/{leagueId:int}/snapshot", async (
             int leagueId, string? label, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
@@ -230,7 +232,7 @@ public static class ScheduleApi
         });
 
         // Restore a season from a snapshot (the JSON the GET above produced). Admin-only.
-        // Wipes the target league, then rebuilds its teams, draft picks, schedule and
+        // Wipes the target league, then rebuilds its teams, draft picks and skips, schedule and
         // recorded results, re-applying standings + per-mon stats from each stored log,
         // so the restored season is identical to the captured one. Team/match ids are
         // reassigned, so a stored local replay link is re-pointed at the new match id.
@@ -244,6 +246,20 @@ public static class ScheduleApi
             if (league.Imported) return Results.Conflict(new { error = Seasons.ImportedError });
             var draft = await db.Drafts.FirstOrDefaultAsync(d => d.LeagueId == leagueId, ct);
             if (draft is null) return Results.BadRequest(new { error = "League has no draft to restore into." });
+
+            // A snapshot from before picks carried their times and skips were saved keeps
+            // the league's own, matched by pick number and coach.
+            var priorTimes = (await db.Picks.Where(p => p.DraftId == draft.Id)
+                    .Select(p => new { p.PickNumber, p.WasReroll, p.MadeAt, p.TurnStartedAt }).ToListAsync(ct))
+                .GroupBy(p => (p.PickNumber, p.WasReroll))
+                .ToDictionary(g => g.Key, g => g.First());
+            var snapTeamByCoach = snap.Teams.GroupBy(t => t.CoachId).ToDictionary(g => g.Key, g => g.First().Id);
+            var skips = snap.Skips ?? (await db.DraftSkips.Where(s => s.DraftId == draft.Id)
+                    .Select(s => new { s.Team.CoachId, s.AfterPickNumber, s.WasAuto, s.OtherOptions, s.MadeAt, s.TurnStartedAt })
+                    .ToListAsync(ct))
+                .Where(s => snapTeamByCoach.ContainsKey(s.CoachId))
+                .Select(s => new SnapSkip(snapTeamByCoach[s.CoachId], s.AfterPickNumber, s.WasAuto, s.OtherOptions, s.MadeAt, s.TurnStartedAt))
+                .ToArray();
 
             // ── reset the league (same shape as an abort) ──
             await ResetSeasonAsync(db, leagueId, draft.Id, ct);
@@ -286,16 +302,29 @@ public static class ScheduleApi
                     : byName.TryGetValue(p.Pokemon, out var e2) ? e2
                     : byDex.TryGetValue(p.DexNumber, out var e3) ? e3 : null;
                 if (entry is null) { missedPicks++; continue; }
-                db.Picks.Add(new Pick
+                var prior = priorTimes.GetValueOrDefault((p.PickNumber, p.WasReroll));
+                var pick = new Pick
                 {
                     DraftId = draft.Id, TeamId = team.Id, PickNumber = p.PickNumber,
                     Tier = Enum.TryParse<Tier>(p.Tier, out var tier) ? tier : entry.Tier,
                     TeraType = p.TeraType, PokemonEntryId = entry.Id,
                     OtherOptions = p.OtherOptions, WasAutoPick = p.WasAutoPick,
                     WasReroll = p.WasReroll, ReplacedAt = p.ReplacedAt,
-                });
+                    TurnStartedAt = p.MadeAt is null ? prior?.TurnStartedAt : p.TurnStartedAt,
+                };
+                if ((p.MadeAt ?? prior?.MadeAt) is { } madeAt) pick.MadeAt = madeAt;
+                db.Picks.Add(pick);
                 if (p.ReplacedAt is null) entry.DraftedByTeamId = team.Id;
                 matchedPicks++;
+            }
+            foreach (var s in skips)
+            {
+                if (!teamMap.TryGetValue(s.TeamId, out var team)) continue;
+                db.DraftSkips.Add(new DraftSkip
+                {
+                    DraftId = draft.Id, TeamId = team.Id, AfterPickNumber = s.AfterPickNumber, WasAuto = s.WasAuto,
+                    OtherOptions = s.OtherOptions, MadeAt = s.MadeAt, TurnStartedAt = s.TurnStartedAt,
+                });
             }
             await db.SaveChangesAsync(ct); // picks exist before stats resolve mon -> pick
 
@@ -355,7 +384,7 @@ public static class ScheduleApi
 
             // The restored season is a finished draft.
             draft.State = DraftState.Complete;
-            draft.PickDeadline = null;
+            DraftEngine.StopClock(draft);
             draft.CurrentIndex = 0;
 
             await db.SaveChangesAsync(ct);
