@@ -61,3 +61,21 @@ test('a saved Ruleset tab from an admin session does not open for a coach', () =
   assert.equal(view.$('view-ruleset').hidden, true);
   assert.equal(view.$('view-draft').hidden, false);
 });
+
+test('the Teambuilder tab carries an external-link icon named for screen readers', () => {
+  const builder = tab(rulesetPage(), 'teambuilder');
+  const icon = builder.querySelector('svg');
+
+  assert.ok(icon, 'the tab has an icon');
+  assert.equal(icon.classList.contains('tab-external'), true);
+  assert.equal(icon.getAttribute('role'), 'img');
+  assert.equal(icon.getAttribute('aria-label'), '(opens in a new tab)');
+  assert.equal(builder.textContent, 'Teambuilder');
+});
+
+test('no other tab carries the external-link icon', () => {
+  const view = rulesetPage();
+
+  const marked = view.page.document.querySelectorAll('.tab-external').map((icon) => icon.closest('.tab').dataset.view);
+  assert.deepEqual(marked, ['teambuilder']);
+});

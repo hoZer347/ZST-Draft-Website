@@ -221,6 +221,7 @@ main {
 }
 .tab:hover { color: var(--text); background: var(--bg); }
 .tab.active { color: #fff; background: var(--accent); }
+.tab-external { margin-left: 4px; vertical-align: -1px; opacity: 0.75; }
 /* Splits the season's tabs from the informational ones. */
 .tab-divider { align-self: stretch; width: 1px; margin: 3px 6px; background: var(--line); }
 /* Too narrow for both groups on one row: the info tabs go below the season's, without the divider. */
