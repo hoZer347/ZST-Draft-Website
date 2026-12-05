@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DraftLeague.Web.Tests;
 
 /// <summary>
-/// /sprites/gen5/{slug}.png serves Showdown's sprites from disk, asking their CDN
+/// /sprites/pokemon/{slug} serves Showdown's sprites from disk, asking their CDN
 /// for each one at most once, against a stub CDN that counts what it was asked.
 /// Each app gets its own cache folder, and each test its own pool sprites.
 /// </summary>
@@ -62,13 +62,58 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
         }
     }
 
+    // Answers each CDN path from a table (anything else is a 404) and records every request.
+    private sealed class RoutedCdn(Dictionary<string, Func<HttpRequestMessage, HttpResponseMessage>> routes) : HttpMessageHandler
+    {
+        public readonly ConcurrentQueue<HttpRequestMessage> Requests = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+        {
+            Requests.Enqueue(req);
+            return Task.FromResult(routes.TryGetValue(req.RequestUri!.AbsolutePath, out var route)
+                ? route(req)
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    private static HttpResponseMessage Image(byte[] bytes, DateTimeOffset lastModified)
+    {
+        var content = new ByteArrayContent(bytes);
+        content.Headers.LastModified = lastModified;
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
+
+    private static readonly byte[] Gif = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2];
+    private static readonly byte[] RedrawnPng = [0x89, 0x50, 0x4E, 0x47, 9, 9, 9];
+    private static readonly DateTimeOffset Cached = new(2024, 1, 2, 3, 4, 5, TimeSpan.Zero);
+    private static readonly DateTimeOffset Redrawn = new(2026, 6, 7, 8, 9, 10, TimeSpan.Zero);
+
+    private static string NewCacheDir(DraftLeagueFactory factory) =>
+        Path.Combine(factory.SpriteDir, Guid.NewGuid().ToString("N"));
+
+    private static void Seed(string dir, string file, byte[] bytes)
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, file);
+        File.WriteAllBytes(path, bytes);
+        File.SetLastWriteTimeUtc(path, Cached.UtcDateTime);
+    }
+
     private WebApplicationFactory<Program> With(StubCdn cdn, bool warm = false, BeforeSpriteQuery? interceptor = null) =>
+        With((HttpMessageHandler)cdn, NewCacheDir(factory), warm, interceptor);
+
+    private WebApplicationFactory<Program> With(
+        HttpMessageHandler cdn,
+        string cacheDir,
+        bool warm = false,
+        BeforeSpriteQuery? interceptor = null
+    ) =>
         factory.WithWebHostBuilder(b =>
         {
             b.ConfigureAppConfiguration(c => c.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Sprites:Warm"] = warm.ToString(),
-                ["Sprites:CacheDir"] = Path.Combine(factory.SpriteDir, Guid.NewGuid().ToString("N")),
+                ["Sprites:CacheDir"] = cacheDir,
             }));
             b.ConfigureTestServices(s =>
             {
@@ -97,14 +142,14 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
 
         foreach (var _ in new[] { 1, 2 })
         {
-            var res = await client.GetAsync("/sprites/gen5/test-once.png");
+            var res = await client.GetAsync("/sprites/pokemon/test-once");
             Assert.Equal(HttpStatusCode.OK, res.StatusCode);
             Assert.Equal("image/png", res.Content.Headers.ContentType?.MediaType);
             Assert.NotNull(res.Headers.CacheControl?.MaxAge);
             Assert.Equal(Png, await res.Content.ReadAsByteArrayAsync());
         }
         Assert.Equal(1, cdn.Asked["test-once"]);
-        Assert.True(File.Exists(app.Services.GetRequiredService<SpriteCache>().PathOf("test-once")));
+        Assert.True(app.Services.GetRequiredService<SpriteCache>().PathOf("test-once") != null);
     }
 
     [Fact]
@@ -115,11 +160,11 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
         await AddToPoolAsync(app, "test-missing");
         var client = app.CreateClient();
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/sprites/gen5/test-missing.png")).StatusCode);
-        var again = await client.GetAsync("/sprites/gen5/test-missing.png");
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/sprites/pokemon/test-missing")).StatusCode);
+        var again = await client.GetAsync("/sprites/pokemon/test-missing");
         Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
         Assert.True(again.Headers.CacheControl?.NoStore);
-        Assert.Equal(1, cdn.Asked["test-missing"]);
+        Assert.Equal(2, cdn.Asked["test-missing"]);
     }
 
     [Fact]
@@ -130,12 +175,12 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
         await AddToPoolAsync(app, "test-down");
         var client = app.CreateClient();
 
-        Assert.Equal(HttpStatusCode.BadGateway, (await client.GetAsync("/sprites/gen5/test-down.png")).StatusCode);
-        var again = await client.GetAsync("/sprites/gen5/test-down.png");
+        Assert.Equal(HttpStatusCode.BadGateway, (await client.GetAsync("/sprites/pokemon/test-down")).StatusCode);
+        var again = await client.GetAsync("/sprites/pokemon/test-down");
         Assert.Equal(HttpStatusCode.BadGateway, again.StatusCode);
         Assert.True(again.Headers.CacheControl?.NoStore);
         Assert.Equal(2, cdn.Asked["test-down"]);
-        var dir = Path.GetDirectoryName(app.Services.GetRequiredService<SpriteCache>().PathOf("test-down"))!;
+        var dir = app.Services.GetRequiredService<SpriteCache>().Dir;
         Assert.False(Directory.Exists(dir) && Directory.EnumerateFiles(dir).Any());
     }
 
@@ -148,7 +193,7 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
         var client = app.CreateClient();
 
         var all = await Task.WhenAll(Enumerable.Range(0, Concurrent)
-            .Select(_ => client.GetAsync("/sprites/gen5/test-shared.png")));
+            .Select(_ => client.GetAsync("/sprites/pokemon/test-shared")));
         Assert.All(all, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         Assert.Equal(1, cdn.Asked["test-shared"]);
     }
@@ -169,7 +214,7 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
 
         interceptor.Arm(() => cache.EnsureAsync(slug, CancellationToken.None));
         Assert.Equal(onDisk, await cache.EnsureAsync(slug, CancellationToken.None));
-        Assert.Equal(1, cdn.Asked[slug]);
+        Assert.Equal(status == HttpStatusCode.OK ? 1 : 2, cdn.Asked[slug]);
     }
 
     [Fact]
@@ -180,15 +225,15 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
         await AddToPoolAsync(app, "testmon-megax");
         var client = app.CreateClient();
 
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/sprites/gen5/testmon.png")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/sprites/gen5/test-unknown.png")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/sprites/pokemon/testmon")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/sprites/pokemon/test-unknown")).StatusCode);
         Assert.Equal(["testmon"], cdn.Asked.Keys);
     }
 
     [Theory]
-    [InlineData("/sprites/gen5/Pikachu.png")]
-    [InlineData("/sprites/gen5/..%2F..%2Fappsettings.png")]
-    [InlineData("/sprites/gen5/a.b.png")]
+    [InlineData("/sprites/pokemon/Pikachu")]
+    [InlineData("/sprites/pokemon/..%2F..%2Fappsettings")]
+    [InlineData("/sprites/pokemon/a.b")]
     public async Task A_slug_outside_lowercase_letters_digits_and_dashes_is_refused(string url)
     {
         var cdn = new StubCdn();
@@ -213,6 +258,72 @@ public class SpriteCacheTests(DraftLeagueFactory factory) : IClassFixture<DraftL
             .Select(p => p.Sprite).Distinct().ToListAsync())
             .Where(s => s != null && SpriteCache.IsSlug(s)).ToList();
         Assert.NotEmpty(slugs);
-        Assert.All(slugs, s => Assert.True(File.Exists(cache.PathOf(s!)), s));
+        Assert.All(slugs, s => Assert.NotNull(cache.PathOf(s!)));
+    }
+
+    [Fact]
+    public async Task A_mon_with_no_gen5_png_is_served_its_animated_gif()
+    {
+        var cdn = new RoutedCdn(new()
+        {
+            ["/sprites/ani/test-gifonly.gif"] = _ => Image(Gif, Redrawn),
+        });
+        await using var app = With(cdn, NewCacheDir(factory));
+        await AddToPoolAsync(app, "test-gifonly");
+
+        var res = await app.CreateClient().GetAsync("/sprites/pokemon/test-gifonly");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("image/gif", res.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(Redrawn, res.Content.Headers.LastModified);
+        Assert.Equal(Gif, await res.Content.ReadAsByteArrayAsync());
+        Assert.Equal(
+            ["/sprites/gen5/test-gifonly.png", "/sprites/ani/test-gifonly.gif"],
+            cdn.Requests.Select(r => r.RequestUri!.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task Warm_revalidates_keeping_unchanged_sprites_and_replacing_redrawn_ones()
+    {
+        await using (var seeder = With(new StubCdn(), NewCacheDir(factory)))
+            await AddToPoolAsync(seeder, "test-unchanged", "test-redrawn", "test-nowpng");
+        var dir = NewCacheDir(factory);
+        Seed(dir, "test-unchanged.png", Png);
+        Seed(dir, "test-redrawn.png", Png);
+        Seed(dir, "test-nowpng.gif", Gif);
+        var cdn = new RoutedCdn(new()
+        {
+            ["/sprites/gen5/test-unchanged.png"] = req => req.Headers.IfModifiedSince == Cached
+                ? new HttpResponseMessage(HttpStatusCode.NotModified)
+                : Image(RedrawnPng, Redrawn),
+            ["/sprites/gen5/test-redrawn.png"] = _ => Image(RedrawnPng, Redrawn),
+            ["/sprites/gen5/test-nowpng.png"] = _ => Image(RedrawnPng, Redrawn),
+        });
+
+        await using var app = With(cdn, dir, warm: true);
+        await app.Services.GetRequiredService<SpriteCache>().ExecuteTask!;
+
+        Assert.Equal(Png, File.ReadAllBytes(Path.Combine(dir, "test-unchanged.png")));
+        Assert.Equal(Cached.UtcDateTime, File.GetLastWriteTimeUtc(Path.Combine(dir, "test-unchanged.png")));
+        Assert.Equal(RedrawnPng, File.ReadAllBytes(Path.Combine(dir, "test-redrawn.png")));
+        Assert.Equal(Redrawn.UtcDateTime, File.GetLastWriteTimeUtc(Path.Combine(dir, "test-redrawn.png")));
+        Assert.Equal(RedrawnPng, File.ReadAllBytes(Path.Combine(dir, "test-nowpng.png")));
+        Assert.False(File.Exists(Path.Combine(dir, "test-nowpng.gif")));
+        Assert.Null(cdn.Requests.Single(r => r.RequestUri!.AbsolutePath == "/sprites/gen5/test-nowpng.png").Headers.IfModifiedSince);
+    }
+
+    [Fact]
+    public async Task Warm_keeps_a_cached_sprite_Showdown_no_longer_serves()
+    {
+        await using (var seeder = With(new StubCdn(), NewCacheDir(factory)))
+            await AddToPoolAsync(seeder, "test-gone");
+        var dir = NewCacheDir(factory);
+        Seed(dir, "test-gone.png", Png);
+
+        await using var app = With(new RoutedCdn(new()), dir, warm: true);
+        var cache = app.Services.GetRequiredService<SpriteCache>();
+        await cache.ExecuteTask!;
+
+        Assert.Equal(Path.Combine(cache.Dir, "test-gone.png"), cache.PathOf("test-gone"));
+        Assert.Equal(Png, File.ReadAllBytes(Path.Combine(dir, "test-gone.png")));
     }
 }

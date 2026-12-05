@@ -8,7 +8,7 @@ const { spriteUrl, showdownDirect, serebiiMega, baseGen5Slug, spriteChain } = re
 // chain, so an icon can never render broken/missing (the M-Barbaracle-in-the-
 // Schedule regression, where a row without a dex had no fallback at all).
 
-const GEN5 = (s) => `/sprites/gen5/${s}.png`;
+const GEN5 = (s) => `/sprites/pokemon/${s}`;
 const POKEAPI = (d) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${d}.png`;
 
 test('the chain is never empty, even for a mon with no dex (the missing-icon bug)', () => {

@@ -32,7 +32,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const SHOWDOWN_GEN5 = (slug) => `${globalThis.DRAFT_CONFIG?.apiBase ?? ''}/sprites/gen5/${slug}.png`;
+  const LOCAL_SPRITE = (slug) => `${globalThis.DRAFT_CONFIG?.apiBase ?? ''}/sprites/pokemon/${slug}`;
   const SHOWDOWN_CDN = (slug) => `https://play.pokemonshowdown.com/sprites/gen5/${slug}.png`;
   const POKEAPI = (dex) => `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dex}.png`;
 
@@ -50,7 +50,7 @@
       ? POKEAPI(dexOf(mon))
       : /^https?:\/\//.test(mon.sprite)
         ? mon.sprite
-        : SHOWDOWN_GEN5(mon.sprite);
+        : LOCAL_SPRITE(mon.sprite);
 
   // The mon's own gen-5 sprite straight from Showdown's CDN, or null when the
   // sprite field holds no slug.
@@ -83,7 +83,7 @@
     const slug = mon.sprite || '';
     if (!slug || /^https?:\/\//.test(slug)) return null;
     const base = slug.replace(/-mega[xyz]?$/i, '');
-    return base === slug ? null : SHOWDOWN_GEN5(base);
+    return base === slug ? null : LOCAL_SPRITE(base);
   }
 
   // The ordered, de-duplicated, always-non-empty list of URLs to try for a mon's

@@ -122,7 +122,7 @@ public static class BuildPageRenderer
         string.IsNullOrEmpty(slug)
             ? (dex is int d ? $"https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/{d}.png" : "")
             : Regex.IsMatch(slug, "^https?://", RegexOptions.IgnoreCase) ? slug
-            : $"/sprites/gen5/{slug}.png";
+            : $"/sprites/pokemon/{slug}";
 
     /// <summary>The slug's gen-5 sprite straight from Showdown's CDN (web/sprite.js showdownDirect).</summary>
     private static string? ShowdownDirect(string? slug) =>
