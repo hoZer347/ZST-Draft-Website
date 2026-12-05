@@ -526,6 +526,7 @@ public sealed class SeasonHistoryImporter(
                 DraftId = draft.Id,
                 Position = position,
                 TeamId = teams[file.Draft.Slots[position]].Id,
+                Done = true,
             });
 
         foreach (var pick in file.Draft.Picks)

@@ -206,18 +206,12 @@ public class Draft
     /// </summary>
     public List<DraftSlot> Order { get; set; } = [];
 
-    /// <summary>Index into Order of the pick currently on the clock.</summary>
+    /// <summary>Lowest position in Order not yet done, or Order.Count when none is left.</summary>
     public int CurrentIndex { get; set; }
 
-    /// <summary>When the current pick's clock expires. Null when not running.</summary>
-    public DateTimeOffset? PickDeadline { get; set; }
-
-    /// <summary>When the coach now on the clock went on it. Null when not running.</summary>
-    public DateTimeOffset? TurnStartedAt { get; set; }
-
     /// <summary>
-    /// Options offered for the pick currently on the clock, cached so a
-    /// refresh cannot reroll them. Cleared on every advance/rollback.
+    /// The mons saved for the two held positions, cached so a refresh cannot reroll
+    /// them. A position's rows go when its turn ends.
     /// </summary>
     public List<OfferedOption> Offered { get; set; } = [];
 
@@ -258,19 +252,40 @@ public class DraftSlot
     public int Position { get; set; }
     public int TeamId { get; set; }
     public Team Team { get; set; } = null!;
+
+    /// <summary>True once this turn was picked, skipped or passed over.</summary>
+    public bool Done { get; set; }
+
+    /// <summary>True while this position is in the window of two and has a saved set.</summary>
+    public bool Held { get; set; }
+
+    /// <summary>When this turn went on the clock. Null while it is not active.</summary>
+    public DateTimeOffset? TurnStartedAt { get; set; }
+
+    /// <summary>When this turn's clock expires. Null while it is not active.</summary>
+    public DateTimeOffset? PickDeadline { get; set; }
 }
 
-/// <summary>A pokemon currently offered to the coach on the clock.</summary>
+/// <summary>A pokemon saved for one held turn, shown to them once they open its tier.</summary>
 public class OfferedOption
 {
     public int Id { get; set; }
     public int DraftId { get; set; }
     public Draft Draft { get; set; } = null!;
 
+    public int TeamId { get; set; }
+    public Team Team { get; set; } = null!;
+
+    /// <summary>The order position whose set this mon belongs to.</summary>
+    public int Position { get; set; }
+
     public int PokemonEntryId { get; set; }
     public PokemonEntry PokemonEntry { get; set; } = null!;
 
     public Tier Tier { get; set; }
+
+    /// <summary>True once the team opened this option's tier and can see it.</summary>
+    public bool Revealed { get; set; }
 
     /// <summary>
     /// The Tera type rolled for this option, C tier only, null otherwise. It's
@@ -288,6 +303,9 @@ public class Pick
     public Draft Draft { get; set; } = null!;
 
     public int PickNumber { get; set; }
+
+    /// <summary>The order position this turn was, so a rollback reopens it. Null for older picks.</summary>
+    public int? Position { get; set; }
 
     public int TeamId { get; set; }
     public Team Team { get; set; } = null!;
@@ -416,6 +434,9 @@ public class DraftSkip
     /// <summary>How many picks had been made when this skip happened. The feed
     /// slots the skip in right after the pick with this number.</summary>
     public int AfterPickNumber { get; set; }
+
+    /// <summary>The order position this turn was. Null for older skips.</summary>
+    public int? Position { get; set; }
 
     /// <summary>True when the engine passed the turn (no eligible pokemon left for
     /// the team), rather than a coach voluntarily spending a skip token.</summary>

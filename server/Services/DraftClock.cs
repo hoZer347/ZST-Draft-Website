@@ -21,7 +21,7 @@ public class DraftClock(IServiceScopeFactory scopes, ILogger<DraftClock> log) : 
     private static readonly int[] WarnAt = [60, 15];
 
     /// <summary>Drafts already warned at a given mark, so we warn once per pick.</summary>
-    private readonly HashSet<(int DraftId, int PickIndex, int Mark)> _warned = [];
+    private readonly HashSet<(int DraftId, int Position, int Mark)> _warned = [];
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -53,52 +53,41 @@ public class DraftClock(IServiceScopeFactory scopes, ILogger<DraftClock> log) : 
 
         var now = DateTimeOffset.UtcNow;
 
-        var live = await db.Drafts
-            .Where(d => d.State == DraftState.Running && d.PickDeadline != null)
-            .Select(d => new { d.Id, d.CurrentIndex, d.PickDeadline })
+        var live = await db.DraftSlots
+            .Where(s => s.PickDeadline != null && !s.Done
+                        && db.Drafts.Any(d => d.Id == s.DraftId && d.State == DraftState.Running))
+            .Select(s => new { s.DraftId, s.Position, s.TeamId, s.PickDeadline })
             .ToListAsync(ct);
 
-        foreach (var d in live)
+        var drained = new HashSet<int>();
+        foreach (var s in live)
         {
-            var remaining = (int)Math.Ceiling((d.PickDeadline!.Value - now).TotalSeconds);
+            if (drained.Contains(s.DraftId)) continue;
+            var remaining = (int)Math.Ceiling((s.PickDeadline!.Value - now).TotalSeconds);
 
             if (remaining <= 0)
             {
-                _warned.RemoveWhere(w => w.DraftId == d.Id);
+                drained.Add(s.DraftId);
+                _warned.RemoveWhere(w => w.DraftId == s.DraftId);
 
-                // Drain every already-expired pick in this one sweep, rather than
-                // one per 1s tick. With a normal timeout the next pick's deadline
-                // lands in the future and the loop stops after a single auto-pick;
-                // with a ~0 timeout each new deadline is already past, so the whole
-                // draft fast-forwards to completion here (simulating a quick draft).
-                // The guard is a backstop against an unexpected non-advancing state.
+                // Drain every already-expired turn of this draft in this one sweep,
+                // rather than one per 1s tick. With a normal timeout the next turn's
+                // deadline lands in the future and the loop stops after a single
+                // auto-pick; with a ~0 timeout each new deadline is already past, so
+                // the whole draft fast-forwards to completion here (simulating a
+                // quick draft). The guard is a backstop against an unexpected
+                // non-advancing state.
                 for (var guard = 0; guard < 2000; guard++)
-                {
-                    var r = await engine.AutoPickAsync(d.Id, ct);
-                    if (!r.Ok) break; // draft complete, paused, or errored
-
-                    var next = await db.Drafts
-                        .Where(x => x.Id == d.Id && x.State == DraftState.Running)
-                        .Select(x => x.PickDeadline)
-                        .FirstOrDefaultAsync(ct);
-                    if (next is null || next.Value > DateTimeOffset.UtcNow) break; // caught up
-                }
+                    if (!(await engine.AutoPickExpiredAsync(s.DraftId, ct)).Ok)
+                        break;
                 continue;
             }
 
             foreach (var mark in WarnAt)
             {
                 if (remaining != mark) continue;
-                var key = (d.Id, d.CurrentIndex, mark);
-                if (!_warned.Add(key)) continue;
-
-                var teamId = await db.DraftSlots
-                    .Where(s => s.DraftId == d.Id && s.Position == d.CurrentIndex)
-                    .Select(s => (int?)s.TeamId)
-                    .FirstOrDefaultAsync(ct);
-
-                if (teamId is not null)
-                    await notifier.TurnWarningAsync(d.Id, teamId.Value, mark, ct);
+                if (!_warned.Add((s.DraftId, s.Position, mark))) continue;
+                await notifier.TurnWarningAsync(s.DraftId, s.TeamId, mark, ct);
             }
         }
     }

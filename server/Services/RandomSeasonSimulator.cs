@@ -126,15 +126,16 @@ public class RandomSeasonSimulator(
         var maxSteps = teamCount * (quota.Values.Sum() + DraftEngine.MaxSkipsPerTeam) + teamCount + 10;
         for (var step = 0; step < maxSteps; step++)
         {
-            var st = await db.Drafts.AsNoTracking()
+            var state = await db.Drafts.AsNoTracking()
                 .Where(d => d.Id == draftId)
-                .Select(d => new { d.State, d.CurrentIndex }).FirstAsync(ct);
-            if (st.State != DraftState.Running) break;
+                .Select(d => d.State).FirstAsync(ct);
+            if (state != DraftState.Running) break;
 
-            var onClock = await db.DraftSlots.AsNoTracking()
-                .Where(s => s.DraftId == draftId && s.Position == st.CurrentIndex)
-                .Select(s => (int?)s.TeamId).FirstOrDefaultAsync(ct);
-            if (onClock is null) break;
+            var onClockTeams = await db.DraftSlots.AsNoTracking()
+                .Where(s => s.DraftId == draftId && s.Held && !s.Done && s.TurnStartedAt != null)
+                .Select(s => s.TeamId).ToListAsync(ct);
+            if (onClockTeams.Count == 0) break;
+            var onClock = onClockTeams[rng.Next(onClockTeams.Count)];
 
             // Tiers this team still owes: quota minus what it's already drafted.
             var used = (await db.Picks.AsNoTracking()
@@ -143,12 +144,12 @@ public class RandomSeasonSimulator(
                 .GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
             var owed = quota.Where(kv => kv.Value - used.GetValueOrDefault(kv.Key) > 0)
                 .Select(kv => kv.Key).ToList();
-            if (owed.Count == 0) { await engine.AutoPickAsync(draftId, ct, preferSkip: false); continue; }
+            if (owed.Count == 0) { await engine.AutoPickAsync(draftId, onClock, ct, preferSkip: false); continue; }
 
             // "Press" a random owed tier.
             var tier = owed[rng.Next(owed.Count)];
-            var offer = await engine.OfferOptionsAsync(draftId, onClock.Value, tier, ct);
-            if (!offer.Ok) { await engine.AutoPickAsync(draftId, ct, preferSkip: false); continue; }
+            var offer = await engine.OfferOptionsAsync(draftId, onClock, tier, ct);
+            if (!offer.Ok) { await engine.AutoPickAsync(draftId, onClock, ct, preferSkip: false); continue; }
 
             var skipsLeft = await db.Teams.AsNoTracking()
                 .Where(t => t.Id == onClock).Select(t => t.SkipsRemaining).FirstAsync(ct);
@@ -159,22 +160,23 @@ public class RandomSeasonSimulator(
             // else auto-picks. Either way the skip/pick carries the offered set.
             if (roll < AutoLapsePercent)
             {
-                await engine.AutoPickAsync(draftId, ct, preferSkip: true);
+                await engine.AutoPickAsync(draftId, onClock, ct, preferSkip: true);
                 continue;
             }
             // Voluntary skip: "press" the skip button after the tier's open, so the
             // engine's skip carries the full offered set.
             if (skipsLeft > 0 && roll < AutoLapsePercent + VoluntarySkipPercent)
             {
-                await engine.SkipPickAsync(draftId, onClock.Value, ct);
+                await engine.SkipPickAsync(draftId, onClock, ct);
                 continue;
             }
             // Otherwise pick a random offered option.
             var offered = await db.OfferedOptions.AsNoTracking()
-                .Where(o => o.DraftId == draftId).Select(o => o.PokemonEntryId).ToListAsync(ct);
-            if (offered.Count == 0) { await engine.AutoPickAsync(draftId, ct, preferSkip: false); continue; }
-            if (!(await engine.MakePickAsync(draftId, onClock.Value, offered[rng.Next(offered.Count)], ct)).Ok)
-                await engine.AutoPickAsync(draftId, ct, preferSkip: false);
+                .Where(o => o.DraftId == draftId && o.TeamId == onClock && o.Revealed)
+                .Select(o => o.PokemonEntryId).ToListAsync(ct);
+            if (offered.Count == 0) { await engine.AutoPickAsync(draftId, onClock, ct, preferSkip: false); continue; }
+            if (!(await engine.MakePickAsync(draftId, onClock, offered[rng.Next(offered.Count)], ct)).Ok)
+                await engine.AutoPickAsync(draftId, onClock, ct, preferSkip: false);
         }
 
         // ── battles: real headless Showdown games off random teams (the one allowed

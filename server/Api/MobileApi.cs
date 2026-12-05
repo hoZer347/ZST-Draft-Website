@@ -311,7 +311,7 @@ public static class MobileApi
         });
 
         // Readable by any signed-in user: a draft is public within the league,
-        // and the offered options only exist for whoever is on the clock.
+        // and only the options a coach on the clock has opened are shown.
         api.MapGet("/drafts/{draftId:int}", async (int draftId, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
         {
             var draft = await db.Drafts
@@ -329,7 +329,16 @@ public static class MobileApi
 
             if (draft is null) return Results.NotFound();
 
-            var onClock = draft.Order.FirstOrDefault(s => s.Position == draft.CurrentIndex)?.TeamId;
+            var now = DateTimeOffset.UtcNow;
+            // The held turns (up to two, in pick order). A team's earliest one runs a
+            // clock; a later one of the same team waits with a null countdown.
+            var held = draft.State == DraftState.Running
+                ? draft.Order.Where(s => s.Held && !s.Done).OrderBy(s => s.Position).ToList()
+                : [];
+            int? SecondsLeft(DraftSlot s) => s.PickDeadline is null
+                ? null
+                : Math.Max(0, (int)Math.Ceiling((s.PickDeadline.Value - now).TotalSeconds));
+            var onClock = held.FirstOrDefault()?.TeamId;
             // The caller's own team, resolved server-side: teams are created at
             // Start (after login), so the client's cached session can't know it.
             var myDiscordId = me.DiscordId();
@@ -373,17 +382,36 @@ public static class MobileApi
             {
                 var remaining = draft.League.Teams.ToDictionary(
                     t => t.Id, t => slotsPerRoster - draft.Picks.Count(p => p.TeamId == t.Id));
-                var orderList = draft.Order.OrderBy(s => s.Position).ToList();
-                var count = 0;
-                for (var i = draft.CurrentIndex; i < orderList.Count; i++)
+                if (held.Any(s => s.TurnStartedAt != null && s.TeamId == myTeamId.Value))
+                    picksUntilMyTurn = 0;
+                else
                 {
-                    var tid = orderList[i].TeamId;
-                    if (!remaining.TryGetValue(tid, out var left) || left <= 0) continue; // full: skipped
-                    if (tid == myTeamId.Value) { picksUntilMyTurn = count; break; }
-                    count++;
-                    remaining[tid] = left - 1;
+                    // Two turns run at once, so a coach goes on the clock once a single
+                    // turn is left ahead of them.
+                    var ahead = 0;
+                    foreach (var slot in draft.Order.Where(s => !s.Done).OrderBy(s => s.Position))
+                    {
+                        var tid = slot.TeamId;
+                        if (!remaining.TryGetValue(tid, out var left) || left <= 0) continue; // full: skipped
+                        if (tid == myTeamId.Value) { picksUntilMyTurn = Math.Max(0, ahead - DraftEngine.WindowSize + 1); break; }
+                        ahead++;
+                        remaining[tid] = left - 1;
+                    }
                 }
             }
+
+            object OfferedOf(DraftSlot? slot) => slot is null
+                ? Array.Empty<object>()
+                : draft.Offered
+                    .Where(o => o.Revealed && o.Position == slot.Position)
+                    .Select(o => new
+                    {
+                        o.PokemonEntryId, o.PokemonEntry.Name, o.PokemonEntry.DexNumber,
+                        o.PokemonEntry.Sprite, tier = o.Tier.ToString(), o.TeraType,
+                    })
+                    .ToList();
+            var mySlot = held.FirstOrDefault(s => s.TurnStartedAt != null && s.TeamId == myTeamId);
+            var shownSlot = mySlot ?? held.FirstOrDefault();
 
             return Results.Ok(new
             {
@@ -410,9 +438,13 @@ public static class MobileApi
                     draft.League.SeasonWeeks,
                     ScheduleApi.SingleRoundRobinWeeks(draft.League.Teams.Count > 0 ? draft.League.Teams.Count : readyIds.Count)),
                 pickTimerSeconds = draft.League.PickTimerSeconds,
-                secondsRemaining = draft.PickDeadline is null
-                    ? (int?)null
-                    : Math.Max(0, (int)Math.Ceiling((draft.PickDeadline.Value - DateTimeOffset.UtcNow).TotalSeconds)),
+                secondsRemaining = shownSlot is null ? null : SecondsLeft(shownSlot),
+                onClock = held.Select(s => new
+                {
+                    teamId = s.TeamId, position = s.Position,
+                    secondsRemaining = SecondsLeft(s),
+                    offered = OfferedOf(s),
+                }),
                 // Every team in the league, and how many of each tier they still
                 // owe, the client renders per-team roster columns from this.
                 teams = draft.League.Teams.Select(t => new
@@ -425,11 +457,7 @@ public static class MobileApi
                 // Snake order as a flat list of team ids by position, so the
                 // client can show who's up next.
                 order = draft.Order.OrderBy(s => s.Position).Select(s => s.TeamId),
-                offered = draft.Offered.Select(o => new
-                {
-                    o.PokemonEntryId, o.PokemonEntry.Name, o.PokemonEntry.DexNumber,
-                    o.PokemonEntry.Sprite, tier = o.Tier.ToString(), o.TeraType,
-                }),
+                offered = OfferedOf(shownSlot),
                 // The full pick history (chronological), with enough to render
                 // each mon: the board and the running list both read this.
                 picks = draft.Picks

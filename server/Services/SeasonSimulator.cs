@@ -145,7 +145,7 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         {
             var seq = round % 2 == 0 ? teams : Enumerable.Reverse(teams);
             foreach (var t in seq)
-                db.DraftSlots.Add(new DraftSlot { DraftId = draftId, Position = pos++, TeamId = t.Id });
+                db.DraftSlots.Add(new DraftSlot { DraftId = draftId, Position = pos++, TeamId = t.Id, Done = true });
         }
         draft.CurrentIndex = pos;
         draft.State = DraftState.Complete;

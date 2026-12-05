@@ -411,11 +411,15 @@ if (app.Environment.IsDevelopment())
     // Shortens the clock so auto-pick and warnings can be exercised without
     // sitting through a real five-minute pick. Development only, this would
     // let anyone skip a coach's turn.
-    app.MapPost("/dev/drafts/{id:int}/expire", async (int id, AppDbContext db) =>
+    app.MapPost("/dev/drafts/{id:int}/expire", async (int id, int? teamId, AppDbContext db) =>
     {
         var d = await db.Drafts.FindAsync(id);
         if (d is null) return Results.NotFound();
-        d.PickDeadline = DateTimeOffset.UtcNow.AddSeconds(-1);
+        var running = await db.DraftSlots
+            .Where(s => s.DraftId == id && s.Held && !s.Done && s.PickDeadline != null
+                        && (teamId == null || s.TeamId == teamId))
+            .ToListAsync();
+        foreach (var s in running) s.PickDeadline = DateTimeOffset.UtcNow.AddSeconds(-1);
         await db.SaveChangesAsync();
         return Results.Ok();
     });

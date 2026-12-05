@@ -138,6 +138,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HasIndex(s => new { s.DraftId, s.Position })
             .IsUnique();
 
+        b.Entity<OfferedOption>()
+            .HasIndex(o => new { o.DraftId, o.PokemonEntryId })
+            .IsUnique();
+        b.Entity<OfferedOption>()
+            .HasIndex(o => new { o.DraftId, o.Position });
+
         // A coach readies up for a draft at most once.
         b.Entity<DraftParticipant>()
             .HasIndex(p => new { p.DraftId, p.DiscordId })
