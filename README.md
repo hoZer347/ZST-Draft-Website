@@ -224,6 +224,10 @@ played. Before seeding, the Playoffs tab shows the bracket the current standings
 would make. Playoff games share the Schedule tab's reveal set, and "Show all results"
 opens every hidden one at once.
 
+Each tab, team page and playoff series the user opens is a browser history entry, named
+in the URL as `?tab=<view>&team=<discordId>&series=<round:index>`, so Back and Forward
+step between them and a link or reload opens that view.
+
 **Power rankings.** The Power Rankings tab ranks teams RPI-style
 ([PowerRankings](server/Services/PowerRankings.cs)) over played regular-season games:
 25% win rate, 50% opponents' win rate (excluding their games against the team), 25%
