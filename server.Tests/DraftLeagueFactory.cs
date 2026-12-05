@@ -18,7 +18,9 @@ namespace DraftLeague.Web.Tests;
 /// </summary>
 public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly string _dbPath =
+    /// <summary>This instance's SQLite file, removed on dispose. Set it to an earlier instance's
+    /// file to boot over that data.</summary>
+    public string DbPath { get; init; } =
         Path.Combine(Path.GetTempPath(), $"draftleague-test-{Guid.NewGuid():N}.db");
 
     /// <summary>Where this instance's sprite cache writes, removed with the DB.</summary>
@@ -67,7 +69,7 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
             if (descriptor is not null) services.Remove(descriptor);
 
-            services.AddDbContext<AppDbContext>(o => o.UseSqlite($"Data Source={_dbPath}"));
+            services.AddDbContext<AppDbContext>(o => o.UseSqlite($"Data Source={DbPath}"));
         });
     }
 
@@ -78,7 +80,7 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await DisposeAsync();
         // SQLite pools connections; without this the file is still locked.
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (File.Exists(_dbPath)) File.Delete(_dbPath);
+        if (File.Exists(DbPath)) File.Delete(DbPath);
         if (Directory.Exists(SpriteDir)) Directory.Delete(SpriteDir, recursive: true);
         if (Directory.Exists(DataDir)) Directory.Delete(DataDir, recursive: true);
     }
