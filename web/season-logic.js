@@ -58,6 +58,21 @@
     return oneSeasonPath('/api/tier-shifts', season);
   }
 
+  // The league a season selection shows: the current one, or the past season's own id.
+  function seasonLeagueId(season, currentLeagueId) {
+    return season === CURRENT_SEASON ? currentLeagueId : Number(season);
+  }
+
+  // The teams (coach id and name) of a season selection.
+  function teamsPath(season) {
+    return oneSeasonPath('/api/teams', season);
+  }
+
+  // One coach's roster in a season selection.
+  function teamPath(discordId, season) {
+    return oneSeasonPath(`/api/players/${encodeURIComponent(discordId)}/team`, season);
+  }
+
   // The stats endpoint for a season selection, regular-season and playoff games
   // each in or out. The server's defaults (current season, both in) need no parameters.
   function statsPath({ season, regular, playoffs }) {
@@ -155,7 +170,7 @@
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, statsPath, draftStatsPath,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
     statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
   };
 });

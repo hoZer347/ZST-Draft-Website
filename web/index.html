@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>hoZer's Showdown Throwdown</title>
-  <link rel="icon" href="favicon.ico?v=377">
-  <link rel="stylesheet" href="style.css?v=377">
+  <link rel="icon" href="favicon.ico?v=378">
+  <link rel="stylesheet" href="style.css?v=378">
 </head>
 <body>
   <header>
@@ -19,20 +19,26 @@
     <h1>hoZer's Showdown Throwdown</h1>
     <nav id="tabs" class="tabs" hidden>
       <button class="tab" data-view="scoreboard">Scoreboard</button>
-      <button class="tab" data-view="power">Power Rankings</button>
       <button class="tab active" data-view="draft">Draft</button>
       <button class="tab" data-view="teams">Teams</button>
       <button class="tab" data-view="schedule">Schedule</button>
       <button class="tab" data-view="playoffs">Playoffs</button>
+      <button class="tab" data-view="reroll">Reroll</button>
+      <button class="tab" data-view="teambuilder">Teambuilder</button>
+      <span class="tab-divider" aria-hidden="true"></span>
+      <button class="tab" data-view="power">Power Rankings</button>
       <button class="tab" data-view="stats">Stats</button>
       <button class="tab" data-view="draftstats">Draft Stats</button>
-      <button class="tab" data-view="reroll">Reroll</button>
       <button class="tab" data-view="tierlist">Tier list</button>
       <button class="tab" data-view="tiershifts">Tier Shifts</button>
       <button class="tab" data-view="tiers" hidden>Tiers</button>
-      <button class="tab" data-view="teambuilder">Teambuilder</button>
     </nav>
-    <button id="ready" class="ready-btn" hidden></button>
+    <div class="header-left">
+      <label id="season-pick" class="stats-filter" hidden>Season
+        <select id="season-select"></select>
+      </label>
+      <button id="ready" class="ready-btn" hidden></button>
+    </div>
     <div class="header-right">
       <div id="account" class="account" hidden>
         <img id="avatar" class="avatar" alt="" hidden>
@@ -85,9 +91,6 @@
     <div id="app" hidden>
       <div id="view-draft" class="view layout" hidden>
       <aside class="players card">
-        <label class="stats-filter side-season">Season
-          <select id="draft-filter-season"></select>
-        </label>
         <div class="label">Players</div>
         <ul id="player-list" class="players-list">
           <li class="muted">Loading…</li>
@@ -390,20 +393,20 @@
     </div>
   </main>
 
-  <script src="config.js?v=377"></script>
-  <script src="auth-logic.js?v=377"></script>
-  <script src="auth.js?v=377"></script>
+  <script src="config.js?v=378"></script>
+  <script src="auth-logic.js?v=378"></script>
+  <script src="auth.js?v=378"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <script src="pool-logic.js?v=377"></script>
-  <script src="sprite.js?v=377"></script>
-  <script src="teambuilder.js?v=377"></script>
-  <script src="landing.js?v=377"></script>
-  <script src="reroll.js?v=377"></script>
-  <script src="playoff-logic.js?v=377"></script>
-  <script src="season-logic.js?v=377"></script>
-  <script src="column-order.js?v=377"></script>
-  <script src="tiers-logic.js?v=377"></script>
-  <script src="archive-logic.js?v=377"></script>
-  <script src="app.js?v=377"></script>
+  <script src="pool-logic.js?v=378"></script>
+  <script src="sprite.js?v=378"></script>
+  <script src="teambuilder.js?v=378"></script>
+  <script src="landing.js?v=378"></script>
+  <script src="reroll.js?v=378"></script>
+  <script src="playoff-logic.js?v=378"></script>
+  <script src="season-logic.js?v=378"></script>
+  <script src="column-order.js?v=378"></script>
+  <script src="tiers-logic.js?v=378"></script>
+  <script src="archive-logic.js?v=378"></script>
+  <script src="app.js?v=378"></script>
 </body>
 </html>

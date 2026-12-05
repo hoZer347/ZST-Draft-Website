@@ -7,7 +7,7 @@ const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const LIVE_DRAFT = 1;
 const PAST_DRAFT = 2;
-const SEASON_FILTER = 'draft-filter-season';
+const SEASON_FILTER = 'season-select';
 
 const SEASONS = [
   { id: CURRENT_LEAGUE, name: 'ZST 5', current: true },

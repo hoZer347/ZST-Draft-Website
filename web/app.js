@@ -9,7 +9,7 @@ const el = {
   signinPlayer: $('signin-player'), logout: $('logout'),
   inviteNote: $('invite-note'), browseVisitor: $('browse-visitor'),
   copyInvite: $('copy-invite'), copyInviteMsg: $('copy-invite-msg'),
-  tabs: $('tabs'), ready: $('ready'), playerList: $('player-list'), addDummy: $('add-dummy'),
+  tabs: $('tabs'), seasonPick: $('season-pick'), ready: $('ready'), playerList: $('player-list'), addDummy: $('add-dummy'),
   readyAllDummies: $('ready-all-dummies'),
   navToggle: $('nav-toggle'), navBackdrop: $('nav-backdrop'),
   // draft
@@ -49,6 +49,7 @@ function signedOut() {
   if (el.inviteNote) el.inviteNote.hidden = !Auth.storedInvite();
   el.app.hidden = true;
   el.tabs.hidden = true;
+  el.seasonPick.hidden = true;
   el.ready.hidden = true;
   el.account.hidden = true;
   el.navToggle.hidden = true;
@@ -75,6 +76,7 @@ async function signedIn() {
   el.signin.hidden = true;
   el.app.hidden = false;
   el.tabs.hidden = false;
+  el.seasonPick.hidden = false;
   el.account.hidden = false;
   el.navToggle.hidden = false; // reveal the hamburger (mobile CSS decides if it shows)
   el.username.textContent = user.username;
@@ -159,7 +161,7 @@ async function renderImpersonation(user) {
 
 async function loadPlayers() {
   const list = el.playerList;
-  if (!list || viewingPastDraft()) return;
+  if (!list || viewingPastSeason()) return;
   // Only show the placeholder on a cold load. On a refresh (a broadcast, a
   // deletion) keep the existing rows visible until the new data swaps in, so
   // repeated refreshes don't flash "Loading…".
@@ -178,7 +180,7 @@ async function loadPlayers() {
     list.appendChild(li);
     return;
   }
-  if (viewingPastDraft()) return;
+  if (viewingPastSeason()) return;
 
   if (!players.length) {
     list.innerHTML = '<li class="muted">No players yet.</li>';
@@ -313,7 +315,7 @@ async function removePlayer(p, li) {
 const STAT_ROWS = [['HP', 'hp'], ['Atk', 'atk'], ['Def', 'def'], ['SpA', 'spAtk'], ['SpD', 'spDef'], ['Spe', 'speed']];
 
 let teamPageId = null; // discordId of the team currently open
-// Players with a team this season, for the team-page tab bar. Cached while the
+// Coaches with a team in the viewed season, for the team-page tab bar. Cached while the
 // page is open (switching tabs reuses it) and dropped on close so a reopen picks
 // up any roster change.
 let teamTabPlayers = null;
@@ -322,21 +324,28 @@ let teamTabPlayers = null;
 // pill at the head of the team-page tab bar, opening their team so you can scout it.
 let nextMatchupOpp = null;
 
+async function loadTeamTabs() {
+  if (teamTabPlayers) return teamTabPlayers;
+  const season = viewSeason;
+  let teams = [];
+  try {
+    const res = await Auth.authFetch(teamsPath(season));
+    if (res.ok) teams = await res.json();
+  } catch { /* no tabs */ }
+  if (season === viewSeason) teamTabPlayers = teams;
+  return teams;
+}
+
 // The row of tabs across the top of the team page: a "Next matchup" shortcut (when
 // you have an upcoming game) then one tab per player who has a team, so you can flip
 // between rosters. Highlights the one currently shown.
 async function renderTeamTabs(activeId) {
   const bar = el.teamTabs;
   if (!bar) return;
-  if (!teamTabPlayers) {
-    try {
-      const res = await Auth.authFetch('/api/players');
-      teamTabPlayers = res.ok ? (await res.json()).filter((p) => p.hasTeam) : [];
-    } catch { teamTabPlayers = []; }
-  }
+  const teams = await loadTeamTabs();
   const tabs = [];
-  // Quick-jump to your next opponent's team, when you have one.
-  if (nextMatchupOpp) {
+  // Quick-jump to your next opponent's team, when you have one this season.
+  if (nextMatchupOpp && !viewingPastSeason()) {
     const nb = document.createElement('button');
     nb.type = 'button';
     nb.className = 'team-tab team-tab--next' + (nextMatchupOpp.coachId === activeId ? ' active' : '');
@@ -345,7 +354,7 @@ async function renderTeamTabs(activeId) {
     nb.onclick = () => openTeam(nextMatchupOpp.coachId);
     tabs.push(nb);
   }
-  for (const p of teamTabPlayers) {
+  for (const p of teams) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'team-tab' + (p.discordId === activeId ? ' active' : '');
@@ -359,20 +368,15 @@ async function renderTeamTabs(activeId) {
   bar.hidden = tabs.length === 0;
 }
 
-// The Teams tab opens your own roster. A visitor has none, so it opens the first
-// team in the league instead and the tab bar takes them anywhere from there.
+// The Teams tab opens your own roster in the viewed season. Without one (a visitor,
+// or a season you sat out) it opens the season's first team and the tab bar takes
+// you anywhere from there.
 async function openTeamsTab() {
-  const u = Auth.user();
-  if (u?.discordId) { openTeam(u.discordId); return; }
-
-  if (!teamTabPlayers) {
-    try {
-      const res = await Auth.authFetch('/api/players');
-      teamTabPlayers = res.ok ? (await res.json()).filter((p) => p.hasTeam) : [];
-    } catch { teamTabPlayers = []; }
-  }
-  const first = teamTabPlayers[0];
-  if (first) { openTeam(first.discordId); return; }
+  teamTabPlayers = null; // the season may have changed since the tabs were loaded
+  const teams = await loadTeamTabs();
+  const me = Auth.user()?.discordId;
+  const target = teams.find((t) => t.discordId === me) ?? teams[0];
+  if (target) { openTeam(target.discordId); return; }
 
   // Nobody has a roster yet. Say so, rather than letting the click do nothing.
   teamPageId = null;
@@ -387,11 +391,11 @@ async function openTeamsTab() {
 async function refreshNextMatchup() {
   nextMatchupOpp = null;
   if (leagueId != null) {
-    let data = scheduleData;
+    let data = currentSchedule;
     if (!data) {
       try {
         const res = await Auth.authFetch(`/api/leagues/${leagueId}/schedule`);
-        if (res.ok) data = await res.json();
+        if (res.ok) data = currentSchedule = await res.json();
       } catch { /* leave it unset */ }
     }
     if (data && data.myTeamId != null && Array.isArray(data.matches)) {
@@ -421,9 +425,11 @@ async function openTeam(discordId) {
   syncHeaderHeight();
   renderTeamTabs(discordId); // fire-and-forget: the roster tabs load alongside the team
   try {
-    const res = await Auth.authFetch(`/api/players/${encodeURIComponent(discordId)}/team`);
+    const res = await Auth.authFetch(teamPath(discordId, viewSeason));
     if (!res.ok) throw new Error(`Failed (${res.status})`);
-    renderTeam(await res.json());
+    const data = await res.json();
+    if (teamPageId !== discordId) return; // another team took the page
+    renderTeam(data);
   } catch (e) {
     el.teamBody.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: `Couldn't load team, ${e.message}` }));
   }
@@ -642,9 +648,11 @@ let deadline = null;   // wall-clock ms when the current pick expires
 let pollTimer = null;
 let conn = null;
 let seasonDrafts = [];              // /api/drafts, the current season's first
-let draftSeason = CURRENT_SEASON;   // the Draft tab's season selection
-let draftSeasonRequest = 0;
-const viewingPastDraft = () => draftSeason !== CURRENT_SEASON;
+let viewSeason = CURRENT_SEASON;    // the header's season selection
+let seasonRequest = 0;
+const viewingPastSeason = () => viewSeason !== CURRENT_SEASON;
+// The league the seasonal tabs show; leagueId stays the current season's.
+const viewLeagueId = () => seasonLeagueId(viewSeason, leagueId);
 
 // Teams are identified by their coach, not a separate team name.
 const teamName = (id) => {
@@ -737,7 +745,7 @@ async function hydrateDraft() {
     if (leagueId != null) warmMatchups().catch(() => {});
     if (leagueId != null && Auth.user()) warmRosterKey();
 
-    wireSeasonSelect('draft-filter-season', showDraftSeason);
+    wireSeasonSelect('season-select', showSeason);
     await refreshDraft();
     // Now that draft state (incl. the ready set) is loaded, re-render the roster
     // so ready markers show on first paint.
@@ -758,10 +766,11 @@ function teardownDraft() {
   myTeamId = null;
   deadline = null;
   seasonDrafts = [];
-  draftSeason = CURRENT_SEASON;
-  draftSeasonRequest++;
-  $('draft-filter-season').value = CURRENT_SEASON;
+  viewSeason = CURRENT_SEASON;
+  seasonRequest++;
+  $('season-select').value = CURRENT_SEASON;
   scheduleData = null;
+  currentSchedule = null;
   playoffsData = null;
   renderedPicks = 0; // force a clean rebuild of the feed for the next draft
 }
@@ -771,13 +780,13 @@ function teardownDraft() {
 // both re-render for the same change.
 let refreshInFlight = null;
 function refreshDraft() {
-  if (draftId == null || viewingPastDraft()) return Promise.resolve();
+  if (draftId == null || viewingPastSeason()) return Promise.resolve();
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = (async () => {
     try {
       const res = await Auth.authFetch(`/api/drafts/${draftId}`);
       if (res.status === 401) return signedOut();
-      if (viewingPastDraft()) return; // a past season took the tab while this was in flight
+      if (viewingPastSeason()) return; // a past season took the tab while this was in flight
       if (!res.ok) { showDraftError(`Can't reach the draft (${res.status})`); return; }
       render(await res.json());
       showDraftError('');
@@ -788,8 +797,8 @@ function refreshDraft() {
   return refreshInFlight;
 }
 
-// A one-season selector (no All) on the Draft and Tier list tabs: filled from the
-// season list the stats tabs share, it calls show with each choice. Each tab keeps
+// A one-season selector (no All), the header's and the Tier list tabs': filled from
+// the season list the stats tabs share, it calls show with each choice. Each keeps
 // its own choice, as the stats tabs do.
 const wiredSeasonSelects = new Set();
 function wireSeasonSelect(id, show) {
@@ -799,14 +808,28 @@ function wireSeasonSelect(id, show) {
   $(id).addEventListener('change', (e) => show(e.target.value));
 }
 
+// The header's season: the Draft, Teams, Schedule, Playoffs, Scoreboard and Reroll
+// tabs follow it. Their caches drop and whichever of them is open reloads.
+function showSeason(season) {
+  viewSeason = season;
+  $('season-select').value = season;
+  scheduleData = null;
+  playoffsData = null;
+  scoreboardData = null;
+  if (!el.teamPage.hidden) openTeamsTab();
+  else if (currentView === 'schedule') ensureSchedule();
+  else if (currentView === 'playoffs') ensurePlayoffs();
+  else if (currentView === 'scoreboard') ensureScoreboard();
+  else if (currentView === 'reroll') ensureReroll();
+  return showDraftSeason(season);
+}
+
 // Live updates only ever refresh the current season (refreshDraft).
 async function showDraftSeason(season) {
-  draftSeason = season;
-  $('draft-filter-season').value = season;
-  const request = ++draftSeasonRequest;
+  const request = ++seasonRequest;
   renderedPicks = 0;
   showDraftError('');
-  if (!viewingPastDraft()) {
+  if (!viewingPastSeason()) {
     await refreshDraft();
     loadPlayers();
     return;
@@ -817,11 +840,11 @@ async function showDraftSeason(season) {
     const res = await Auth.authFetch(`/api/drafts/${target.id}`);
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const s = await res.json();
-    if (request !== draftSeasonRequest) return; // a newer selection owns the tab
+    if (request !== seasonRequest) return; // a newer selection owns the tab
     render(s);
     renderSeasonCoaches(s);
   } catch (e) {
-    if (request === draftSeasonRequest) showDraftError(`Can't load the draft, ${e.message}`);
+    if (request === seasonRequest) showDraftError(`Can't load the draft, ${e.message}`);
   }
 }
 
@@ -1298,16 +1321,19 @@ async function connect() {
     // Your next unplayed game may have changed (a result landed, or the schedule was
     // regenerated). When the schedule is open, ensureSchedule reloads it and updates
     // the header button at its end; otherwise refresh the button on its own.
-    if (scheduleData) ensureSchedule();
+    // Only the current season changes, so a past season on view keeps its caches.
+    currentSchedule = null;
+    const current = !viewingPastSeason();
+    if (current && scheduleData) ensureSchedule();
     else refreshNextMatchup();
     // A scored match changes standings + stat leaders. Drop the cache; refresh
     // now only if the scoreboard is the view being looked at.
-    scoreboardData = null;
+    if (current) scoreboardData = null;
     resetStats();
-    if (!$('view-scoreboard')?.hidden) ensureScoreboard();
+    if (current && !$('view-scoreboard')?.hidden) ensureScoreboard();
     powerData = null;
     if (!$('view-power')?.hidden) ensurePower();
-    if (!$('view-playoffs')?.hidden) ensurePlayoffs();
+    if (current && !$('view-playoffs')?.hidden) ensurePlayoffs();
   });
 
   conn.onreconnected(async () => { setConn(true); await conn.invoke('JoinDraft', draftId); await loadPlayers(); await refreshDraft(); });
@@ -1648,18 +1674,23 @@ function tlCard(m) {
 // entered by hand, a coach pastes their Showdown replay and the server reads the
 // winner and score off the battle log (see ScheduleApi / ReplayScorer).
 
-let scheduleData = null;
+let scheduleData = null;    // the viewed season's schedule
+let currentSchedule = null; // the current season's, for the next matchup and the teambuilder
 
 async function ensureSchedule() {
-  if (leagueId == null) {
+  const league = viewLeagueId();
+  if (league == null) {
     el.schedScroll.replaceChildren(muted('No league yet, the schedule appears once a draft exists.'));
     return;
   }
   el.schedScroll.replaceChildren(muted('Loading…'));
   try {
-    const res = await Auth.authFetch(`/api/leagues/${leagueId}/schedule`);
+    const res = await Auth.authFetch(`/api/leagues/${league}/schedule`);
     if (!res.ok) throw new Error(`Failed (${res.status})`);
-    scheduleData = await res.json();
+    const data = await res.json();
+    if (league !== viewLeagueId()) return; // a season change owns the tab
+    scheduleData = data;
+    if (league === leagueId) currentSchedule = data;
   } catch (e) {
     el.schedScroll.replaceChildren(muted(`Couldn't load the schedule, ${e.message}`));
     return;
@@ -1686,7 +1717,7 @@ let schedOpen = new Set();   // ids of played matches the viewer has revealed
 let schedOpenKey = null;
 
 function schedOpenSet() {
-  const key = `sched.open.${leagueId ?? 'x'}.${Auth.user()?.discordId ?? 'anon'}`;
+  const key = `sched.open.${viewLeagueId() ?? 'x'}.${Auth.user()?.discordId ?? 'anon'}`;
   if (key !== schedOpenKey) {
     schedOpenKey = key;
     try {
@@ -2220,7 +2251,8 @@ el.poRevealAll.onclick = () => {
 el.poSeries.onclick = (e) => { if (e.target === el.poSeries) el.poSeries.close(); };
 
 async function ensurePlayoffs() {
-  if (leagueId == null) {
+  const league = viewLeagueId();
+  if (league == null) {
     el.poBracket.replaceChildren(muted('No league yet.'));
     return;
   }
@@ -2228,13 +2260,16 @@ async function ensurePlayoffs() {
   try {
     // The detail card comes from the schedule; ensureSchedule keeps a cached copy fresh.
     const [po, sched] = await Promise.all([
-      Auth.authFetch(`/api/leagues/${leagueId}/playoffs`),
-      scheduleData ? null : Auth.authFetch(`/api/leagues/${leagueId}/schedule`),
+      Auth.authFetch(`/api/leagues/${league}/playoffs`),
+      scheduleData ? null : Auth.authFetch(`/api/leagues/${league}/schedule`),
     ]);
     if (!po.ok) throw new Error(`Failed (${po.status})`);
     if (sched && !sched.ok) throw new Error(`Failed (${sched.status})`);
-    playoffsData = await po.json();
-    if (sched) scheduleData = await sched.json();
+    const bracket = await po.json();
+    const schedule = sched ? await sched.json() : null;
+    if (league !== viewLeagueId()) return; // a season change owns the tab
+    playoffsData = bracket;
+    if (schedule) scheduleData = schedule;
   } catch (e) {
     el.poBracket.replaceChildren(muted(`Couldn't load the playoffs, ${e.message}`));
     return;
@@ -2632,7 +2667,7 @@ async function loadSeasons() {
   for (const id of ['stats-filter-season', 'draftstats-filter-season'])
     $(id).replaceChildren(...options.map((o) => new Option(o.label, o.value)));
   const oneSeasonSelects = [
-    { id: 'draft-filter-season', season: draftSeason, show: showDraftSeason },
+    { id: 'season-select', season: viewSeason, show: showSeason },
     { id: 'tierlist-filter-season', season: tierListSeason, show: showTierListSeason },
     { id: 'tiershifts-filter-season', season: tierShiftsSeason, show: showTierShiftsSeason },
   ];
@@ -2946,7 +2981,7 @@ function teambuilderUrl() {
 // serve-client.js). Sync so openTeambuilder stays a single window.open that
 // reliably carries ?name for auto-login.
 function myMatchupsFromCache() {
-  const d = scheduleData;
+  const d = currentSchedule;
   if (!d || !Array.isArray(d.matches) || d.myTeamId == null) return [];
   return d.matches
     .filter((m) => m.mine)
@@ -2957,10 +2992,10 @@ function myMatchupsFromCache() {
 // Ensure the schedule is cached, then return the matchups. Fired in the
 // background (on boot and after a cold teambuilder open) so the next open seeds.
 async function warmMatchups() {
-  if (!scheduleData && leagueId != null) {
+  if (!currentSchedule && leagueId != null) {
     try {
       const res = await Auth.authFetch(`/api/leagues/${leagueId}/schedule`);
-      if (res.ok) scheduleData = await res.json();
+      if (res.ok) currentSchedule = await res.json();
     } catch { /* best-effort, seeding is optional */ }
   }
   return myMatchupsFromCache();
@@ -3056,15 +3091,18 @@ async function ensureScoreboard() {
   const body = $('scoreboard-body');
   if (!body) return;
   if (scoreboardData) { renderScoreboard(); return; }
-  if (leagueId == null) {
+  const league = viewLeagueId();
+  if (league == null) {
     body.replaceChildren(muted('No season yet, standings appear once a draft has started.'));
     return;
   }
   body.innerHTML = '<p class="muted">Loading…</p>';
   try {
-    const res = await Auth.authFetch(`/api/leagues/${leagueId}/scoreboard`);
+    const res = await Auth.authFetch(`/api/leagues/${league}/scoreboard`);
     if (!res.ok) throw new Error(`Failed (${res.status})`);
-    scoreboardData = await res.json();
+    const data = await res.json();
+    if (league !== viewLeagueId()) return; // a season change owns the tab
+    scoreboardData = data;
     renderScoreboard();
   } catch (e) {
     body.replaceChildren(muted(`Couldn't load the scoreboard, ${e.message}`));
@@ -3708,7 +3746,7 @@ on('new-season', async () => {
 });
 
 on('delete-season', async () => {
-  const target = draftForSeason(seasonDrafts, draftSeason);
+  const target = draftForSeason(seasonDrafts, viewSeason);
   if (!target) return;
   const typed = prompt(`Type "${target.league}" to delete it`, '');
   if (typed?.trim() !== target.league) return;
@@ -3741,7 +3779,7 @@ async function restoreFromFile(file) {
     });
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const r = await res.json();
-    resetStats(); resetDraftStats(); scoreboardData = null; powerData = null; scheduleData = null;
+    resetStats(); resetDraftStats(); scoreboardData = null; powerData = null; scheduleData = null; currentSchedule = null;
     await refreshDraft();
     loadPlayers();
     showDraftError(`Restored: ${r.teams} teams, ${r.picks} picks${r.missedPicks ? ` (${r.missedPicks} unmatched)` : ''}, ${r.matches} matches (${r.recorded} results recorded).`);

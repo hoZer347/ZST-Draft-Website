@@ -17,13 +17,17 @@
 
   async function ensureReroll() {
     if (!wired) wire();
-    if (leagueId == null) { data = null; renderEmpty('No league yet'); return; }
+    const league = viewLeagueId();
+    if (league == null) { data = null; renderEmpty('No league yet'); return; }
     try {
-      const res = await Auth.authFetch(`/api/leagues/${leagueId}/reroll`);
+      const res = await Auth.authFetch(`/api/leagues/${league}/reroll`);
+      if (league !== viewLeagueId()) return; // a season change owns the tab
       if (res.status === 404) { data = null; renderEmpty('No draft yet'); return; }
       if (!res.ok) throw new Error(`Failed (${res.status})`);
-      data = await res.json();
-      rosterKeyCache = data.rosterKey ?? null;
+      const loaded = await res.json();
+      if (league !== viewLeagueId()) return;
+      data = loaded;
+      if (league === leagueId) rosterKeyCache = data.rosterKey ?? null;
     } catch (e) {
       showRerollError(`Couldn't load the reroll: ${e.message}`);
       return;
@@ -51,12 +55,12 @@
   // #region Actions
 
   async function act(action, body) {
-    showRerollError(await postDraft(`/api/leagues/${leagueId}/reroll/${action}`, body) ?? '');
+    showRerollError(await postDraft(`/api/leagues/${viewLeagueId()}/reroll/${action}`, body) ?? '');
     await ensureReroll();
   }
 
   async function adminAct(action) {
-    showRerollError(await postDraft(`/api/admin/leagues/${leagueId}/reroll/${action}`) ?? '');
+    showRerollError(await postDraft(`/api/admin/leagues/${viewLeagueId()}/reroll/${action}`) ?? '');
     await ensureReroll();
   }
 

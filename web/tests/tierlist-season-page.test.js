@@ -8,7 +8,7 @@ const PAST_LEAGUE = 20;
 const EMPTY_LEAGUE = 30;
 const LIVE_DRAFT = 1;
 const SEASON_FILTER = 'tierlist-filter-season';
-const DRAFT_FILTER = 'draft-filter-season';
+const HEADER_SEASON = 'season-select';
 
 const SEASONS = [
   { id: CURRENT_LEAGUE, name: 'ZST 5', current: true },
@@ -145,15 +145,15 @@ test('a slow reply for an earlier choice does not replace the later one', async 
   assert.deepEqual(cards(view).map(([name]) => name), ['Gengar', 'Eevee']);
 });
 
-test('the Draft and Tier list tabs keep their own season', async () => {
+test('the header season and the Tier list keep their own season', async () => {
   const view = await tierListPage();
   await view.page.evaluate('hydrateDraft()');
   await settled();
 
   await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
 
-  assert.equal(view.$(DRAFT_FILTER).value, 'current');
-  assert.equal(view.page.evaluate('draftSeason'), 'current');
+  assert.equal(view.$(HEADER_SEASON).value, 'current');
+  assert.equal(view.page.evaluate('viewSeason'), 'current');
 });
 
 test('signing out puts the Tier list back on the current season and drops its pools', async () => {

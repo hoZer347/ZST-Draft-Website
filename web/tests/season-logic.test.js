@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, statsPath, draftStatsPath,
+  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
   statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
 } = require('../season-logic.js');
 
@@ -268,4 +268,22 @@ test("the current season's tier shifts need no season", () => {
 
 test("a past season's tier shifts name its league", () => {
   assert.equal(tierShiftsPath('2'), '/api/tier-shifts?season=2');
+});
+
+test('the current season shows the current league', () => {
+  assert.equal(seasonLeagueId(CURRENT_SEASON, 7), 7);
+});
+
+test('a past season shows its own league', () => {
+  assert.equal(seasonLeagueId('2', 7), 2);
+});
+
+test("the current season's teams and rosters need no season", () => {
+  assert.equal(teamsPath(CURRENT_SEASON), '/api/teams');
+  assert.equal(teamPath('42', CURRENT_SEASON), '/api/players/42/team');
+});
+
+test("a past season's teams and rosters name its league", () => {
+  assert.equal(teamsPath('2'), '/api/teams?season=2');
+  assert.equal(teamPath('a b', '2'), '/api/players/a%20b/team?season=2');
 });
