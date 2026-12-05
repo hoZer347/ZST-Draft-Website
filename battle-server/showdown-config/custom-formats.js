@@ -417,6 +417,15 @@ const LEAGUE_ACTIONS = {
   },
 };
 
+// Random ZST: set.zstOrigin rides only in its own side's |request|, never the battle log.
+const RANDOM_ZST_POKEMON = {
+  getSwitchRequestData(forAlly) {
+    const entry = Object.getPrototypeOf(this).getSwitchRequestData.call(this, forAlly);
+    if (this.set.zstOrigin) entry.zstOrigin = this.set.zstOrigin;
+    return entry;
+  },
+};
+
 // The two National Dex hooks, lifted from the engine's own "[Gen 9 Champions] NatDex
 // Draft" (config/formats.ts). The Champions mod only carries the mons and moves that
 // game ships with (it cut ~194 gen-9 moves and trimmed learnsets: Archaludon lost Body
@@ -577,6 +586,7 @@ exports.Formats = [
       }
     },
     actions: LEAGUE_ACTIONS,
+    pokemon: RANDOM_ZST_POKEMON,
     ruleset: [...ZST_RULESET, '!Sleep Clause Mod'],
     banlist: ZST_BANLIST.slice(),
     unbanlist: ZST_UNBANLIST.slice(),

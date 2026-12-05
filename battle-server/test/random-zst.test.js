@@ -7,7 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { Dex, PRNG, TeamValidator, Teams, toID } = require('../lib/engine').requireEngine();
 const { baseFormeId } = require('../showdown-config/custom-formats');
-const { TIER_CAPS, TEAM_SIZE, SIDES, toStatPoints, buildPool, generateTeams } = require('../showdown-config/random-zst-teams');
+const { TIER_CAPS, TEAM_SIZE, SIDES, toStatPoints, originLabel, buildPool, generateTeams } = require('../showdown-config/random-zst-teams');
 
 const FORMAT_ID = 'gen9championsnatdexrandomzst';
 const VALIDATOR_FORMAT = 'gen9championsnatdexzstsim';
@@ -723,6 +723,147 @@ test('in a Random ZST battle a C tier Shedinja is never offered Tera and the ser
 		assert.strictEqual(request.active[0].canTerastallize, undefined, 'Shedinja is offered Tera');
 		assert.ok(request.active[1].canTerastallize, `${partner.details} (C) keeps Tera`);
 		assert.match(log, new RegExp(String.raw`sideupdate\n${side}\n\|error\|\[Invalid choice\][^\n]*Terastal`, 'i'));
+	}
+	finally
+	{
+		server.close();
+	}
+}, { timeout: 60000 });
+
+const ORIGIN_SEASON = 4;
+const ORIGIN_WEEKS = [2, 5];
+
+// Each paste brought by its own trainer, the first one to two different weeks.
+function originPoolData()
+{
+	const pastes = PASTES.map((text, i) => ({
+		export: text,
+		origins: (i === 0 ? ORIGIN_WEEKS : [i + 1]).map((week) => ({ trainer: `Trainer${i}`, season: ORIGIN_SEASON, week })),
+	}));
+	return poolData(pastes);
+}
+
+test('originLabel reads "<trainer> S<season> W<week>" and drops an incomplete origin', () =>
+{
+	assert.strictEqual(originLabel({ trainer: 'hozer', season: 4, week: 3 }), 'hozer S4 W3');
+	for (const bad of [null, {}, { season: 4, week: 3 }, { trainer: ' ', season: 4, week: 3 }, { trainer: 'hozer', week: 3 }, { trainer: 'hozer', season: 4, week: 0 }])
+		assert.strictEqual(originLabel(bad), null, JSON.stringify(bad));
+});
+
+test('buildPool keeps every origin of a set once, and a plain string paste has none', () =>
+{
+	const data = originPoolData();
+	data.pastes.push({ ...data.pastes[0], origins: [{ trainer: 'Trainer0', season: ORIGIN_SEASON, week: ORIGIN_WEEKS[0] }, { trainer: 'Other', season: 1, week: 1 }] });
+	const pool = buildPool(data, dex, Teams);
+	const gouging = pool.find((e) => e.slug === 'gougingfire');
+	assert.deepStrictEqual(gouging.origins, [['Trainer0 S4 W2', 'Trainer0 S4 W5', 'Other S1 W1']]);
+	for (const entry of buildPool(poolData(), dex, Teams))
+		assert.ok(entry.origins.every((o) => o.length === 0), entry.slug);
+});
+
+test('generateTeams labels each set with one of its origins, picked at random across battles', () =>
+{
+	const pool = buildPool(originPoolData(), dex, Teams);
+	const seenGouging = new Set();
+	eachSeed(pool, (teams, seed) =>
+	{
+		for (const set of teams.flat())
+		{
+			const entry = pool.find((e) => e.sets.some((s) => s.species === set.species && s.name === set.name));
+			assert.ok(entry.origins.flat().includes(set.zstOrigin), `seed ${seed}: ${set.species} ${set.zstOrigin}`);
+			if (baseFormeId(dex, set.species) === 'gougingfire')
+				seenGouging.add(set.zstOrigin);
+		}
+	});
+	assert.deepStrictEqual([...seenGouging].sort(), ['Trainer0 S4 W2', 'Trainer0 S4 W5']);
+	eachSeed(buildPool(poolData(), dex, Teams), (teams) =>
+		assert.ok(teams.flat().every((set) => !('zstOrigin' in set))));
+});
+
+// Plays one turn through getPlayerStreams and prints what each audience received.
+const ORIGIN_SCRIPT = `
+const { BattleStream, getPlayerStreams } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'engine'))}).requireEngine();
+const streams = getPlayerStreams(new BattleStream());
+const seen = { omniscient: '', spectator: '', p1: '', p2: '' };
+const read = (name) => (async () =>
+{
+	for await (const chunk of streams[name])
+	{
+		seen[name] += chunk + '\\n';
+		if (name === 'p1' || name === 'p2')
+		{
+			if (chunk.includes('|request|') && !chunk.includes('"wait":true'))
+				streams[name].write('default');
+		}
+		if (seen.spectator.includes('|turn|2') && seen.p1.includes('|turn|2') && seen.p2.includes('|turn|2'))
+		{
+			process.stdout.write(JSON.stringify(seen));
+			process.exit(0);
+		}
+	}
+})();
+for (const name of Object.keys(seen))
+	read(name).catch((e) => { process.stderr.write(String(e && e.stack || e)); process.exit(1); });
+streams.omniscient.write('>start {"formatid":"${FORMAT_ID}","seed":[7,7,7,7]}\\n>player p1 {"name":"Home"}\\n>player p2 {"name":"Away"}');
+`;
+
+function requestOrigins(text)
+{
+	const origins = new Set();
+	for (const [, json] of text.matchAll(/^\|request\|(.+)$/gm))
+	{
+		for (const mon of JSON.parse(json).side.pokemon)
+			origins.add(mon.zstOrigin);
+	}
+	return origins;
+}
+
+test('a Random ZST player sees the origin of their own mons only, and spectators and the log never do', async () =>
+{
+	const data = originPoolData();
+	const server = http.createServer((req, res) =>
+	{
+		res.setHeader('Content-Type', 'application/json');
+		res.end(JSON.stringify(data));
+	});
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	try
+	{
+		const url = `http://127.0.0.1:${server.address().port}/api/showdown/random-pool`;
+		const stdout = await new Promise((resolve, reject) =>
+		{
+			const child = spawn(process.execPath, ['-e', ORIGIN_SCRIPT], { env: { ...process.env, DRAFT_RANDOM_POOL_URL: url } });
+			let text = '';
+			let stderr = '';
+			child.stdout.on('data', (d) => { text += d; });
+			child.stderr.on('data', (d) => { stderr += d; });
+			child.on('error', reject);
+			child.on('exit', (code) => (code === 0 ? resolve(text) : reject(new Error(stderr || `exit ${code}`))));
+		});
+		const seen = JSON.parse(stdout);
+		const labels = new Set(buildPool(data, dex, Teams).flatMap((e) => e.origins.flat()));
+		const own = { p1: requestOrigins(seen.p1), p2: requestOrigins(seen.p2) };
+		for (const id of ['p1', 'p2'])
+		{
+			assert.ok(own[id].size > 0, `${id} got no origins`);
+			for (const origin of own[id])
+				assert.ok(labels.has(origin), `${id}: ${origin}`);
+			const other = id === 'p1' ? 'p2' : 'p1';
+			const withoutRequests = seen[id].replace(/^\|request\|.*$/gm, '');
+			assert.doesNotMatch(withoutRequests, /zstOrigin/, `${id} outside its request`);
+			for (const origin of own[other])
+			{
+				if (!own[id].has(origin))
+					assert.ok(!seen[id].includes(origin), `${id} sees ${other}'s ${origin}`);
+			}
+		}
+		for (const audience of ['spectator', 'omniscient'])
+		{
+			assert.match(seen[audience], /\|turn\|2/);
+			assert.doesNotMatch(seen[audience], /zstOrigin/, audience);
+			for (const label of labels)
+				assert.ok(!seen[audience].includes(label), `${audience} sees ${label}`);
+		}
 	}
 	finally
 	{

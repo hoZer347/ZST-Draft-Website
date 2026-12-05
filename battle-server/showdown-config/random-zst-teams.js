@@ -76,6 +76,22 @@ function entryMatches(dex, entry, set, formeGrantedByItem) {
     : !granted;
 }
 
+function originLabel(origin) {
+  const trainer = origin && String(origin.trainer || '').trim();
+  const season = origin && Number(origin.season);
+  const week = origin && Number(origin.week);
+  if (!trainer || !(season > 0) || !(week > 0))
+    return null;
+  return `${trainer} S${season} W${week}`;
+}
+
+function pasteParts(paste) {
+  if (typeof paste === 'string')
+    return { exportText: paste, origins: [] };
+  const origins = ((paste && paste.origins) || []).map(originLabel).filter(Boolean);
+  return { exportText: (paste && paste.export) || '', origins };
+}
+
 function buildPool(data, dex, Teams) {
   const { baseFormeId, formeGrantedByItem } = leagueFormats();
   const entries = [];
@@ -91,13 +107,15 @@ function buildPool(data, dex, Teams) {
       teraBarred: !!mon.teraBarred,
       baseId: baseFormeId(dex, slug),
       sets: [],
-      seen: new Set(),
+      origins: [],
+      seen: new Map(),
     });
   }
 
   for (const paste of (data && data.pastes) || []) {
+    const { exportText, origins } = pasteParts(paste);
     let team = null;
-    try { team = Teams.import(paste); }
+    try { team = Teams.import(exportText); }
     catch { team = null; }
     for (const raw of team || []) {
       if (!raw || !raw.species)
@@ -109,10 +127,16 @@ function buildPool(data, dex, Teams) {
       if (!entry)
         continue;
       const key = JSON.stringify(set);
-      if (entry.seen.has(key))
-        continue;
-      entry.seen.add(key);
-      entry.sets.push(set);
+      if (!entry.seen.has(key)) {
+        entry.seen.set(key, entry.sets.length);
+        entry.sets.push(set);
+        entry.origins.push([]);
+      }
+      const known = entry.origins[entry.seen.get(key)];
+      for (const origin of origins) {
+        if (!known.includes(origin))
+          known.push(origin);
+      }
     }
   }
 
@@ -148,6 +172,9 @@ function generateTeams(pool, prng, validateSet) {
       if (!chosen)
         continue;
       const set = JSON.parse(JSON.stringify(chosen));
+      const origins = (entry.origins && entry.origins[entry.sets.indexOf(chosen)]) || [];
+      if (origins.length)
+        set.zstOrigin = origins.length === 1 ? origins[0] : prng.sample(origins);
       set.zstTier = entry.tier;
       if (entry.teraBarred)
         set.zstTeraBarred = true;
@@ -202,6 +229,7 @@ exports.TIER_CAPS = TIER_CAPS;
 exports.TEAM_SIZE = TEAM_SIZE;
 exports.SIDES = SIDES;
 exports.toStatPoints = toStatPoints;
+exports.originLabel = originLabel;
 exports.buildPool = buildPool;
 exports.generateTeams = generateTeams;
 exports.default = RandomZstTeams;
