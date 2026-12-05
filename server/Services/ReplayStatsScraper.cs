@@ -20,8 +20,8 @@ namespace DraftLeague.Web.Services;
 /// HP in the log is a fraction, own side shows real HP (200/281), the opponent
 /// shows a percent (88/100), so working in "% of max" keeps both consistent.
 ///
-/// Known limitation: Illusion (Hisuian Zoroark) disguises the active mon, so its
-/// actions are misattributed to the disguise until the |replace| reveals it.
+/// A mon disguised by Illusion is credited as itself from the moment it enters:
+/// <see cref="IllusionResolver"/> names the real mon behind each switch-in.
 /// </summary>
 public static class ReplayStatsScraper
 {
@@ -79,9 +79,6 @@ public static class ReplayStatsScraper
     {
         public Pick? Pick;
         public double Hp = 1;
-        public int EntryTurn;
-        public bool EntrySetStartTurn;
-        public bool EntrySetStarted;
     }
 
     // The four active battle slots in doubles (singles just never fill p1b/p2b).
@@ -136,64 +133,44 @@ public static class ReplayStatsScraper
         // turn N is first there for N + 1.
         var entryTurn = 1;
 
-        // An Illusion mon entered disguised, so its entry was credited to the disguise.
-        // Hand the lead flag and first turn that entry set over to the revealed mon.
-        void RevealIllusion(SlotState slot, Pick? disguise)
-        {
-            if (slot.Pick is null || slot.Pick == disguise) return;
-            var revealed = Stat(slot.Pick);
-            if (disguise is not null && stats.TryGetValue(disguise, out var fake))
-            {
-                if (slot.EntrySetStarted) fake.Started = false;
-                if (slot.EntrySetStartTurn) fake.StartTurn = 0;
-            }
-            if (slot.EntrySetStarted) revealed.Started = true;
-            slot.EntrySetStartTurn = revealed.StartTurn == 0;
-            if (slot.EntrySetStartTurn) revealed.StartTurn = slot.EntryTurn;
-        }
+        var lines = log.Split('\n');
+        var disguised = IllusionResolver.DisguisedEntries(lines);
 
-        foreach (var rawLine in log.Split('\n'))
+        for (var lineAt = 0; lineAt < lines.Length; lineAt++)
         {
-            var line = rawLine.TrimEnd('\r');
+            var line = lines[lineAt].TrimEnd('\r');
             if (line.Length == 0 || line[0] != '|') continue;
             var parts = line.Split('|');
             var cmd = parts.Length > 1 ? parts[1] : "";
 
             switch (cmd)
             {
+                case "replace":
+                {
+                    // An Illusion breaking: the mon was here all along (and already credited
+                    // as itself), so only its name changes. No HP comes with the line.
+                    if (parts.Length < 4) break;
+                    var revealed = Slot(SlotId(parts[2]));
+                    revealed.Pick = resolve(SideOf(parts[2]), parts[3].Split(',')[0].Trim());
+                    if (revealed.Pick is not null) Stat(revealed.Pick);
+                    break;
+                }
+
                 case "switch":
                 case "drag":
-                case "replace":
                 {
                     if (parts.Length < 4) break;
                     var sid = SlotId(parts[2]);
                     var slot = Slot(sid);
-                    var disguise = slot.Pick;
-                    slot.Pick = resolve(sid[..2], parts[3].Split(',')[0].Trim());
+                    slot.Pick = resolve(sid[..2], disguised.TryGetValue(lineAt, out var real) ? real : parts[3].Split(',')[0].Trim());
                     slot.Hp = parts.Length > 4 ? ParseHp(parts[4]) : 1;
-                    if (cmd == "replace")
-                        RevealIllusion(slot, disguise);
-                    else
+                    if (slot.Pick is not null)
                     {
-                        slot.EntryTurn = entryTurn;
-                        slot.EntrySetStartTurn = false;
-                        slot.EntrySetStarted = false;
-                        if (slot.Pick is not null)
-                        {
-                            var entrant = Stat(slot.Pick); // switching in counts as "brought" (GP)
-                            // The leads switch in before turn 1; mark them as starters.
-                            // A forced switch (drag) only happens mid-game.
-                            if (cmd == "switch" && turns == 0)
-                            {
-                                slot.EntrySetStarted = !entrant.Started;
-                                entrant.Started = true;
-                            }
-                            if (entrant.StartTurn == 0)
-                            {
-                                entrant.StartTurn = entryTurn;
-                                slot.EntrySetStartTurn = true;
-                            }
-                        }
+                        var entrant = Stat(slot.Pick); // switching in counts as "brought" (GP)
+                        // The leads switch in before turn 1; mark them as starters.
+                        // A forced switch (drag) only happens mid-game.
+                        if (cmd == "switch" && turns == 0) entrant.Started = true;
+                        if (entrant.StartTurn == 0) entrant.StartTurn = entryTurn;
                     }
                     lastKiller.Remove(sid);
                     enteredThisTurn.Add(sid); // a bare tox on this mon before it acts is Toxic Spikes, not a move
@@ -804,7 +781,7 @@ public static class ReplayStatsScraper
         a.Length >= 2 && b.Length >= 2 && a[0] == b[0] && a[1] == b[1];
 
     /// <summary>"p1a: Nickname" → "p1a" (also handles a bare "p1a").</summary>
-    private static string SlotId(string s)
+    internal static string SlotId(string s)
     {
         var colon = s.IndexOf(':');
         return (colon >= 0 ? s[..colon] : s).Trim();
