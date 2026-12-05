@@ -216,6 +216,11 @@ Scrims and Random ZST games are never recorded, by any reporting path.
 attributes every effect to a source: direct hits, delayed attacks (Future Sight,
 Doom Desire), entry hazards, status chip, weather, Perish Song, bind moves,
 Destiny Bond, recoil and other self-damage, and absorb-ability healing.
+A mon disguised by Illusion (Zorua, Zoroark, both regions) is credited as itself from
+the turn it enters: our Showdown server replays each finished battle and marks the mon
+behind every disguised switch-in (`|zstillusion|` lines, kept out of the served replay),
+and for any other log [IllusionResolver](server/Services/IllusionResolver.cs) uses the
+reveal, or names the mon only when the log leaves no other story.
 The replay link (`/api/matches/{id}/replay`) plays the stored log in Showdown's replay
 client, served from our pinned checkout under `/ps/*`
 ([ShowdownAssets](server/Services/ShowdownAssets.cs)), not upstream's CDN.
