@@ -304,3 +304,22 @@ test('only signature-ability formes collapse, and only onto their own base', () 
   // A plain alternate forme with its own ability set stays its own pick.
   assert.equal(baseFormeId(dex, 'Rotom-Wash'), 'rotomwash');
 });
+
+test('a drafted mega whose stone has several holders passes on its own holder', () => {
+  const megas = dex.species.all().filter((sp) => sp.isMega && sp.requiredItem
+    && typeof sp.battleOnly === 'string');
+  for (const name of ['Floette-Mega', 'Meowstic-F-Mega', 'Tatsugiri-Droopy-Mega', 'Tatsugiri-Stretchy-Mega', 'Magearna-Original-Mega'])
+    assert.ok(megas.some((sp) => sp.name === name), `${name} is in the dex`);
+  for (const mega of megas) {
+    const roster = { found: true, mons: [{ slug: mega.id, tier: 'A', tera: null }] };
+    const team = [set({ species: mega.battleOnly, item: mega.requiredItem })];
+    assert.deepEqual(checkRoster(team, roster, dex), [], `${mega.battleOnly} @ ${mega.requiredItem} for a drafted ${mega.name}`);
+  }
+});
+
+test('a stone on the wrong holder of a multi-holder stone is still refused', () => {
+  const roster = { found: true, mons: [{ slug: 'meowsticfmega', tier: 'A', tera: null }] };
+  const problems = checkRoster([set({ species: 'Meowstic', item: 'Meowsticite' })], roster, dex);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /not on your drafted team/);
+});

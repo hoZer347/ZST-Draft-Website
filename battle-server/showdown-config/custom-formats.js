@@ -110,6 +110,8 @@ function baseFormeId(dex, name) {
   return sp.id;
 }
 
+const megaFor = (stone, holder) => stone[holder.name] || stone[holder.baseSpecies];
+
 // The battle-only forme a held item transforms its holder into, or null. Mega stones
 // name it directly (megaStone); the orbs / rusted items name it via itemUser, but
 // only when that species is a battle-only forme (so Light Ball -> Pikachu, a plain
@@ -118,8 +120,9 @@ function baseFormeId(dex, name) {
 // species before the roster check, so species membership already covers them.
 //
 // `holder` is the set's species name, used only to pick the right entry out of a
-// megaStone MAP. The Champions engine writes megaStone as {baseSpecies: megaForme}
-// where older engines wrote the mega's name as a plain string; both are handled. On
+// megaStone MAP. The Champions engine writes megaStone as {holder: megaForme}, keyed by
+// the forme that evolves (Meowstic-F, Tatsugiri-Droopy, Floette-Eternal), where older
+// engines wrote the mega's name as a plain string; both are handled. On
 // a wrong holder (Blastoise @ Charizardite Y) the map lookup misses and we fall back
 // to the stone's only mega, so the caller still reports whose stone it is.
 function formeGrantedByItem(dex, item, holder) {
@@ -127,7 +130,7 @@ function formeGrantedByItem(dex, item, holder) {
   if (item.megaStone) {
     const stone = item.megaStone;
     const name = typeof stone === 'string' ? stone
-      : (holder && stone[dex.species.get(holder).baseSpecies]) || Object.values(stone)[0];
+      : (holder && megaFor(stone, dex.species.get(holder))) || Object.values(stone)[0];
     const sp = dex.species.get(name);
     return sp && sp.exists ? sp : null;
   }

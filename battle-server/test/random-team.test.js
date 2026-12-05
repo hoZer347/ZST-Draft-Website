@@ -395,3 +395,24 @@ test('a Rotom-Frost set has four moves', () => {
   for (let i = 0; i < 20; i++)
     assert.equal(randomSet('rotomfrost').moves.length, 4);
 });
+
+// A mega evolves from whichever forme its stone names, which is not always the base
+// species: Floette-Mega comes from Floette-Eternal, Meowstic-F-Mega from Meowstic-F.
+const megaHolders = (dex) => dex.species.all()
+  .filter((sp) => sp.isMega && sp.requiredItem)
+  .map((sp) => ({ mega: sp, holder: typeof sp.battleOnly === 'string' ? sp.battleOnly : sp.baseSpecies }));
+
+test('every stone mega is fielded as the forme its stone evolves', () => {
+  const megas = megaHolders(Dex);
+  for (const name of ['Floette-Mega', 'Meowstic-F-Mega', 'Tatsugiri-Droopy-Mega', 'Magearna-Original-Mega'])
+    assert.ok(megas.some(({ mega }) => mega.name === name), `${name} is in the dex`);
+  for (const { mega, holder } of megas) {
+    const set = randomSet(mega.id);
+    assert.equal(set.species, holder, `${mega.name} is fielded as ${holder}`);
+    const stone = Dex.items.get(set.item).megaStone;
+    const evolves = typeof stone === 'string' ? stone : stone[set.species] || Object.entries(stone)
+      .filter(([key]) => [].concat(Dex.species.get(key).battleOnly || []).includes(set.species))
+      .map(([, forme]) => forme)[0];
+    assert.equal(evolves, mega.name, `${set.species} @ ${set.item} mega-evolves into ${mega.name}`);
+  }
+});

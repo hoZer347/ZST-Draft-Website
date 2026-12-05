@@ -566,9 +566,12 @@ test('a Random ZST battle starts with twelve different drafted species and tera 
 		{
 			request.active.forEach((slot, i) =>
 			{
-				const details = request.side.pokemon[i].details.split(',')[0];
+				const pokemon = request.side.pokemon[i];
+				const details = pokemon.details.split(',')[0];
 				const species = dex.species.get(details);
-				const slug = [toID(species.name), toID(species.baseSpecies)].find((id) => tierOf.has(id))
+				const stone = dex.items.get(pokemon.item).megaStone;
+				const mega = stone && (typeof stone === 'string' ? stone : stone[species.name] || stone[species.baseSpecies]);
+				const slug = [mega && toID(mega), toID(species.name), toID(species.baseSpecies)].find((id) => tierOf.has(id))
 					?? DRAFTED.find(([slug]) => baseFormeId(dex, slug) === baseFormeId(dex, details))[0];
 				const tier = tierOf.get(slug);
 				assert.strictEqual(!!slot.canTerastallize, tier === 'C', `${details} (${tier}) tera`);

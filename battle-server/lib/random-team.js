@@ -167,15 +167,16 @@ function randomSet(mon) {
   let species = Dex.species.get(key);
   if (!species.exists) throw new Error(`Unknown species: ${key}`);
 
-  // A mega is fielded as its BASE form holding the mega stone (it mega-evolves in
-  // battle), NOT the mega forme with no item, that's how Showdown represents one.
-  // Set the item + swap `species` back to the base BEFORE reading abilities/moves,
-  // so the set is legal for the base (the ability/moves it has until it megas).
+  // A mega is fielded as the forme it evolves from holding the mega stone (it
+  // mega-evolves in battle), NOT the mega forme with no item, that's how Showdown
+  // represents one. That forme is battleOnly, which is not always the base species
+  // (Floette-Eternal, Meowstic-F, Tatsugiri-Droopy). Swap `species` to it BEFORE
+  // reading abilities/moves, so the set is legal for what it is until it megas.
   let item;
-  const isMega = (species.forme || '').startsWith('Mega');
+  const isMega = !!species.isMega;
   if (isMega && species.requiredItem) {
     item = species.requiredItem;                       // e.g. "Charizardite Y"
-    species = Dex.species.get(species.baseSpecies);    // e.g. Charizard
+    species = Dex.species.get(typeof species.battleOnly === 'string' ? species.battleOnly : species.baseSpecies);
   } else if (isMega) {
     item = '';                                         // stone-less mega (e.g. Mega Rayquaza)
   } else if (species.requiredItem) {
