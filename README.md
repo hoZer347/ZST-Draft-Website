@@ -324,18 +324,28 @@ legality to the gen-9 National Dex validator, so the league's pool is the full
 National Dex with Champions mechanics on top. The npm
 `pokemon-showdown` package predates the mod, so the server runs the
 Champions-capable Showdown checkout the client build maintains, resolved by
-[battle-server/lib/engine.js](battle-server/lib/engine.js). Showdown's gen-5 sprites are
-served at `/sprites/gen5/<slug>.png` from `server/sprite-cache/`, which the server fills
-for the whole pool at startup ([SpriteCache.cs](server/Services/SpriteCache.cs)). Icons for megas without
+[battle-server/lib/engine.js](battle-server/lib/engine.js). Showdown's gen-5 sprites (its
+animated front gif where there is no gen-5 art) are served at `/sprites/pokemon/<slug>` from
+`server/sprite-cache/`, which the server fills for the whole pool at startup and revalidates
+against Showdown at each one ([SpriteCache.cs](server/Services/SpriteCache.cs)). Icons for megas without
 a Showdown sprite fall back through Serebii's Z-A artwork and PokeAPI (see
 [web/sprite.js](web/sprite.js)).
 
-Two build-artifact patches keep the vendored client in step, and both must be
+Three build-artifact patches keep the vendored client in step, and all must be
 re-run after `cd client && node build`:
 `scripts/patch-client-tiers.js` writes the league's X/S/A/B/C/Z tiers into the
 teambuilder tables and lists the items a ZST format unbans in its item list, and
 `scripts/patch-client-tera.js` puts back the Tera Type
-control the teambuilder hides for any format whose id says "champions".
+control the teambuilder hides for any format whose id says "champions", and
+`scripts/patch-client-sprites.js` downloads every Showdown sprite set and the icon
+sheet for the megas newer than the pinned client into its `sprites/` folder, with a
+manifest `serve-client.js` serves them from (Z-A artwork where Showdown has none).
+
+The tiers come from the pool sheet: `serve-client.js` syncs them into
+`data/tiers.json` on start and every 30 minutes ([lib/tier-sync.js](battle-server/lib/tier-sync.js))
+and re-runs `patch-client-tiers.js` whenever they change or a client rebuild left the
+tables unpatched, so a newly tiered mon never shows as Illegal. `scripts/sync-tiers.js`
+syncs once by hand.
 
 **Season simulation.** The dev "Simulate season" flow builds fully random teams
 (random natures, Stat Point spreads, abilities, moves, items; see
