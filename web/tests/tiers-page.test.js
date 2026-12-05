@@ -207,13 +207,15 @@ test('reopening the tab keeps the loaded rows', async () => {
 
 test('slot counting reads the drafted slot, not the season tier', async () => {
   const view = await tiersPage();
-  view.page.evaluate(`renderTurn(true, {
-    state: 'Running', current: {}, offered: [], onClockTeamId: 1, teams: [],
+  view.page.evaluate(`myTeamId = 1; renderTurn({
+    state: 'Running', current: {}, teams: [],
+    onClock: [{ teamId: 1, position: 0, secondsRemaining: 60, offered: [] }],
     tierRules: ['S', 'A', 'B', 'C'].map((tier) => ({ tier, slotsPerTeam: 1 })),
     picks: [{ teamId: 1, tier: 'S', slot: 'A' }, { teamId: 1, tier: 'B' }],
   })`);
 
-  const open = view.page.evaluate('el.tiers').children.filter((b) => !b.disabled).map((b) => b.className);
+  const tiers = view.page.evaluate('el.turnCards').querySelector('.tiers');
+  const open = tiers.children.filter((b) => !b.disabled).map((b) => b.className);
   assert.deepEqual(open, ['tier tier--S', 'tier tier--C']);
 });
 

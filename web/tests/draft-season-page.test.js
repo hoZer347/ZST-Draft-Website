@@ -34,14 +34,14 @@ function draftState(extra) {
   return {
     pickNumber: 1, totalPicks: 4, onClockTeamId: null, myTeamId: null, picksUntilMyTurn: null,
     isAdmin: true, ready: [], myReady: false, canReady: false, weeks: 8, scheduledWeeks: 8,
-    pickTimerSeconds: 3600, secondsRemaining: null, tierRules: [], order: [], offered: [], skips: [],
+    pickTimerSeconds: 3600, secondsRemaining: null, tierRules: [], order: [], offered: [], onClock: [], skips: [],
     ...extra,
   };
 }
 
 const LIVE = draftState({
   id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, state: 'Running', current: true, onClockTeamId: 1,
-  secondsRemaining: 600, teams: [team(1, 'alice')], order: [1, 1],
+  secondsRemaining: 600, onClock: [{ teamId: 1, position: 1, secondsRemaining: 600, offered: [] }], teams: [team(1, 'alice')], order: [1, 1],
   picks: [pick(1, 1, 'Gengar', 'A')],
 });
 const PAST = draftState({
@@ -123,7 +123,7 @@ test('a past season is read-only', async () => {
 
   await chooseSeason(view, String(PAST_LEAGUE));
 
-  for (const id of ['turn', 'skip', 'ready', 'play', 'rollback', 'abort', 'restore-season',
+  for (const id of ['turn', 'ready', 'play', 'rollback', 'abort', 'restore-season',
     'snapshot-season', 'sync-pokedex', 'copy-invite', 'add-dummy', 'draft-settings', 'on-clock-box'])
     assert.equal(view.$(id).hidden, true, id);
   assert.equal(view.$('timer').textContent, '–');

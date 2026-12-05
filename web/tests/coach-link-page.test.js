@@ -40,7 +40,7 @@ function draftState(extra) {
   return {
     pickNumber: 1, totalPicks: 4, onClockTeamId: null, myTeamId: null, picksUntilMyTurn: null,
     isAdmin: false, ready: [], myReady: false, canReady: false, weeks: 8, scheduledWeeks: 8,
-    pickTimerSeconds: 3600, secondsRemaining: null, tierRules: [], order: [], offered: [], skips: [],
+    pickTimerSeconds: 3600, secondsRemaining: null, tierRules: [], order: [], offered: [], skips: [], onClock: [],
     ...extra,
   };
 }
@@ -49,6 +49,10 @@ const LIVE_STATE = draftState({
   id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, state: 'Running', current: true, onClockTeamId: 1,
   secondsRemaining: 600, teams: [draftTeam(1, 'alice', ALICE), draftTeam(2, 'bob', BOB)], order: [1, 2],
   picks: [draftPick(1, 2, 'Gengar')],
+  onClock: [
+    { teamId: 1, position: 0, secondsRemaining: 600, offered: [] },
+    { teamId: 2, position: 1, secondsRemaining: 600, offered: [] },
+  ],
 });
 const PAST_STATE = draftState({
   id: PAST_DRAFT, leagueId: PAST_LEAGUE, state: 'Complete', current: false,
@@ -293,13 +297,14 @@ test('a past draft\'s feed and roster open that season\'s teams', async () => {
   assertOpened(view, ALICE, PAST);
 });
 
-test('the live draft\'s on-clock name opens the current team', async () => {
+test('each on-clock name in the live draft opens that coach\'s current team', async () => {
   const view = await leaguePage();
-  const onClock = view.$('on-clock');
+  const names = view.$('on-clock').children;
 
-  assert.ok(onClock.classList.contains('coach-link'));
-  await follow(view, onClock);
-  assertOpened(view, ALICE, CURRENT);
+  assert.deepEqual(names.map(n => n.textContent), ['alice', 'bob']);
+  assert.ok(names.every(n => n.classList.contains('coach-link')));
+  await follow(view, names[1]);
+  assertOpened(view, BOB, CURRENT);
 });
 
 test('Stats rows open the trainer\'s team in that row\'s own season', async () => {
