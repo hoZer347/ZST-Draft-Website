@@ -237,8 +237,8 @@ opens every hidden one at once.
 began) is the current one the whole site runs. An admin's "New season" button starts
 the next one ([Seasons](server/Services/Seasons.cs)): a new league with the current
 one's tier rules, settings, pool (none of it drafted) and Pokedex tiers, and a fresh draft, refused
-while a draft is under way. "Delete season" deletes the season the Draft tab's
-dropdown shows, past ones included, once its name is typed back: the database is first
+while a draft is under way. "Delete season" deletes the season the header's
+season dropdown shows, past ones included, once its name is typed back: the database is first
 copied to `%LOCALAPPDATA%\DraftLeague\backups`, and it's refused for the only season
 or a draft under way. The Stats tab's season filter shows the current season,
 any past one, or all of them, each row naming its season; under All, a mon's rows are
@@ -247,8 +247,11 @@ Regular Season and Playoffs boxes choose the games (playoffs start unticked):
 `GET /api/stats?season=<id|all>&regular=false&playoffs=false`, each optional, one row
 per pick. Its headers after Trainer drag to reorder, and Reset restores every setting. The
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
-The Draft and Tier list tabs each pick one season, no All: the Draft tab shows a past
-season's draft read-only, the Tier list its own pool and tiers (`GET /api/pool?season=<id>`).
+The header's season dropdown (one season, no All, the current one by default) drives the
+Scoreboard, Draft, Teams, Schedule, Playoffs and Reroll tabs: a past season's draft shows
+read-only, and its teams come from `GET /api/teams?season=<id>` and
+`GET /api/players/<discordId>/team?season=<id>`. The Tier list picks its own season and
+shows that season's pool and tiers (`GET /api/pool?season=<id>`).
 The Tier Shifts tab picks one season too and lists the mons whose tier rose, dropped, or
 that were added to or removed from the pool since the season before (`GET /api/tier-shifts?season=<id>`).
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
