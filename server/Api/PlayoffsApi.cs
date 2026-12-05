@@ -21,7 +21,9 @@ public static class PlayoffsApi
         api.MapGet("/leagues/{leagueId:int}/playoffs", async (
             int leagueId, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
         {
-            if (!await db.Leagues.AnyAsync(l => l.Id == leagueId, ct)) return Results.NotFound();
+            if (await db.Leagues.Where(l => l.Id == leagueId).Select(l => (bool?)l.Imported).FirstOrDefaultAsync(ct)
+                is not bool imported)
+                return Results.NotFound();
 
             var teams = await db.Teams
                 .Where(t => t.LeagueId == leagueId)
@@ -56,7 +58,11 @@ public static class PlayoffsApi
                 avatar = avatars[e.TeamId],
             };
 
-            var bracket = Playoffs.Build(seeded, games);
+            var bracket = imported
+                ? Playoffs.BuildAsPlayed(
+                    teams.Values.Where(t => t.PlayoffSeed is not null).ToDictionary(t => t.Id, t => t.PlayoffSeed!.Value),
+                    games)
+                : Playoffs.Build(seeded, games);
             return Results.Ok(new
             {
                 leagueId,
@@ -82,6 +88,7 @@ public static class PlayoffsApi
                             homeScore = g.HomeScore,
                             awayScore = g.AwayScore,
                             replayUrl = g.ReplayUrl,
+                            forfeit = imported && Playoffs.IsForfeit(g),
                         }),
                     }),
                 }),

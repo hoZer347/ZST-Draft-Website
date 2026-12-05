@@ -21,7 +21,7 @@
   // What a viewer sees of the bracket without spoiling anything, keyed by seriesKey.
   // A played game's result stays hidden until isOpen(matchId). A series lists all its
   // games (their replays included) while neither team is hidden; its score counts
-  // revealed games, and its winner shows once every played game is revealed. A team
+  // revealed games played (a default counts none), and its winner shows once every played game is revealed. A team
   // that advanced from a series not yet settled that way is hidden in the next round,
   // and so are that series' games.
   function visibleBracket(rounds, isOpen) {
@@ -36,7 +36,7 @@
         const awayHidden = hidden(s.away);
         const games = homeHidden || awayHidden ? [] : [...s.games];
         const revealed = games.filter((g) => played(g) && isOpen(g.matchId));
-        const wins = (result) => (revealed.length ? revealed.filter((g) => g.result === result).length : null);
+        const wins = (result) => (revealed.length ? revealed.filter((g) => g.result === result && !g.forfeit).length : null);
         const settled = !homeHidden && !awayHidden
           && (s.bye || (s.winnerTeamId != null && revealed.length === s.games.filter(played).length));
         // One side hidden: the known team goes on top, as the server lays out an
@@ -72,11 +72,12 @@
       .map((g) => g.matchId);
   }
 
-  // One game's chip: "G1 5–0" or "G2 draw" once revealed, just "G3" while unplayed or hidden.
+  // One game's chip: "G1 5–0" or "G2 draw" or "Default" once revealed, just "G3" while unplayed or hidden.
   function gameLabel(g, open) {
     const name = `G${g.game}`;
     if (!played(g) || !open) return name;
     if (g.result === 'Draw') return `${name} draw`;
+    if (g.forfeit) return 'Default';
     return g.homeScore != null && g.awayScore != null ? `${name} ${g.homeScore}–${g.awayScore}` : name;
   }
 

@@ -11,6 +11,7 @@ namespace DraftLeague.Web.Services;
 /// is a best-of-three series. Each of its games is an ordinary <see cref="Match"/> tagged
 /// with its round and slot, created one at a time while the series is undecided, so it
 /// is reported and scored like any other game. A drawn game counts for neither team.
+/// An imported season's bracket is laid out as played (<see cref="BuildAsPlayed"/>).
 /// </summary>
 public static class Playoffs
 {
@@ -71,14 +72,61 @@ public static class Playoffs
     /// </summary>
     public static List<List<Slot>> Build(IReadOnlyList<int> seeded, IEnumerable<Match> games)
     {
-        var rounds = new List<List<Slot>>();
-        if (seeded.Count < 2) return rounds;
+        if (seeded.Count < 2) return [];
 
-        var byPos = ByPosition(games);
         var feeders = SeedOrder(BracketSize(seeded.Count))
             .Select(s => s <= seeded.Count ? new Entrant(s, seeded[s - 1]) : null)
             .ToList();
+        return Lay(feeders, ByPosition(games), honourForfeits: false);
+    }
 
+    /// <summary>
+    /// Lays out the bracket of an imported season as it was played, since it did not follow
+    /// the site's seeding. Each first-round slot takes its teams from its games; one with no
+    /// games is a bye whose team first appears in the second round. Seeds are for display.
+    /// </summary>
+    public static List<List<Slot>> BuildAsPlayed(IReadOnlyDictionary<int, int> seeds, IEnumerable<Match> games)
+    {
+        var byPos = ByPosition(games);
+        if (byPos.Count == 0) return [];
+
+        Entrant? Of(int? teamId) => teamId is int id ? new Entrant(seeds.GetValueOrDefault(id), id) : null;
+
+        var rounds = byPos.Keys.Max(k => k.Round);
+        var firstRound = byPos.Where(p => p.Key.Round == 1).SelectMany(p => p.Value).ToList();
+        var placed = firstRound.SelectMany(g => new[] { g.HomeTeamId, g.AwayTeamId }).ToHashSet();
+        var feeders = new List<Entrant?>();
+        for (var s = 0; s < 1 << (rounds - 1); s++)
+        {
+            var series = byPos.GetValueOrDefault((1, s), []);
+            if (series.Count > 0)
+            {
+                feeders.Add(Of(series[0].HomeTeamId));
+                feeders.Add(Of(series[0].AwayTeamId));
+                continue;
+            }
+            var arrivals = byPos.GetValueOrDefault((2, s / 2), [])
+                .SelectMany(g => new[] { g.HomeTeamId, g.AwayTeamId })
+                .Where(t => !placed.Contains(t))
+                .Distinct()
+                .ToList();
+            int? bye = arrivals.Count == 0 ? null : arrivals[Math.Min(s % 2, arrivals.Count - 1)];
+            feeders.Add(Of(bye));
+            feeders.Add(null);
+        }
+        return Lay(feeders, byPos, honourForfeits: true);
+    }
+
+    /// <summary>An imported forfeit: one decided game with no scores, which no played game lacks.</summary>
+    public static bool IsForfeit(Match g) =>
+        g.Result is MatchResult.HomeWin or MatchResult.AwayWin && g.HomeScore is null && g.AwayScore is null;
+
+    private static List<List<Slot>> Lay(
+        List<Entrant?> feeders,
+        Dictionary<(int Round, int Slot), List<Match>> byPos,
+        bool honourForfeits)
+    {
+        var rounds = new List<List<Slot>>();
         for (var round = 1; feeders.Count > 1; round++)
         {
             var slots = new List<Slot>();
@@ -88,16 +136,23 @@ public static class Playoffs
                 var (home, away) = (feeders[2 * i], feeders[2 * i + 1]);
                 if (home is null || (away is not null && away.Seed < home.Seed)) (home, away) = (away, home);
 
+                var stored = byPos.GetValueOrDefault((round, i), []);
+                if (home is not null && away is not null
+                    && stored.Any(g => g.HomeTeamId == away.TeamId && g.AwayTeamId == home.TeamId))
+                    (home, away) = (away, home);
+
                 // Byes only exist in the first round: there a missing entrant is a seed
                 // past the field, later it is a game still to be decided.
                 var bye = round == 1 && away is null;
                 List<Match> series = bye || home is null || away is null
                     ? []
-                    : byPos.GetValueOrDefault((round, i), [])
-                        .Where(g => g.HomeTeamId == home.TeamId && g.AwayTeamId == away.TeamId).ToList();
-                var homeWins = series.Count(g => g.Result == MatchResult.HomeWin);
-                var awayWins = series.Count(g => g.Result == MatchResult.AwayWin);
+                    : stored.Where(g => g.HomeTeamId == home.TeamId && g.AwayTeamId == away.TeamId).ToList();
+                var forfeit = honourForfeits ? series.FirstOrDefault(IsForfeit) : null;
+                var played = forfeit is null ? series : series.Where(g => !IsForfeit(g)).ToList();
+                var homeWins = played.Count(g => g.Result == MatchResult.HomeWin);
+                var awayWins = played.Count(g => g.Result == MatchResult.AwayWin);
                 var winner = bye ? home
+                    : forfeit is not null ? (forfeit.Result == MatchResult.HomeWin ? home : away)
                     : homeWins >= WinsNeeded ? home
                     : awayWins >= WinsNeeded ? away
                     : null;
