@@ -222,6 +222,12 @@ main {
 .tab.active { color: #fff; background: var(--accent); }
 /* Splits the season's tabs from the informational ones. */
 .tab-divider { align-self: stretch; width: 1px; margin: 4px 8px; background: var(--line); }
+/* Too narrow for both groups on one row: the info tabs go below the season's, without the divider. */
+@media (min-width: 621px) {
+  .tabs--split { grid-template-columns: 1fr; row-gap: 4px; }
+  .tabs--split .tab-divider { display: none; }
+  .tabs--split .tab-group { justify-content: center; }
+}
 
 /* Too narrow for one row: the title on top, then the season, ready button and
    account on one line with the selects giving way, then the tabs. */
@@ -314,7 +320,7 @@ main {
   .tab.active { color: #fff; background: var(--accent); }
   .tabs { display: flex; }
   .tab-group { display: contents; }
-  .tab-divider { width: auto; height: 1px; margin: 8px 4px; }
+  .tab-divider { flex-shrink: 0; width: auto; height: 1px; margin: 8px 4px; }
 
   /* Dim scrim behind the drawer (above the team-page overlay, below the drawer). */
   .nav-backdrop.open { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .45); }

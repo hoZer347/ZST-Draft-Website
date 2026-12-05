@@ -3051,6 +3051,19 @@ function setNav(open) {
 el.navToggle.onclick = () => setNav(!el.tabs.classList.contains('open'));
 el.navBackdrop.onclick = () => setNav(false);
 
+// Put the info tabs on their own row (and hide the divider) when the tabs can't
+// share one. The class is removed before measuring so a toggled state never skews it.
+function updateTabsSplit() {
+  el.tabs.classList.remove('tabs--split');
+  const tops = [...el.tabs.querySelectorAll('.tab')]
+    .filter((t) => !t.hidden)
+    .map((t) => t.offsetTop);
+  if (tabsWrap(tops)) el.tabs.classList.add('tabs--split');
+}
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateTabsSplit).observe(el.tabs);
+if (typeof MutationObserver !== 'undefined')
+  new MutationObserver(updateTabsSplit).observe(el.tabs, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+
 document.querySelectorAll('.tab').forEach((t) => {
   t.onclick = () => {
     setNav(false); // picking a tab closes the mobile drawer
