@@ -5,10 +5,11 @@
 // through the Cloudflare tunnel. We serve the whole client: scripts, stylesheets and
 // dex data alike (see lib/client-shell.js for why hotlinking upstream broke every
 // battle, then the team buttons). Serving the stylesheets pulls their relative
-// url(../fx/...) backgrounds local with them. What stays remote: sprites and the fx
-// the client looks up through Dex.resourcePrefix (js/battledata.js) rather than CSS,
-// data/pokedex-mini.js, which our checkout does not carry, and clean-cookies.php,
-// which only the CDN can run as PHP.
+// url(../fx/...) backgrounds local with them. The megas newer than the pinned client
+// and the pokemon icon sheet are served from here too (scripts/patch-client-sprites.js).
+// What stays remote: every other sprite and the fx the client looks up through
+// Dex.resourcePrefix (js/battledata.js) rather than CSS, data/pokedex-mini.js, which
+// our checkout does not carry, and clean-cookies.php, which only the CDN can run as PHP.
 //
 // gzips compressible responses (the tier data is ~15 MB raw, ~1.7 MB gzipped)
 // and caches the compressed bytes in memory, so it stays fast over a home
@@ -21,9 +22,13 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { rewriteCdnAssets } = require('../lib/client-shell');
+const { startTierSync } = require('../lib/tier-sync');
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
 const PORT = Number(process.env.PORT || 8791);
+// The Showdown server the client connects to on localhost. Unset keeps config.js's
+// default (:8787); an isolated test stack sets its own so it never touches live.
+const BATTLE_PORT = Number(process.env.BATTLE_PORT || 0);
 // The .NET API, for the same-origin roster proxy below (avoids the teambuilder
 // having to reach the API cross-origin). Same host the report plugin posts to.
 const API_BASE = (process.env.DRAFT_REPORT_URL || 'http://localhost:5211/api/showdown/report')
@@ -38,6 +43,8 @@ const MIME = {
   '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8',
 };
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.map', '.txt']);
+const VERSIONED_SPRITE = /^\/sprites\/[^?]+\?v=[0-9a-f]+$/;
+const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 // Auto-login the coach into the self-hosted Showdown client when the draft app's
 // Teambuilder tab opens it with ?name=<coach>. Our server runs noguestsecurity,
@@ -69,7 +76,12 @@ const TERA_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'roster-tera.
 // Same deal for the remembered login (see AUTOLOGIN below and test/auto-login.test.js).
 const LOGIN_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'auto-login.js'), 'utf8');
 
-const CAPTURE_HEAD = `<script>${LOGIN_LIB}</script>
+const BATTLE_SERVER_HEAD = BATTLE_PORT
+  ? `<script>var Config = { server: { id: 'showdown', host: location.hostname, port: ${BATTLE_PORT}, httpport: ${BATTLE_PORT}, altport: ${BATTLE_PORT}, registered: false } };</script>
+`
+  : '';
+
+const CAPTURE_HEAD = `${BATTLE_SERVER_HEAD}<script>${LOGIN_LIB}</script>
 <script>
 (function () {
   zstLogin.rememberName(window);
@@ -407,16 +419,7 @@ const FOCUS_TEAMBUILDER = `<script>
 })();
 </script>`;
 
-// The league's custom megas (see showdown-config/custom-megas.js) are the Pokémon
-// Legends: Z-A mega evolutions. Showdown's CDN has no usable battle sprite for most of
-// them (the classic client falls to gen5/<id>.png, which 404s → a broken-image icon the
-// moment the mega evolves). Serebii hosts the official Z-A mega ARTWORK for every one,
-// keyed by national dex + a mega suffix, the SAME image the league web app already shows
-// (web/sprite.js serebiiMega). So we inject a getSpriteData override that renders each
-// custom mega as its real Z-A mega art, front and back, never a broken icon and never
-// the base form. See computeMegaSprites.
 const CUSTOM_MEGAS = (() => { try { return require('../showdown-config/custom-megas.js'); } catch { return { Pokedex: {} }; } })();
-const spriteToID = (s) => ('' + (s || '')).toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 // Teach the CLIENT dex the league's custom megas at runtime. The client loads species
 // (pokedex.js) and items (items.js) from the official CDN, which has no custom megas,
@@ -447,56 +450,82 @@ const CUSTOM_DEX = (() => {
 })();
 </script>`;
 })();
-let MEGA_SPRITE_FIX = '';
-async function computeMegaSprites() {
-  // The Legends: Z-A mega artwork on Serebii, keyed by 3-digit national dex + a mega
-  // suffix (matches web/sprite.js serebiiMega, so the battle shows the SAME image the
-  // rest of the league app does). 250x250 art, rendered at a battle-field size below.
-  const SUFFIX = { 'Mega-X': '-mx', 'Mega-Y': '-my', 'Mega-Z': '-mz', 'Mega': '-m' };
-  const serebii = (dex, forme) =>
-    `https://www.serebii.net/legendsz-a/pokemon/${String(dex).padStart(3, '0')}${SUFFIX[forme] || '-m'}.png`;
-  const head = async (u) => { try { return (await fetch(u, { method: 'HEAD' })).ok; } catch { return false; } };
+// The megas newer than our pinned client draw from the sprites patch-client-sprites.js
+// keeps in sprites/ (its manifest says which exist; lib/mega-sprites.js picks one), so
+// the battle, the teambuilder and the icons show Showdown's own art served from here.
+// The DOM net catches any sprite <img> a path we did not wrap still points elsewhere.
+const MEGA_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'mega-sprites.js'), 'utf8');
+const MEGA_MANIFEST = path.join(ROOT, 'sprites', 'mega-sprites.json');
 
-  const map = {};
-  await Promise.all(Object.values(CUSTOM_MEGAS.Pokedex || {}).map(async (sp) => {
-    // Key by the mega's toID (lowercase, punctuation stripped: "raichumegay"), NOT the
-    // dashed spriteid. The client's computed spriteid is "raichu-megay" only when the
-    // custom species is already merged into its dex; if the sprite is resolved before
-    // that merge lands it collapses to "raichumegay". Keying (and looking up) by toID
-    // matches both, so the override can never silently miss on a timing race.
-    const key = spriteToID(sp.name);                                 // e.g. raichumegay
-    const slug = spriteToID(sp.baseSpecies) + '-' + spriteToID(sp.forme); // Showdown sprite slug
-    // The Z-A mega art first (the correct mega image); then a Showdown mega sprite if one
-    // exists. NEVER the base form: a mega must render as its mega, not its base.
-    const candidates = [
-      serebii(sp.num, sp.forme),
-      `https://play.pokemonshowdown.com/sprites/ani/${slug}.gif`,
-      `https://play.pokemonshowdown.com/sprites/gen5/${slug}.png`,
-    ];
-    for (const url of candidates) { if (await head(url)) { map[key] = { url }; return; } }
-  }));
-
-  const n = Object.keys(map).length;
-  // Two layers, both keyed off toID so a dashed spriteid ("raichu-megay") and an unmerged
-  // one ("raichumegay") both resolve:
-  //  1. A DOM-level safety net (installed first, no dependencies): ANY battle sprite <img>
-  //     that fails to load and whose slug is a custom mega is swapped to the Z-A mega art.
-  //     This is the guarantee, it catches every render path (front, back, mega-transform),
-  //     regardless of getSpriteData, and never falls to the base form.
-  //  2. getSpriteData override on the ModdedDex prototype (covers Dex + every modded dex):
-  //     serves the Z-A art up front so there's no broken-image flash before the net fires.
-  //     120x120 scales the 250px art to a battle-field size; the <img> the scene builds
-  //     scales it for us.
-  MEGA_SPRITE_FIX = n === 0 ? '' : `<script>
-(function(){
-  var MS=${JSON.stringify(map)};
-  function ID(s){return(''+(s||'')).toLowerCase().replace(/[^a-z0-9]/g,'');}
-  try{document.addEventListener('error',function(e){var img=e.target;if(!img||img.tagName!=='IMG'||img.__megaFixed)return;var mm=/\\/sprites\\/[a-z0-9-]*\\/([a-z0-9-]+)\\.(?:gif|png)/.exec(img.src||'');if(!mm)return;var m=MS[ID(mm[1])];if(m){img.__megaFixed=1;img.src=m.url;img.removeAttribute('srcset');}},true);}catch(e){}
-  function patch(){var D=window.Dex;if(!D)return false;var pr=Object.getPrototypeOf(D);if(!pr||typeof pr.getSpriteData!=='function')return false;if(pr.__megaSpriteFix)return true;var orig=pr.getSpriteData;pr.getSpriteData=function(pokemon,isFront,options){try{var forme=(window.Pokemon&&pokemon instanceof window.Pokemon)?pokemon.getSpeciesForme():pokemon;var m=MS[ID(forme)];if(m){var data=orig.call(this,pokemon,isFront,options);data.url=m.url;data.w=120;data.h=120;data.pixelated=false;data.isFrontSprite=!!isFront;return data;}}catch(e){}return orig.call(this,pokemon,isFront,options);};pr.__megaSpriteFix=true;return true;}
-  var iv=setInterval(function(){if(patch())clearInterval(iv);},150);setTimeout(function(){clearInterval(iv);},30000);
+function megaSpriteFix() {
+  let manifest;
+  try { manifest = fs.readFileSync(MEGA_MANIFEST, 'utf8'); }
+  catch { return ''; }
+  return `<script>${MEGA_LIB}</script>
+<script>
+(function () {
+  var M = ${manifest.trim()};
+  var R = window.megaSprites;
+  function ID(s) { return ('' + (s || '')).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function animated(D) { return !D.prefs('noanim') && !D.prefs('nogif') && !D.prefs('bwgfx'); }
+  function teambuilder(pokemon) {
+    var entry = pokemon && !window.Dex.afdMode && M.megas[ID(pokemon.species || pokemon)];
+    return entry ? R.resolveTeambuilderSprite(entry, !!pokemon.shiny) : null;
+  }
+  try {
+    document.addEventListener('error', function (e) {
+      var img = e.target;
+      if (!img || img.tagName !== 'IMG' || img.__megaFixed) return;
+      var m = /\\/sprites\\/([a-z0-9-]+)\\/([a-z0-9-]+)\\.(?:gif|png)/.exec(img.src || '');
+      var entry = m && M.megas[ID(m[2])];
+      var r = entry && R.resolveBattleSprite(entry, { front: m[1].indexOf('back') < 0, shiny: m[1].indexOf('shiny') >= 0, animated: true });
+      if (r) { img.__megaFixed = 1; img.src = r.url; img.removeAttribute('srcset'); }
+    }, true);
+  } catch (e) {}
+  function patch() {
+    var D = window.Dex;
+    if (!D) return false;
+    var pr = Object.getPrototypeOf(D);
+    if (!pr || typeof pr.getSpriteData !== 'function') return false;
+    if (pr.__megaSprites) return true;
+    var sprite = pr.getSpriteData, tbData = pr.getTeambuilderSpriteData, tb = pr.getTeambuilderSprite, icon = pr.getPokemonIcon;
+    pr.getSpriteData = function (pokemon, isFront, options) {
+      var data = sprite.apply(this, arguments);
+      try {
+        if (D.afdMode || (options && options.afd)) return data;
+        var forme = (window.Pokemon && pokemon instanceof window.Pokemon) ? pokemon.getSpeciesForme() : pokemon;
+        var entry = M.megas[ID(forme)];
+        var r = entry && R.resolveBattleSprite(entry, { front: !!isFront, shiny: !!data.shiny, animated: animated(D) });
+        if (r) { data.url = r.url; data.w = r.w; data.h = r.h; data.pixelated = r.pixelated; }
+      } catch (e) {}
+      return data;
+    };
+    pr.getTeambuilderSpriteData = function (pokemon) {
+      var data = tbData.apply(this, arguments);
+      try { var r = teambuilder(pokemon); if (r) data.pixelated = r.pixelated; } catch (e) {}
+      return data;
+    };
+    pr.getTeambuilderSprite = function (pokemon, dex, xOffset, yOffset) {
+      try {
+        var r = teambuilder(pokemon);
+        if (r) return 'background-image:url(' + r.url + ');background-position:' + (r.x + (xOffset || 0)) + 'px ' + (r.y + (yOffset || 0)) +
+          'px;background-repeat:no-repeat;background-size:' + r.w + 'px ' + r.h + 'px';
+      } catch (e) {}
+      return tb.apply(this, arguments);
+    };
+    pr.getPokemonIcon = function () {
+      var css = icon.apply(this, arguments);
+      return M.iconSheet ? css.replace(/url\\([^)]*sprites\\/pokemonicons-sheet\\.png[^)]*\\)/, 'url(/sprites/pokemonicons-sheet.png?v=' + M.iconSheet.v + ')') : css;
+    };
+    pr.__megaSprites = true;
+    return true;
+  }
+  if (!patch()) {
+    var iv = setInterval(function () { if (patch()) clearInterval(iv); }, 150);
+    setTimeout(function () { clearInterval(iv); }, 30000);
+  }
 })();
 </script>`;
-  console.log(`[serve-client] custom-mega sprite fix: ${n} mega(s) using Legends Z-A mega artwork (override + DOM error net)`);
 }
 
 // path -> { mtimeMs, raw, gz }, files don't change at runtime, so cache the
@@ -521,7 +550,7 @@ function load(file) {
     // comment, so a naive `<script` match would bury CAPTURE_HEAD in a block
     // modern browsers never run. The first external script is the earliest real
     // client JS, so running just before it still beats the query-string strip.
-    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + MEGA_SPRITE_FIX + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + FOCUS_TEAMBUILDER + '\n';
+    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + megaSpriteFix() + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + FOCUS_TEAMBUILDER + '\n';
     // Cache-bust our LOCAL patched data files by their mtime. Their ?v= in the shell
     // is a hardcoded constant that never moves when patch-client-tiers.js rewrites the
     // file, so browsers (and Cloudflare) would serve the stale bytes forever. Stamping
@@ -536,8 +565,8 @@ function load(file) {
   }
   const gz = COMPRESSIBLE.has(ext) ? zlib.gzipSync(raw, { level: 6 }) : null;
   const entry = { mtimeMs: stat.mtimeMs, raw, gz, ext };
-  // The shell is the one file we REWRITE, and both rewrites above read OTHER files:
-  // the patched data files' mtimes, and which scripts exist on disk. A client rebuild
+  // The shell is the one file we REWRITE, and the rewrites above read OTHER files:
+  // the mega sprite manifest, the patched data files' mtimes, and which scripts exist on disk. A client rebuild
   // changes those without touching index-old.html, so a cached shell would keep
   // pointing browsers at a stale ?v= or at a script the rebuild deleted. It is 60 KB,
   // so rebuild it per request rather than cache a copy that can go wrong. Everything
@@ -546,12 +575,6 @@ function load(file) {
   cache.set(file, entry);
   return entry;
 }
-
-// Probe the CDN for each custom mega's best sprite. The shell is built per request, so
-// the resolved map lands in the next one on its own. Best-effort and off the hot path,
-// the server starts serving immediately.
-computeMegaSprites()
-  .catch((e) => console.warn('[serve-client] mega sprite fix failed:', e.message));
 
 http.createServer((req, res) => {
   let url = decodeURIComponent((req.url || '/').split('?')[0]);
@@ -629,9 +652,9 @@ http.createServer((req, res) => {
   const headers = {
     'content-type': MIME[entry.ext] || 'application/octet-stream',
     // No-cache while we're actively patching the client, otherwise Cloudflare
-    // caches our edited files for an hour and changes don't show. Raise this to a
-    // long max-age once the client is finalised.
-    'cache-control': 'no-cache',
+    // caches our edited files for an hour and changes don't show. A sprite asked for
+    // by content hash (?v=, see megaSpriteFix) never changes under that URL.
+    'cache-control': VERSIONED_SPRITE.test(req.url || '') ? IMMUTABLE : 'no-cache',
   };
   const acceptsGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   if (entry.gz && acceptsGzip) {
@@ -644,3 +667,7 @@ http.createServer((req, res) => {
     res.end(entry.raw);
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`[serve-client] http://127.0.0.1:${PORT} -> ${ROOT} (gzip on)`));
+
+// Keeps the teambuilder's league tiers in step with the pool sheet (lib/tier-sync.js).
+// TIER_SYNC=off skips it, for a test that must not touch the shared client.
+if (process.env.TIER_SYNC !== 'off') startTierSync();

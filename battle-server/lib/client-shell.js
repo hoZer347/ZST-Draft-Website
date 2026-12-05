@@ -26,7 +26,8 @@
 //
 // The checkout under client/ is a complete, self-consistent client (our build made it,
 // and patch-client-tiers.js / patch-client-tera.js patch it), so serve all of it and
-// leave the CDN what we cannot serve: the images, and the one file it runs as PHP.
+// leave the CDN what we cannot serve: the images we keep no copy of, and the one file
+// it runs as PHP.
 
 const SERVE_LOCALLY = /\.(js|css)$/;
 
@@ -37,8 +38,8 @@ const SERVE_LOCALLY = /\.(js|css)$/;
  */
 function rewriteCdnAssets(html, hasLocalFile) {
   // The quote either side is what keeps this off the absolute
-  // `https://play.pokemonshowdown.com/sprites/...` URLs the sprite fix injects into
-  // the same string.
+  // `https://play.pokemonshowdown.com/...` URLs an injected script may carry in the
+  // same string.
   return String(html).replace(/(["'])\/\/play\.pokemonshowdown\.com(\/[^"']*?)\1/g, (whole, quote, file) => {
     const clean = file.split('?')[0];
     // The shell also pulls js/oldclient/clean-cookies.php, which the CDN EXECUTES:

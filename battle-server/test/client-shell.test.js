@@ -3,11 +3,16 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const http = require('http');
+const net = require('net');
 const path = require('path');
+const { spawn } = require('child_process');
 const { rewriteCdnAssets } = require('../lib/client-shell');
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
 const SHELL = path.join(ROOT, 'index-old.html');
+const SERVER_START_MS = 15000;
+const TEST_BATTLE_PORT = 8797;
 const onDisk = (p) => fs.existsSync(path.join(ROOT, p));
 const shell = fs.existsSync(SHELL) ? fs.readFileSync(SHELL, 'utf8') : null;
 const at = (attr) => (html, file) => new RegExp(`${attr}="${file.replace(/[.*+?^$()|[\]\\]/g, '\\$&')}`).test(html);
@@ -57,7 +62,7 @@ test('assets that carry no code are left alone', () => {
   assert.equal(rewriteCdnAssets(html, () => true), html);
 });
 
-// The sprite fix injects absolute https:// URLs into the same string this runs over.
+// Injected scripts can carry absolute https:// URLs in the same string this runs over.
 test('absolute CDN urls inside injected script are untouched', () => {
   const html = `<script>var MS={"staraptormega":{"url":"https://play.pokemonshowdown.com/sprites/gen5/staraptor.png"}};</script>`;
   assert.equal(rewriteCdnAssets(html, () => true), html);
@@ -73,4 +78,43 @@ test('single-quoted attributes work too, and a quote is required on both sides',
     `<script src='/js/battle.js'>`);
   assert.equal(rewriteCdnAssets(`<script src="//play.pokemonshowdown.com/js/battle.js'>`, () => true),
     `<script src="//play.pokemonshowdown.com/js/battle.js'>`);
+});
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+    s.on('error', reject);
+  });
+}
+
+async function serveShell(t, env) {
+  const port = await freePort();
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'serve-client.js')], {
+    env: Object.assign({}, process.env, { PORT: String(port), TIER_SYNC: 'off' }, env), stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  t.after(() => child.kill());
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('serve-client did not start')), SERVER_START_MS);
+    child.stdout.on('data', (d) => { if (/serve-client\] http/.test(d)) { clearTimeout(timer); resolve(); } });
+    child.on('exit', (code) => reject(new Error(`serve-client exited ${code}`)));
+  });
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: '/' }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve(body));
+    }).on('error', reject);
+  });
+}
+
+test('BATTLE_PORT points the client at that battle server before config.js runs', { skip: shell ? false : 'no client checkout' }, async (t) => {
+  const html = await serveShell(t, { BATTLE_PORT: String(TEST_BATTLE_PORT) });
+  const preset = html.indexOf(`port: ${TEST_BATTLE_PORT}, httpport: ${TEST_BATTLE_PORT}`);
+  assert.ok(preset >= 0, 'Config.server preset injected');
+  assert.ok(preset < html.indexOf('config/config.js'), 'preset precedes config.js');
+});
+
+test('without BATTLE_PORT the client keeps config.js default server', { skip: shell ? false : 'no client checkout' }, async (t) => {
+  const html = await serveShell(t, {});
+  assert.ok(!html.includes('var Config = { server:'));
 });

@@ -48,3 +48,5 @@ tmpclaude*
 
 # runtime log from the dev-server keepalive script
 keep-server-up.log
+# the league tiers, synced from the pool sheet by serve-client.js
+battle-server/data/tiers.json
