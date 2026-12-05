@@ -2252,3 +2252,20 @@ a.po-game:hover { background: var(--accent); color: #fff; }
 
 /* A past season's site, shown in place by its URL fragment (archive-logic.js). */
 .archive-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+
+/* Admin Tiers tab: a search box over a list of .tier-entry rows, each ending in a
+   segmented control (S A B C X Z ?). */
+.tiers-view { display: flex; flex-direction: column; gap: 10px; }
+.tiers-view[hidden] { display: none; }
+.tiers-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tiers-list [hidden] { display: none; }
+.tiers-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tiers-seg { display: flex; flex: none; border: 1px solid var(--border, rgba(128, 128, 128, .35)); border-radius: 8px; overflow: hidden; }
+.tiers-seg button {
+  background: none; border: 0; padding: 4px 10px; font: inherit; font-size: 13px; font-weight: 700;
+  color: var(--muted); cursor: pointer;
+}
+.tiers-seg button + button { border-left: 1px solid var(--border, rgba(128, 128, 128, .35)); }
+.tiers-seg button:hover:not(:disabled) { color: var(--text); background: var(--bg); }
+.tiers-seg button[aria-pressed="true"] { color: #fff; background: var(--accent); }
+.tiers-seg button:disabled { opacity: .35; cursor: not-allowed; }

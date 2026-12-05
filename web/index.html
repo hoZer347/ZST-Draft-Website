@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>hoZer's Showdown Throwdown</title>
-  <link rel="icon" href="favicon.ico?v=375">
-  <link rel="stylesheet" href="style.css?v=375">
+  <link rel="icon" href="favicon.ico?v=376">
+  <link rel="stylesheet" href="style.css?v=376">
 </head>
 <body>
   <header>
@@ -29,6 +29,7 @@
       <button class="tab" data-view="reroll">Reroll</button>
       <button class="tab" data-view="tierlist">Tier list</button>
       <button class="tab" data-view="tiershifts">Tier Shifts</button>
+      <button class="tab" data-view="tiers" hidden>Tiers</button>
       <button class="tab" data-view="teambuilder">Teambuilder</button>
     </nav>
     <button id="ready" class="ready-btn" hidden></button>
@@ -233,6 +234,11 @@
         </section>
       </div>
 
+      <section id="view-tiers" class="view tiers-view" hidden>
+        <input type="search" id="tiers-search" class="tl-search" placeholder="Search" autocomplete="off">
+        <ul id="tiers-list" class="tiers-list"></ul>
+      </section>
+
       <div id="view-schedule" class="view schedule-view" hidden>
         <!-- Sticky filter bar: follows the user down the schedule. Toggles between
              every battle and only the signed-in coach's. -->
@@ -384,19 +390,20 @@
     </div>
   </main>
 
-  <script src="config.js?v=375"></script>
-  <script src="auth-logic.js?v=375"></script>
-  <script src="auth.js?v=375"></script>
+  <script src="config.js?v=376"></script>
+  <script src="auth-logic.js?v=376"></script>
+  <script src="auth.js?v=376"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <script src="pool-logic.js?v=375"></script>
-  <script src="sprite.js?v=375"></script>
-  <script src="teambuilder.js?v=375"></script>
-  <script src="landing.js?v=375"></script>
-  <script src="reroll.js?v=375"></script>
-  <script src="playoff-logic.js?v=375"></script>
-  <script src="season-logic.js?v=375"></script>
-  <script src="column-order.js?v=375"></script>
-  <script src="archive-logic.js?v=375"></script>
-  <script src="app.js?v=375"></script>
+  <script src="pool-logic.js?v=376"></script>
+  <script src="sprite.js?v=376"></script>
+  <script src="teambuilder.js?v=376"></script>
+  <script src="landing.js?v=376"></script>
+  <script src="reroll.js?v=376"></script>
+  <script src="playoff-logic.js?v=376"></script>
+  <script src="season-logic.js?v=376"></script>
+  <script src="column-order.js?v=376"></script>
+  <script src="tiers-logic.js?v=376"></script>
+  <script src="archive-logic.js?v=376"></script>
+  <script src="app.js?v=376"></script>
 </body>
 </html>

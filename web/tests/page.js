@@ -1,7 +1,7 @@
 'use strict';
 // Loads index.html and the scripts it lists into a vm context over a stand-in DOM, so a
 // test can drive a tab as a browser would. Whatever the stand-in does not model reads as
-// an inert placeholder that absorbs any use; selectors are a tag, #id or .class.
+// an inert placeholder that absorbs any use; selectors are a tag, #id, .class or [attr="value"].
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -15,7 +15,8 @@ const VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'link', 'meta', 'source']
 const FLAGS = new Set(['hidden', 'checked', 'disabled']);
 const TOKEN = /<!--[\s\S]*?-->|<![^>]*>|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>|([^<]+)/g;
 const ATTRIBUTE = /([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-const COMPOUND = /^([a-z][\w-]*)?((?:[#.][\w-]+)*)$/i;
+const COMPOUND = /^([a-z][\w-]*)?((?:[#.][\w-]+|\[[\w-]+(?:="[^"]*")?\])*)$/i;
+const PART = /[#.][\w-]+|\[([\w-]+)(?:="([^"]*)")?\]/g;
 
 // ── stand-in DOM ─────────────────────────────────────────────────────────
 
@@ -80,7 +81,13 @@ class Element {
   }
 
   getAttribute(name) {
-    return this.attributes[name] ?? null;
+    return name.startsWith('data-')
+      ? this.dataset[name.slice('data-'.length).replace(/-(\w)/g, (_, letter) => letter.toUpperCase())] ?? null
+      : this.attributes[name] ?? null;
+  }
+
+  hasAttribute(name) {
+    return this.getAttribute(name) !== null;
   }
 
   removeAttribute(name) {
@@ -129,9 +136,11 @@ class Element {
     const match = COMPOUND.exec(selector.trim());
     if (!match) return false;
     const [, tag, rest] = match;
-    const parts = rest.match(/[#.][\w-]+/g) ?? [];
     return (!tag || tag.toUpperCase() === this.tagName)
-      && parts.every((part) => (part[0] === '#' ? this.id === part.slice(1) : this.classList.contains(part.slice(1))));
+      && [...rest.matchAll(PART)].every(([part, name, value]) => (
+        name ? this.hasAttribute(name) && (value === undefined || this.getAttribute(name) === value)
+          : part[0] === '#' ? this.id === part.slice(1)
+          : this.classList.contains(part.slice(1))));
   }
 
   closest(selector) {

@@ -33,6 +33,8 @@ const el = {
   tlSearch: $('tl-search'), tlTiers: $('tl-tiers'), tlType1: $('tl-type1'), tlType2: $('tl-type2'), tlRoles: $('tl-roles'),
   tlAvailable: $('tl-available'), tlClear: $('tl-clear'), tlCount: $('tl-count'), tlBody: $('tl-body'),
   tlFilters: $('tl-filters'), tlFilterOpen: $('tl-filter-open'), tlDone: $('tl-done'),
+  // tiers editor (admin)
+  tiersSearch: $('tiers-search'), tiersList: $('tiers-list'),
   // schedule
   schedScroll: $('sched-scroll'), schedFilterbar: $('sched-filterbar'), schedMine: $('sched-mine'),
   poBracket: $('po-bracket'), poSeries: $('po-series'), poBar: $('po-bar'), poRevealAll: $('po-reveal-all'),
@@ -64,6 +66,7 @@ function signedOut() {
   resetDraftStats(); // and the draft-analytics cache
   resetTierList();
   resetTierShifts();
+  resetTiers(); // and the admin tier editor's rows
   loadDevSignin(); // (localhost) repopulate the dev "Sign in as" picker
 }
 
@@ -90,6 +93,7 @@ async function signedIn() {
   else { el.avatar.hidden = true; el.avatar.removeAttribute('src'); }
 
   renderImpersonation(user);
+  syncTiersTab();
   loadPlayers();
 
   // Land on the tab you were last on (persisted by showView). landOnSavedTab awaits
@@ -131,6 +135,7 @@ function setActiveTab(name) {
 async function renderImpersonation(user) {
   // Defensive: a cached HTML/JS mismatch (missing #view-as) must not throw and
   // break sign-in, the impersonation controls are simply absent then.
+  syncTiersTab();
   if (!user || !el.viewAs || !el.stopViewAs) return;
   if (Auth.isVisitor()) { el.viewAs.hidden = true; el.stopViewAs.hidden = true; return; }
   const impersonating = !!Auth.impersonator();
@@ -970,7 +975,7 @@ function renderTurn(mine, s) {
 
   // Remaining slots per tier = allowed − already picked by the on-clock team.
   const rule = (t) => s.tierRules.find((r) => r.tier === t) ?? { slotsPerTeam: 0 };
-  const used = (t) => s.picks.filter((p) => p.teamId === s.onClockTeamId && p.tier === t).length;
+  const used = (t) => s.picks.filter((p) => p.teamId === s.onClockTeamId && (p.slot ?? p.tier) === t).length;
 
   el.turnLabel.textContent = canAct
     ? (openTier ? `Your pick, ${openTier} tier` : 'Your pick, choose a tier')
@@ -1273,6 +1278,12 @@ async function connect() {
     poolCache = null;
     resetDraftStats();
     refreshDraft();
+  });
+
+  // An admin edited a tier: the pool changed, so the tier list refetches.
+  conn.on('poolChanged', () => {
+    poolCache = null;
+    if (!$('view-tierlist')?.hidden) ensureTierList();
   });
 
   // Roster changes (someone signed in / was removed) fan out to all clients.
@@ -2376,6 +2387,7 @@ function playoffSide(e, placeholder, wins, winnerTeamId, myTeamId) {
 }
 
 function showView(name) {
+  if (name === 'tiers' && !canEditTiers()) name = 'draft'; // a saved 'tiers' tab for a non-admin
   closeTeam(); // a view switch drops the team overlay
   closeTierFilters(); // and the mobile filter panel, so it doesn't linger open
   syncHeaderHeight(); // keep the sticky Filters button's offset correct
@@ -2387,6 +2399,7 @@ function showView(name) {
   try { localStorage.setItem('activeTab', name); } catch { /* private mode */ } // remember for next login
   if (name === 'tierlist') ensureTierList();
   if (name === 'tiershifts') ensureTierShifts();
+  if (name === 'tiers') ensureTiers();
   if (name === 'schedule') ensureSchedule();
   if (name === 'playoffs') ensurePlayoffs();
   if (name === 'stats') ensureStats();
@@ -2396,6 +2409,107 @@ function showView(name) {
   if (name === 'reroll') ensureReroll();
   if (name === 'draft') sizePicks();
 }
+
+// ── tiers editor ─────────────────────────────────────────────────────────
+// Admin-only: every mon in the current season's pokedex with its tier and a
+// segmented control to change it. Rows are built once; search toggles `hidden`.
+
+let tiersRows = null; // Map of pokedex id → { li, mon, name, buttons, busy }
+
+function canEditTiers() {
+  return !!Auth.user()?.isAdmin && !Auth.impersonator() && !Auth.isVisitor();
+}
+
+function syncTiersTab() {
+  const tab = document.querySelector('.tab[data-view="tiers"]');
+  if (tab) tab.hidden = !canEditTiers();
+}
+
+function resetTiers() {
+  tiersRows = null;
+  el.tiersList.replaceChildren();
+}
+
+function tiersPaint(row) {
+  row.li.className = tiersRowClass(row.mon.tier);
+  for (const [tier, b] of row.buttons) {
+    b.setAttribute('aria-pressed', String(tier === row.mon.tier));
+    b.disabled = tiersChoiceDisabled(row.mon, tier);
+  }
+}
+
+function tiersBuildRow(mon) {
+  const li = document.createElement('li');
+  li.dataset.id = mon.id;
+  const img = document.createElement('img');
+  img.className = 'mon-img';
+  img.alt = '';
+  img.loading = 'lazy';
+  applySprite(img, mon);
+  const name = Object.assign(document.createElement('span'), { className: 'tiers-name', textContent: mon.name });
+  const seg = document.createElement('div');
+  seg.className = 'tiers-seg';
+  const buttons = new Map();
+  for (const c of TIER_CHOICES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.tier = c.value;
+    b.textContent = c.label;
+    buttons.set(c.value, b);
+    seg.append(b);
+  }
+  li.append(img, name, seg);
+  const row = { li, mon, name: mon.name.toLowerCase(), buttons, busy: false };
+  tiersPaint(row);
+  return row;
+}
+
+async function ensureTiers() {
+  if (tiersRows != null) return;
+  el.tiersList.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'Loading…' }));
+  try {
+    const res = await Auth.authFetch('/api/admin/pokedex');
+    if (!res.ok) throw new Error(`Failed (${res.status})`);
+    const mons = await res.json();
+    const rows = new Map(mons.map((m) => [m.id, tiersBuildRow(m)]));
+    el.tiersList.replaceChildren(...[...rows.values()].map((r) => r.li));
+    tiersRows = rows;
+    tiersFilter();
+  } catch (e) {
+    el.tiersList.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: `Couldn't load the tiers, ${e.message}` }));
+  }
+}
+
+function tiersFilter() {
+  if (tiersRows == null) return;
+  const q = el.tiersSearch.value;
+  for (const r of tiersRows.values()) r.li.hidden = !tiersMatches(r.name, q);
+}
+
+async function tiersChoose(row, tier) {
+  if (row.busy || tier === row.mon.tier || tiersChoiceDisabled(row.mon, tier)) return;
+  row.busy = true;
+  try {
+    const res = await Auth.authFetch(`/api/admin/pokedex/${row.mon.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tier }),
+    });
+    if (!res.ok) return;
+    row.mon = await res.json();
+    tiersPaint(row);
+    poolCache = null; // the tier list re-fetches the changed pool
+  } catch { /* the row keeps its old tier */ }
+  finally { row.busy = false; }
+}
+
+el.tiersSearch.addEventListener('input', tiersFilter);
+el.tiersList.addEventListener('click', (e) => {
+  const b = e.target.closest?.('button[data-tier]');
+  const li = b?.closest('li');
+  const row = li && tiersRows?.get(Number(li.dataset.id));
+  if (row) tiersChoose(row, b.dataset.tier);
+});
 
 // ── stats page ───────────────────────────────────────────────────────────
 // A sortable league-wide table of accrued battle stats (scraped from replays),
