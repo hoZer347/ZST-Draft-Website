@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
-  statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
+  statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
 } = require('../season-logic.js');
 
 const games = (season, regular, playoffs) => ({ season, regular, playoffs });
@@ -85,6 +85,7 @@ const COUNTERS = [
   'activeTurns', 'playedTurns', 'teamTurns', 'gp', 'starts', 'finishes', 'k', 'd', 'allyKos', 'selfKos', 'w', 'l',
   'dealt', 'dealtDirect', 'dealtIndirect', 'dealtAllyDirect', 'dealtAllyIndirect',
   'taken', 'takenDirect', 'takenIndirect', 'takenSelf', 'recovered', 'healed', 'healedEnemy', 'crits',
+  'startTurnTotal', 'startTurnGames',
 ];
 
 // Season ids as /api/seasons orders them, newest first: ZST 4 is the site's own first league (id 1),
@@ -286,4 +287,23 @@ test("the current season's teams and rosters need no season", () => {
 test("a past season's teams and rosters name its league", () => {
   assert.equal(teamsPath('2'), '/api/teams?season=2');
   assert.equal(teamPath('a b', '2'), '/api/players/a%20b/team?season=2');
+});
+
+test('the start turn average is the summed start turns over the games entered', () => {
+  assert.equal(startTurnAverage({ startTurnTotal: 7, startTurnGames: 4 }), 1.75);
+});
+
+test('a mon that never entered has no start turn average', () => {
+  assert.equal(startTurnAverage({ startTurnTotal: 0, startTurnGames: 0 }), null);
+});
+
+test('combining averages the start turn over every game entered, not over the seasons', () => {
+  const rows = [
+    statRow('Pikachu', ZST_1, 'alice', 0, { startTurnTotal: 3, startTurnGames: 3 }),
+    statRow('Pikachu', ZST_4, 'bob', 0, { startTurnTotal: 9, startTurnGames: 1 }),
+  ];
+
+  const [pikachu] = combineByPokemon(rows, NEWEST_FIRST);
+
+  assert.equal(startTurnAverage(pikachu), 3);
 });

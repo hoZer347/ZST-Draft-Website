@@ -17,7 +17,7 @@ const COUNTERS = [
   'activeTurns', 'playedTurns', 'teamTurns', 'gp', 'starts', 'finishes', 'k', 'd', 'allyKos',
   'selfKos', 'w', 'l', 'dealt', 'dealtDirect', 'dealtIndirect', 'dealtAllyDirect',
   'dealtAllyIndirect', 'taken', 'takenDirect', 'takenIndirect', 'takenSelf', 'recovered',
-  'healed', 'healedEnemy', 'crits',
+  'healed', 'healedEnemy', 'crits', 'startTurnTotal', 'startTurnGames',
 ];
 
 // One row of GET /api/stats: a trainer's pick in one season.
@@ -31,12 +31,12 @@ function pick(pokemon, season, trainer, tier, played) {
 }
 
 const PICKS = [
-  pick('Pikachu', ZST_1, 'alice', 'A', { gp: 4, k: 5, d: 2, w: 3, l: 1 }),
-  pick('Snorlax', ZST_1, 'bob', 'S', { gp: 5, k: 2, d: 4, w: 2, l: 3 }),
-  pick('Pikachu', ZST_3, 'bob', 'B', { gp: 2, k: 1, d: 2, w: 0, l: 2 }),
+  pick('Pikachu', ZST_1, 'alice', 'A', { gp: 4, k: 5, d: 2, w: 3, l: 1, startTurnTotal: 6, startTurnGames: 4 }),
+  pick('Snorlax', ZST_1, 'bob', 'S', { gp: 5, k: 2, d: 4, w: 2, l: 3, startTurnTotal: 10, startTurnGames: 5 }),
+  pick('Pikachu', ZST_3, 'bob', 'B', { gp: 2, k: 1, d: 2, w: 0, l: 2, startTurnTotal: 3, startTurnGames: 2 }),
   pick('Eevee', ZST_3, 'alice', 'C', { gp: 2, k: 0, d: 4, w: 0, l: 2, currentTier: 'B' }),
-  pick('Pikachu', ZST_4, 'alice', 'A', { gp: 3, k: 4, d: 1, w: 2, l: 1 }),
-  pick('Gengar', ZST_4, 'bob', 'B', { gp: 1, k: 4, d: 0, w: 1, l: 0 }),
+  pick('Pikachu', ZST_4, 'alice', 'A', { gp: 3, k: 4, d: 1, w: 2, l: 1, startTurnTotal: 3, startTurnGames: 3 }),
+  pick('Gengar', ZST_4, 'bob', 'B', { gp: 1, k: 4, d: 0, w: 1, l: 0, startTurnTotal: 4, startTurnGames: 1 }),
 ];
 
 // ── driving the page ─────────────────────────────────────────────────────
@@ -434,4 +434,66 @@ test('Reset puts every filter, the sort and the column order back to their defau
 
   assert.equal(control(COMBINE).checked, true);
   assert.equal(table(page).labels.includes('Trainer'), false);
+});
+
+test('Start Turn Avg shows each pick average and a dash for a mon that never entered', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
+
+  assert.deepEqual(cells(page, 'Pokémon', 'Trainer', 'Season', 'Start Turn Avg'), [
+    ['Gengar', 'bob', 'ZST 4', '4.0'],
+    ['Pikachu', 'alice', 'ZST 1', '1.5'],
+    ['Pikachu', 'alice', 'ZST 4', '1.0'],
+    ['Pikachu', 'bob', 'ZST 3', '1.5'],
+    ['Snorlax', 'bob', 'ZST 1', '2.0'],
+    ['Eevee', 'alice', 'ZST 3', '–'],
+  ]);
+});
+
+test('Combine averages the start turn over every game the Pokemon entered', async () => {
+  const page = await statsPage();
+
+  await choose(page, SEASON_FILTER, ALL);
+
+  assert.deepEqual(cells(page, 'Pokémon', 'Start Turn Avg'), [
+    ['Pikachu', '1.3'], ['Gengar', '4.0'], ['Snorlax', '2.0'], ['Eevee', '–'],
+  ]);
+});
+
+test('Start Turn Avg sorts lowest first, ties going to the most games played, and a mon that never entered last', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
+
+  clickHeader(page, 'Start Turn Avg');
+
+  assert.equal(sortedBy(page), 'Start Turn Avg ▴');
+  assert.deepEqual(cells(page, 'Pokémon', 'Trainer', 'Season'), [
+    ['Pikachu', 'alice', 'ZST 4'],
+    ['Pikachu', 'alice', 'ZST 1'],
+    ['Pikachu', 'bob', 'ZST 3'],
+    ['Snorlax', 'bob', 'ZST 1'],
+    ['Gengar', 'bob', 'ZST 4'],
+    ['Eevee', 'alice', 'ZST 3'],
+  ]);
+});
+
+test('reversing Start Turn Avg sorts highest first, ties still going to the most games played', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
+
+  clickHeader(page, 'Start Turn Avg');
+  clickHeader(page, 'Start Turn Avg');
+
+  assert.equal(sortedBy(page), 'Start Turn Avg ▾');
+  assert.deepEqual(cells(page, 'Pokémon', 'Trainer', 'Season'), [
+    ['Gengar', 'bob', 'ZST 4'],
+    ['Snorlax', 'bob', 'ZST 1'],
+    ['Pikachu', 'alice', 'ZST 1'],
+    ['Pikachu', 'bob', 'ZST 3'],
+    ['Pikachu', 'alice', 'ZST 4'],
+    ['Eevee', 'alice', 'ZST 3'],
+  ]);
 });

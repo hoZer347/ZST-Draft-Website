@@ -95,7 +95,7 @@
     'activeTurns', 'playedTurns', 'teamTurns', 'gp', 'starts', 'finishes', 'k', 'd', 'allyKos',
     'selfKos', 'w', 'l', 'dealt', 'dealtDirect', 'dealtIndirect', 'dealtAllyDirect',
     'dealtAllyIndirect', 'taken', 'takenDirect', 'takenIndirect', 'takenSelf', 'recovered',
-    'healed', 'healedEnemy', 'crits',
+    'healed', 'healedEnemy', 'crits', 'startTurnTotal', 'startTurnGames',
   ];
 
   // Position of a season in the newest-first list; a season missing from it counts as oldest.
@@ -164,6 +164,12 @@
     return `${season}|${regular ? 'regular' : ''}|${playoffs ? 'playoffs' : ''}`;
   }
 
+  // The average first turn on the field over the games a mon entered, or null when it
+  // never entered one. Summed totals keep it exact across seasons and when combined.
+  function startTurnAverage({ startTurnTotal, startTurnGames }) {
+    return startTurnGames > 0 ? startTurnTotal / startTurnGames : null;
+  }
+
   // Whether a choice of games has any to show.
   function anyGames({ regular, playoffs }) {
     return regular || playoffs;
@@ -171,6 +177,6 @@
 
   return {
     CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
-    statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue,
+    statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
   };
 });

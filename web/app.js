@@ -619,12 +619,14 @@ function battlePanel(s) {
   const diff = s.k - s.d;
   const ratio = ((s.dealt + 1) / (s.taken + 1)).toFixed(2); // (dealt+1)/(taken+1) smoothing, no infinity
   const presence = s.teamTurns > 0 ? `${Math.round((100 * s.activeTurns) / s.teamTurns)}%` : '–';
+  const startTurnAvg = startTurnAverage(s);
 
   b.append(
     row('W / L', `${s.w} – ${s.l}`, { text: `${wr}%`, cls: 'tm-brow-sub' }),
     row('KO / Faint', `${s.k} / ${s.d}`, { text: sign(diff), cls: diff >= 0 ? 'good' : 'bad' }),
     row('Dmg ratio', { text: ratio, cls: s.dealt >= s.taken ? 'good' : 'bad' }),
     row('Overall Presence', presence),
+    row('Start Turn Avg', startTurnAvg == null ? DASH : startTurnAvg.toFixed(1)),
   );
   return b;
 }
@@ -1914,6 +1916,7 @@ const MSTAT_COLS = [
   ['Damage', 'Damage dealt to opponents (% of an HP bar)'],
   ['Presence', 'Share of this game spent on the field'],
   ['Healing', 'HP restored to allies (self-healing not counted)'],
+  ['Start Turn', 'First turn on the field'],
 ];
 
 function battleStatsBlock(m) {
@@ -2004,8 +2007,8 @@ function monStatRow(s) {
   row.append(started);
 
   const cells = s.played
-    ? [dashNum(s.kos), dashNum(s.faints), dashNum(s.dmg), dashPct(s.presence), dashNum(s.heal)]
-    : [DASH, DASH, DASH, DASH, DASH];
+    ? [dashNum(s.kos), dashNum(s.faints), dashNum(s.dmg), dashPct(s.presence), dashNum(s.heal), dashNum(s.startTurn)]
+    : [DASH, DASH, DASH, DASH, DASH, DASH];
   for (const c of cells) {
     const v = document.createElement('span');
     v.className = 'mstat-v';
@@ -2611,7 +2614,7 @@ const STAT_COLS = [
   { key: 'selfKos', label: 'Self-KOs', num: true, tip: 'Times this mon took itself down, no enemy or ally credited (Explosion, Final Gambit, self-damage).' },
   { key: 'plusminus', label: '+/−', num: true, fmt: (v) => (v > 0 ? `+${v}` : `${v}`), tip: 'KOs minus Faints.' },
   { key: 'record', label: 'W–L', num: true, text: (r) => `${r.w}–${r.l}`, tip: 'Record of games it played.' },
-  { key: 'winrate', label: 'Win%', num: true, fmt: (v) => `${Math.round(v * 100)}%`,
+  { key: 'winrate', label: 'Win%', num: true, tieByGp: true, fmt: (v) => `${Math.round(v * 100)}%`,
     tip: 'Win rate over games played; ties break on games played.' },
   { key: 'ratio', label: 'Dmg ratio', num: true, fmt: (v) => v.toFixed(2),
     tip: 'Damage dealt vs taken, smoothed as (dealt+1)/(taken+1) so it never divides by zero.' },
@@ -2641,6 +2644,8 @@ const STAT_COLS = [
     tip: 'HP restored to opposing Pokémon (Heal Pulse on a foe, your Grassy Terrain topping them up), cumulative % of an HP bar.' },
   { key: 'crits', label: 'Crits', num: true, tip: 'Critical hits landed.' },
   { key: 'starts', label: 'Starts', num: true, tip: 'Games this mon led (thrown out first).' },
+  { key: 'startTurnAvg', label: 'Start Turn Avg', num: true, lowFirst: true, tieByGp: true, fmt: (v) => (v == null ? DASH : v.toFixed(1)),
+    tip: 'Average first turn on the field, over the games it entered. A lead is 1. Lowest first; ties break on games played.' },
   { key: 'finishes', label: 'Finished', num: true, tip: 'Games this mon was still standing (not fainted) at the end.' },
 ];
 
@@ -2725,6 +2730,7 @@ function statsRow(r) {
     // games). Game presence: ÷ the turns of only the games it actually played.
     presence: r.teamTurns > 0 ? r.activeTurns / r.teamTurns : 0,
     gamePresence: r.playedTurns > 0 ? r.activeTurns / r.playedTurns : 0,
+    startTurnAvg: startTurnAverage(r),
   };
 }
 
@@ -2797,11 +2803,12 @@ function renderStats() {
   const filtered = combined ? combineByPokemon(narrowed, seasonIds).map(statsRow).filter(byTier) : narrowed;
   const frozen = STAT_COLS.filter((c) => FROZEN_STAT_KEYS.includes(c.key) && !(combined && c.key === 'trainer'));
   const columns = [...frozen, ...orderColumns(MOVABLE_STAT_COLS, statsColumnOrder)];
+  const tieByGp = STAT_COLS.find((c) => c.key === key)?.tieByGp;
   const rows = filtered.sort((a, b) => {
     const av = statVal(a, key, seasonIds), bv = statVal(b, key, seasonIds);
+    if (av == null || bv == null) return (av == null) - (bv == null);
     let cmp = dir * (typeof av === 'string' ? av.localeCompare(bv) : av - bv);
-    // Win% is noisy at low sample size, so break ties by most games played.
-    if (cmp === 0 && key === 'winrate') cmp = b.gp - a.gp;
+    if (cmp === 0 && tieByGp) cmp = b.gp - a.gp;
     return cmp;
   });
 
@@ -2839,7 +2846,7 @@ function renderStats() {
     th.onclick = () => {
       statsSort = statsSort.key === c.key
         ? { key: c.key, dir: -statsSort.dir }
-        : { key: c.key, dir: c.num ? -1 : 1 };
+        : { key: c.key, dir: c.num && !c.lowFirst ? -1 : 1 };
       renderStats();
     };
     if (!FROZEN_STAT_KEYS.includes(c.key)) wireColumnDrag(th, c.key);

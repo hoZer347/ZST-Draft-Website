@@ -1366,10 +1366,10 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
    importance: hero > mine > normal, with a smaller "small" pair for history. */
 .schedule-view {
   width: 100%;
-  /* Just wide enough to hug a played card's two side-by-side stat tables (six
-     columns each), so there's no wasted space to either side of them. Below ~700px
-     the tables trim to three columns (see the media query), so this never scrolls. */
-  max-width: 700px;
+  /* Just wide enough to hug a played card's two side-by-side stat tables (seven
+     columns each), so there's no wasted space to either side of them. Narrower, the
+     tables trim columns (see the container queries), so this never scrolls. */
+  max-width: 788px;
   margin: 0 auto;
   display: grid;
   gap: 12px;
@@ -1646,7 +1646,7 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   container-name: mstats;
 }
 .mstats-side { min-width: 0; display: flex; flex-direction: column; gap: 2px; } /* a tiny bit of room between mon rows */
-/* Shared grid: sprite/name column flexes, the six stat columns are fixed and equal
+/* Shared grid: sprite/name column flexes, the seven stat columns are fixed and equal
    so labels sit exactly over their values. Every row (header and mons) uses it, so
    the columns line up. */
 .mstat {
@@ -1656,7 +1656,7 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
      on every row, so headers line up exactly over their values). First column is
      the sprite (+ Tera icon), no name. The truncation breakpoint below drops to 3
      columns before these could ever overflow, so no scrollbar. */
-  grid-template-columns: 44px repeat(6, 42px);
+  grid-template-columns: 44px repeat(7, 42px);
   align-items: center;
   gap: 2px;
   padding: 2px 4px;
@@ -1686,23 +1686,27 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
 .mstat--out .mstat-img { filter: grayscale(1); }
 
 /* As the card narrows, first SHRINK to a compact size (smaller sprite, columns and
-   header text) so all six stat columns keep fitting side by side, and only once even
+   header text) so all seven stat columns keep fitting side by side, and only once even
    the compact columns won't fit do we start shedding them one at a time. This uses
    the width instead of jumping straight to just Started + KOs, and keeps the two
    tables side by side (never stacked). A compact side is 8px padding + 38px sprite
    + N*(34px col + 2px gap); two of them plus the 20px column-gap must fit in
    .match-stats (the query container), so each drop threshold is 2*(46 + N*36) + 20.
-   Drop order, least-important first: Healing (child 7), Presence (6), Damage (5),
-   Faints (4). Started (2) and KOs (3) always stay. */
-@container mstats (max-width: 652px) { /* two full tables no longer fit: go compact, keep all six */
-  .mstat { grid-template-columns: 38px repeat(6, 34px); font-size: 10px; }
+   Drop order, least-important first: Start Turn (child 8), Healing (7), Presence (6),
+   Damage (5), Faints (4). Started (2) and KOs (3) always stay. */
+@container mstats (max-width: 740px) { /* two full tables no longer fit: go compact, keep all seven */
+  .mstat { grid-template-columns: 38px repeat(7, 34px); font-size: 10px; }
   .mstat-img { width: 20px; height: 20px; }
   .mstat-mon .tera-icon { width: 13px; height: 13px; }
   .mstat-head { font-size: 8px; }
 }
-@container mstats (max-width: 544px) { /* compact columns no longer all fit: drop Healing */
+@container mstats (max-width: 616px) { /* compact columns no longer all fit: drop Start Turn */
+  .mstat { grid-template-columns: 38px repeat(6, 34px); }
+  .mstat > :nth-child(8) { display: none; }
+}
+@container mstats (max-width: 544px) { /* + Healing */
   .mstat { grid-template-columns: 38px repeat(5, 34px); }
-  .mstat > :nth-child(7) { display: none; }
+  .mstat > :nth-child(n + 7) { display: none; }
 }
 @container mstats (max-width: 472px) { /* + Presence */
   .mstat { grid-template-columns: 38px repeat(4, 34px); }
