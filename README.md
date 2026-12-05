@@ -270,6 +270,12 @@ Standings, Draft, Teams, Schedule, Playoffs, Reroll and Tier Shifts tabs: a past
 read-only, and its teams come from `GET /api/teams?season=<id>` and
 `GET /api/players/<discordId>/team?season=<id>`. The Tier list picks its own season and
 shows that season's pool and tiers (`GET /api/pool?season=<id>`).
+
+Each tab, team page and playoff series the user opens is a browser history entry, named
+in the URL as `?tab=<view>&season=<id>&team=<discordId>&series=<round:index>` (season left
+out for the current one), so Back and Forward step between them and a link or reload
+opens that view. A header season pick rewrites the current entry rather than adding one.
+
 Any coach name opens that coach's Team page in the season of the view it was clicked in
 (for a row spanning seasons, such as All on Stats or Draft Stats, that row's own season).
 The Tier Shifts tab lists the mons whose tier rose, dropped, or that were added to or
