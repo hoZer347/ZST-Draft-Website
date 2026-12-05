@@ -10,6 +10,7 @@ const WEB_ROOT = path.join(__dirname, '..');
 const PAGE = 'index.html';
 const ORIGIN = 'http://localhost';
 const TEXT = '#text';
+const FRAGMENT = '#document-fragment';
 const VOID_TAGS = new Set(['br', 'hr', 'img', 'input', 'link', 'meta', 'source']);
 const FLAGS = new Set(['hidden', 'checked', 'disabled']);
 const TOKEN = /<!--[\s\S]*?-->|<![^>]*>|<\/([\w-]+)\s*>|<([\w-]+)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>|([^<]+)/g;
@@ -87,7 +88,15 @@ class Element {
     if (FLAGS.has(name)) this[name] = false;
   }
 
+  get childNodes() {
+    return this.children;
+  }
+
   appendChild(node) {
+    if (node.tagName === FRAGMENT.toUpperCase()) {
+      for (const child of [...node.children]) this.appendChild(child);
+      return node;
+    }
     node.remove();
     node.parentNode = this;
     this.children.push(node);
@@ -204,6 +213,7 @@ function loadPage() {
     body: root.querySelector('body'),
     title: '',
     createElement: element,
+    createDocumentFragment: () => element(FRAGMENT),
     getElementById: (id) => root.descendants().find((node) => node.id === id) ?? null,
     querySelector: (selector) => root.querySelector(selector),
     querySelectorAll: (selector) => root.querySelectorAll(selector),
