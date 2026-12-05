@@ -22,6 +22,7 @@ erDiagram
     User ||--o{ Team : "coaches (by DiscordId)"
     League ||--o{ Team : has
     League ||--o{ PokemonEntry : "pool"
+    League ||--o{ PokedexEntry : "pokedex"
     League ||--o{ TierRule : "format"
     League ||--|| Draft : "one per league"
     Draft ||--o{ DraftSlot : "pick order"
@@ -49,7 +50,14 @@ erDiagram
 - **TierRule**: per-tier format, unique per `(LeagueId, Tier)`. `SlotsPerTeam` (how
   many of this tier a team drafts) and `OptionsOffered` (how many random options a
   coach is shown). Seeded format below.
-- **PokemonEntry**: one draftable mon. `Tier` (S/A/B/C), `DexNumber`, `Sprite` (the
+- **PokedexEntry**: one mon of a season's Pokedex, whatever its tier, unique per
+  `(LeagueId, Name)`. `Tier` is `S/A/B/C/X/Z/Untiered` (X banned, Z bad); the admin Tiers
+  tab edits it for the current season only. The sheet supplies the profile and the mon
+  list, never the tier after the first sync. The pool is materialised from the S/A/B/C rows.
+  A new season copies the Pokedex, tiers included. Profile fields live on `PokemonProfile`,
+  shared with `PokemonEntry`.
+- **PokemonEntry**: one draftable mon, S/A/B/C only. `Tier` (S/A/B/C) is the mon's tier in
+  that season, shown in every season view; `DexNumber`, `Sprite` (the
   Showdown slug, e.g. `charizard-megay`, distinguishing forms that share a dex).
   `DraftedByTeamId` is `null` while available and set once drafted, **this is how a
   mon leaves the pool.** Pool imported into
@@ -62,7 +70,9 @@ erDiagram
   walks it (round *r* forward on even rounds, reversed on odd).
 - **OfferedOption**: a mon on offer to the on-clock coach. Persisted so a refresh
   can't reroll; cleared on every advance/rollback/abort.
-- **Pick**: authoritative record, `PickNumber`, `TeamId`, `PokemonEntryId`, `Tier`,
+- **Pick**: authoritative record, `PickNumber`, `TeamId`, `PokemonEntryId`, `Tier` (the slot
+  it was drafted into, which slot counting, rerolls and Tera use; it can differ from the
+  mon's current `PokemonEntry.Tier`),
   `WasAutoPick`, `MadeAt`. `WasReroll` marks a pick a reroll added; `ReplacedAt` is
   set on the pick it replaced, which then leaves the active roster. A mon has at most
   one active pick (`PokemonEntryId` is unique among picks with no `ReplacedAt`), so
@@ -119,9 +129,9 @@ stateDiagram-v2
 8. **Abort** (admin, `POST /api/admin/drafts/{id}/abort`): undoes every pick, restores
    the pool, clears the clock and the reroll, returns to `NotStarted`.
 9. **Refresh the pool** (admin, `POST /api/admin/drafts/{id}/sync-pokedex`): re-pulls
-   the pool from the source sheet without starting anything. Readied players, teams
-   and draft state are untouched. `NotStarted` only, since a re-sync deletes undrafted
-   mons the sheet no longer lists.
+   the Pokedex profiles and mon list from the source sheet and rebuilds the pool from the
+   Pokedex without starting anything. Readied players, teams and draft state are untouched.
+   `NotStarted` only, since a re-sync deletes undrafted mons the sheet no longer lists.
 
 All mutations serialize on one process-wide lock, so a coach's pick and the clock's
 auto-pick can never both burn the same turn.

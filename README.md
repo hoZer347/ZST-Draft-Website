@@ -103,7 +103,7 @@ These are auth bypasses and exist **only in Development**:
 | `POST /dev/drafts/{id}/expire` | Forces the pick clock to expire, triggering auto-pick |
 | `POST /dev/simulate-season` / `POST /dev/simulate-random-season` | Seeds and plays a full test season (real Showdown battles), then scrapes stats from the replays. Set the `DRAFTLEAGUE_BATTLE_SCRIPT` setting (or env var) to a Node script path to use another battler with the same stdin/stdout contract as `battle-server/scripts/simulate-season.js` |
 | `POST /dev/play-out-season` | Battles every unplayed regular-season game, then the playoffs, keeping the league's teams, rosters and results. Also honours the `DRAFTLEAGUE_BATTLE_SCRIPT` setting |
-| `POST /dev/sync-pokedex` | Re-syncs the pool from the source Pokedex sheet |
+| `POST /dev/sync-pokedex` | Re-syncs the Pokedex profiles and mon list from the source sheet |
 | `POST /dev/snapshot-now` | Takes a season snapshot immediately |
 
 Starting, rolling back, and other admin actions are real authenticated routes
@@ -236,7 +236,7 @@ opens every hidden one at once.
 **Seasons.** Each season is its own league, and the newest league (by the day it
 began) is the current one the whole site runs. An admin's "New season" button starts
 the next one ([Seasons](server/Services/Seasons.cs)): a new league with the current
-one's tier rules, settings and pool (none of it drafted) and a fresh draft, refused
+one's tier rules, settings, pool (none of it drafted) and Pokedex tiers, and a fresh draft, refused
 while a draft is under way. "Delete season" deletes the season the Draft tab's
 dropdown shows, past ones included, once its name is typed back: the database is first
 copied to `%LOCALAPPDATA%\DraftLeague\backups`, and it's refused for the only season
@@ -254,7 +254,16 @@ that were added to or removed from the pool since the season before (`GET /api/t
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
 under All, Instant picks counts the seasons it was drafted without one.
 A mon shown across seasons (a combined row, Draft Stats under All) takes its tier from
-the newest pool that lists it; one season's row keeps the tier it had then.
+the newest pool that lists it; one season's row shows the tier the mon has in that season,
+which can differ from the slot it was drafted into (`Pick.Tier`, what slot counting,
+rerolls and Tera rules use).
+
+**Tiers.** The site owns every mon's tier. The source sheet supplies the mon list and
+profiles; its Tier column only seeds a season that has no Pokedex yet. An admin's Tiers
+tab edits the current season's tiers (S A B C, X banned, Z bad, ? untiered), applying at
+once to the pool; a mon drafted, picked or on offer this season can't leave S/A/B/C.
+Past and imported seasons are never edited. The same tiers feed the Teambuilder
+(below).
 The Scoreboard counts regular-season games only.
 
 **Past seasons.** A season played before the site existed is imported from a folder
@@ -335,7 +344,7 @@ a Showdown sprite fall back through Serebii's Z-A artwork and PokeAPI (see
 
 Three build-artifact patches keep the vendored client in step, and all must be
 re-run after `cd client && node build`:
-`scripts/patch-client-tiers.js` writes the league's X/S/A/B/C/Z tiers into the
+`scripts/patch-client-tiers.js` writes the league's X/S/A/B/C/Z tiers (from the generated `data/tiers.json`) into the
 teambuilder tables and lists the items a ZST format unbans in its item list, and
 `scripts/patch-client-tera.js` puts back the Tera Type
 control the teambuilder hides for any format whose id says "champions", and
@@ -343,11 +352,13 @@ control the teambuilder hides for any format whose id says "champions", and
 sheet for the megas newer than the pinned client into its `sprites/` folder, with a
 manifest `serve-client.js` serves them from (Z-A artwork where Showdown has none).
 
-The tiers come from the pool sheet: `serve-client.js` syncs them into
-`data/tiers.json` on start and every 30 minutes ([lib/tier-sync.js](battle-server/lib/tier-sync.js))
-and re-runs `patch-client-tiers.js` whenever they change or a client rebuild left the
-tables unpatched, so a newly tiered mon never shows as Illegal. `scripts/sync-tiers.js`
-syncs once by hand.
+The tiers come from the site: `serve-client.js` reads the current season's from
+`GET /api/showdown/tiers` into `data/tiers.json` (not committed) on start, every 30
+minutes and whenever the site POSTs `/tiers/refresh` after a tier change
+(`Teambuilder:TiersRefreshUrl`, blank turns the ping off)
+([lib/tier-sync.js](battle-server/lib/tier-sync.js)). It re-runs
+`patch-client-tiers.js` whenever they change or a client rebuild left the tables
+unpatched, so a newly tiered mon never shows as Illegal.
 
 **Season simulation.** The dev "Simulate season" flow builds fully random teams
 (random natures, Stat Point spreads, abilities, moves, items; see
