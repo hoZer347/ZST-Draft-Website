@@ -12,7 +12,7 @@ server/         ASP.NET Core 9 (net9.0). REST API + SignalR hub + the draft
                 the site and the API are same-origin in production. EF Core over
                 SQLite (draftleague.db).
 web/            Static frontend (plain HTML/CSS/JS, no build step): the draft,
-                schedule, playoffs, standings, power rankings, stats, and teambuilder tabs. Loaded by the
+                schedule, playoffs, standings, power rankings, stats, teambuilder and advanced tabs. Loaded by the
                 .NET server above.
 battle-server/  Node service wrapping a real Pokemon Showdown build (the
                 Champions-capable checkout under client/caches, see lib/engine.js):
