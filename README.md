@@ -100,7 +100,7 @@ These are auth bypasses and exist **only in Development**:
 | --- | --- |
 | `POST /dev/token/{discordId}?admin=true&name=Brock&avatar=<https url>` | Mints a bearer token for any id, so the draft can be driven without Discord. Use the `accessToken` as `Authorization: Bearer` |
 | `GET /dev/accounts` | Lists seeded/known accounts |
-| `POST /dev/drafts/{id}/expire` | Forces the pick clock to expire, triggering auto-pick |
+| `POST /dev/drafts/{id}/expire?teamId=` | Forces a coach's pick clock (every clock without `teamId`) to expire, triggering auto-pick |
 | `POST /dev/simulate-season` / `POST /dev/simulate-random-season` | Seeds and plays a full test season (real Showdown battles), then scrapes stats from the replays. Set the `DRAFTLEAGUE_BATTLE_SCRIPT` setting (or env var) to a Node script path to use another battler with the same stdin/stdout contract as `battle-server/scripts/simulate-season.js` |
 | `POST /dev/play-out-season` | Battles every unplayed regular-season game, then the playoffs, keeping the league's teams, rosters and results. Also honours the `DRAFTLEAGUE_BATTLE_SCRIPT` setting |
 | `POST /dev/sync-pokedex` | Re-syncs the Pokedex profiles and mon list from the source sheet |
@@ -128,7 +128,11 @@ format without a code change. The seeded format:
 
 Load-bearing rules, all covered by the test suite:
 
-- **Options are cached per turn.** Re-requesting returns the same set, so a coach
+- **Two coaches draft at once.** The next two turns in the snake are in play, each
+  with its own clock. Each holds a saved set in every tier it owes, disjoint from the
+  other's, so a roll can never offer or lose a mon to the other coach. At the snake
+  turn-around one coach holds both turns and plays them one after the other.
+- **Options are saved per turn.** Re-requesting returns the same set, so a coach
   cannot refresh until the sample contains something they like.
 - **One tier per turn.** Opening C then trying S is rejected.
 - **A mon a coach passes over leaves their later rolls.** Every option offered but

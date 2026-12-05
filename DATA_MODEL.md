@@ -26,7 +26,7 @@ erDiagram
     League ||--o{ TierRule : "format"
     League ||--|| Draft : "one per league"
     Draft ||--o{ DraftSlot : "pick order"
-    Draft ||--o{ OfferedOption : "current turn"
+    Draft ||--o{ OfferedOption : "turns in play"
     Draft ||--o{ Pick : "history"
     Draft ||--o{ PassedOption : "passed per coach"
     Team ||--o{ Pick : makes
@@ -67,13 +67,18 @@ erDiagram
   [server/Data/pokemon-pool.json](server/Data/pokemon-pool.json) and loaded by
   [DevSeed](server/Data/DevSeed.cs).
 - **Draft**: `State` (`NotStarted → Running → Complete`, plus `Paused`), `Order` (the
-  flat snake sequence of `DraftSlot`s), `CurrentIndex` (whose turn), `PickDeadline`,
-  `TurnStartedAt` (when that coach went on the clock; a pick or `DraftSkip` keeps it too),
-  `Offered` (current turn only), `Picks` (history).
-- **DraftSlot**: one position, `Position` + `TeamId`. Built at Start; the engine just
-  walks it (round *r* forward on even rounds, reversed on odd).
-- **OfferedOption**: a mon on offer to the on-clock coach. Persisted so a refresh
-  can't reroll; cleared on every advance/rollback/abort.
+  flat snake sequence of `DraftSlot`s), `CurrentIndex` (the first open position),
+  `Offered` (the saved sets of the turns in play), `Picks` (history).
+- **DraftSlot**: one position, `Position` + `TeamId`. Built at Start (round *r* forward
+  on even rounds, reversed on odd). `Done` once its turn ended. `Held` while it is one
+  of the next two open positions, the turns in play. A held slot runs its own clock
+  (`TurnStartedAt`, `PickDeadline`), except a coach's second held turn at the snake
+  turn-around, which waits with no clock until their first ends. A pick or `DraftSkip`
+  keeps the turn's `TurnStartedAt` and `Position`.
+- **OfferedOption**: one mon saved for a held turn (`Position`, `TeamId`), in every tier
+  that coach still owes, so the two turns in play never share a mon (unique per draft).
+  `Revealed` once the coach opens that tier. Deleted when the turn ends; the unpicked
+  mons go back to the pool.
 - **PassedOption**: a pool entry a coach was offered and didn't take (`TeamId`,
   `PokemonEntryId`, and `PickId` when passed over by a pick, null when by a skip).
   Kept out of that coach's later rolls by exact entry, so other forms with the same
@@ -120,20 +125,22 @@ stateDiagram-v2
    `POST /dev/token/{discordId}?admin=true`. Each real sign-in becomes a participant.
 3. **Start** (admin, `POST /api/admin/drafts/{id}/start`): gathers every signed-in
    user (the reserved `admin` excluded), gives each a Team if they lack one, builds the
-   snake `Order`, sets `Running`, arms the clock. Re-starting after an abort rebuilds
-   the roster.
-4. **Offer** (on-clock coach, `POST /api/drafts/{id}/offer`): samples `OptionsOffered`
-   undrafted mons of that tier into `Offered`, leaving out ones that coach passed over
-   (`PassedOption`) unless too few others remain to fill the roll. Re-opening the same
-   tier returns the same set. A tier with no open slot for that team is rejected.
-5. **Pick** (`POST /api/drafts/{id}/pick`): writes the `Pick`, stamps
-   `DraftedByTeamId`, clears `Offered`, advances `CurrentIndex`, resets the clock,
-   pushes `pickMade`/`turnChanged`. At `CurrentIndex == Order.Count` the draft is
-   `Complete`.
+   snake `Order`, sets `Running`, puts the first two turns in play and saves their sets.
+   Re-starting after an abort rebuilds the roster.
+4. **Offer** (a coach in play, `POST /api/drafts/{id}/offer`): reveals that coach's saved
+   set for the tier, up to `OptionsOffered` mons eligible for them, leaving out ones that
+   coach passed over (`PassedOption`) unless too few others remain. A tier with too few
+   mons left is split between the two turns, the odd one to the earlier. Re-opening
+   returns the same set. A tier with no open slot for that team is rejected.
+5. **Pick** (`POST /api/drafts/{id}/pick`): only from the coach's revealed set. Writes the
+   `Pick` (numbered in the order picks land), stamps `DraftedByTeamId`, ends the turn,
+   releases the rest of its set and puts the next open position in play, pushing
+   `pickMade`/`turnChanged`. Once every roster is full the draft is `Complete`.
 6. **Auto-pick**: on a missed `PickDeadline`, [DraftClock](server/Services/DraftClock.cs)
-   fills the least valuable open slot (walks C→B→A→S) and marks `WasAutoPick`.
-7. **Rollback** (`POST /api/drafts/{id}/rollback`): returns the last mon to the pool
-   and steps `CurrentIndex` back. Allowed for an admin **or** the coach who made it.
+   skips or fills that coach's least valuable open slot (walks C→B→A→S) from their own
+   saved set and marks `WasAutoPick`. The other turn's clock is untouched.
+7. **Rollback** (`POST /api/drafts/{id}/rollback`): returns the last mon to the pool and
+   puts that turn back in play, ahead of the later one. Allowed for an admin **or** the coach who made it.
    Blocked while a reroll exists, kept rolls included: only a draft abort clears those.
 8. **Abort** (admin, `POST /api/admin/drafts/{id}/abort`): undoes every pick, restores
    the pool, clears the clock and the reroll, returns to `NotStarted`.
@@ -142,15 +149,15 @@ stateDiagram-v2
    Pokedex without starting anything. Readied players, teams and draft state are untouched.
    `NotStarted` only, since a re-sync deletes undrafted mons the sheet no longer lists.
 
-All mutations serialize on one process-wide lock, so a coach's pick and the clock's
-auto-pick can never both burn the same turn.
+All mutations serialize on one process-wide lock, so two coaches' picks and the clock's
+auto-pick can never both burn the same turn or take the same mon.
 
 ## Draft API + live updates
 
 | Method | Route | Who |
 | --- | --- | --- |
 | GET | `/api/drafts` , `/api/drafts/{id}` | any signed-in |
-| POST | `/api/drafts/{id}/offer` , `/pick` | on-clock coach |
+| POST | `/api/drafts/{id}/offer` , `/pick` , `/skip` | a coach whose turn is in play |
 | POST | `/api/drafts/{id}/rollback` | admin or last picker |
 | POST | `/api/admin/drafts/{id}/start` , `/abort` | admin |
 | POST | `/api/admin/drafts/{id}/sync-pokedex` | admin, `NotStarted` only |
