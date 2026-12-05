@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
-  statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
+  seasonOfLeague, rowSeason, statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
 } = require('../season-logic.js');
 
 const games = (season, regular, playoffs) => ({ season, regular, playoffs });
@@ -306,4 +306,24 @@ test('combining averages the start turn over every game entered, not over the se
   const [pikachu] = combineByPokemon(rows, NEWEST_FIRST);
 
   assert.equal(startTurnAverage(pikachu), 3);
+});
+
+test('a row in the current league opens the current season, any other its own', () => {
+  assert.equal(seasonOfLeague(3, 3), CURRENT_SEASON);
+  assert.equal(seasonOfLeague(1, 3), '1');
+});
+
+test('a row with no league opens the current season', () => {
+  assert.equal(seasonOfLeague(null, 3), CURRENT_SEASON);
+  assert.equal(seasonOfLeague(undefined, 3), CURRENT_SEASON);
+});
+
+test('a one-season selection wins over the row season', () => {
+  assert.equal(rowSeason('1', 2, 3), '1');
+  assert.equal(rowSeason(CURRENT_SEASON, 1, 3), CURRENT_SEASON);
+});
+
+test('under All each row opens its own season', () => {
+  assert.equal(rowSeason(ALL_SEASONS, 1, 3), '1');
+  assert.equal(rowSeason(ALL_SEASONS, 3, 3), CURRENT_SEASON);
 });

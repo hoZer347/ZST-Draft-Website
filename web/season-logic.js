@@ -63,6 +63,18 @@
     return season === CURRENT_SEASON ? currentLeagueId : Number(season);
   }
 
+  // The season selection a league's rows belong to: the current one for the
+  // current league (or no league), else the league's own id.
+  function seasonOfLeague(leagueId, currentLeagueId) {
+    return leagueId == null || leagueId === currentLeagueId ? CURRENT_SEASON : String(leagueId);
+  }
+
+  // The season a row opens its coach's team in: the selection itself, or for
+  // All seasons the row's own league.
+  function rowSeason(selection, rowLeagueId, currentLeagueId) {
+    return selection === ALL_SEASONS ? seasonOfLeague(rowLeagueId, currentLeagueId) : selection;
+  }
+
   // The teams (coach id and name) of a season selection.
   function teamsPath(season) {
     return oneSeasonPath('/api/teams', season);
@@ -176,7 +188,7 @@
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
     statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
   };
 });
