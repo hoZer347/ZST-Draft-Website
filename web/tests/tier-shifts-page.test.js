@@ -6,7 +6,8 @@ const { loadPage } = require('./page.js');
 const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const FIRST_LEAGUE = 30;
-const SEASON_FILTER = 'tiershifts-filter-season';
+const LIVE_DRAFT = 1;
+const SEASON_FILTER = 'season-select';
 const TIER_LIST_FILTER = 'tierlist-filter-season';
 const BODY = 'tiershifts-body';
 const UP_ARROW = '▲';
@@ -38,6 +39,7 @@ const PAST_SHIFTS = {
   shifts: [shift('Eevee', 'C', 'B', 'up')],
 };
 const FIRST_SHIFTS = { season: { id: FIRST_LEAGUE, name: 'ZST 3' }, previous: null, shifts: [] };
+const DRAFTS = [{ id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, league: 'ZST 5', state: 'Running' }];
 const REPLIES = {
   '': CURRENT_SHIFTS,
   [`?season=${PAST_LEAGUE}`]: PAST_SHIFTS,
@@ -47,13 +49,15 @@ const REPLIES = {
 function answer(path, replies) {
   const { pathname, search } = new URL(path, 'http://localhost');
   if (pathname === '/api/seasons') return SEASONS;
+  if (pathname === '/api/drafts') return DRAFTS;
+  if (pathname === `/api/drafts/${LIVE_DRAFT}`) return { id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, state: 'Running', teams: [], picks: [], order: [] };
   if (pathname === '/api/tier-shifts') return replies[search];
   return [];
 }
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-async function tierShiftsPage(replies = REPLIES) {
+async function seasonPage(replies = REPLIES) {
   const page = loadPage();
   const fetched = [];
   const held = new Map();
@@ -65,7 +69,8 @@ async function tierShiftsPage(replies = REPLIES) {
     if (!held.has(path)) return Promise.resolve(reply);
     return new Promise((resolve) => held.get(path).push(() => resolve(reply)));
   };
-  page.evaluate("showView('tiershifts')");
+  await page.evaluate('resolveLeague()');
+  await page.evaluate('hydrateDraft()');
   await settled();
   const hold = (path) => held.set(path, []);
   const release = async (path) => {
@@ -74,6 +79,13 @@ async function tierShiftsPage(replies = REPLIES) {
     await settled();
   };
   return { page, fetched, hold, release, $: (id) => page.document.getElementById(id) };
+}
+
+async function tierShiftsPage(replies = REPLIES) {
+  const view = await seasonPage(replies);
+  view.page.evaluate("showView('tiershifts')");
+  await settled();
+  return view;
 }
 
 async function choose({ page, $ }, id, value) {
@@ -101,12 +113,11 @@ test('the Tier Shifts tab sits right after the Tier list tab', () => {
   assert.equal(views[views.indexOf('tierlist') + 1], 'tiershifts');
 });
 
-test('the Tier Shifts season list has every season, current first, and no All', async () => {
+test('the Tier Shifts tab has no season dropdown of its own', async () => {
   const view = await tierShiftsPage();
 
-  assert.deepEqual(view.$(SEASON_FILTER).querySelectorAll('option').map((o) => [o.value, o.textContent]),
-    [['current', 'Current (ZST 5)'], [String(PAST_LEAGUE), 'ZST 4'], [String(FIRST_LEAGUE), 'ZST 3']]);
-  assert.equal(view.$(SEASON_FILTER).value, 'current');
+  assert.equal(view.$('tiershifts-filter-season'), null);
+  assert.equal(view.$('view-tiershifts').querySelector('select'), null);
 });
 
 test('the tab opens on the current season, its shifts grouped as rises, drops, additions and removals', async () => {
@@ -150,13 +161,34 @@ test('a mon that entered or left the pool shows only the tier it had, with no ar
   assert.equal(mew.querySelector('.shift-arrow'), null);
 });
 
-test('a past season shows its shifts against the season before it', async () => {
+test('choosing a past season in the header shows its shifts against the season before it', async () => {
   const view = await tierShiftsPage();
 
   await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
 
   assert.deepEqual(shiftFetches(view), ['/api/tier-shifts', `/api/tier-shifts?season=${PAST_LEAGUE}`]);
   assert.deepEqual(groups(view), [['Rises', ['Eevee']]]);
+});
+
+test('the tab opens on the season the header already holds', async () => {
+  const view = await seasonPage();
+  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+
+  view.page.evaluate("showView('tiershifts')");
+  await settled();
+
+  assert.deepEqual(shiftFetches(view), [`/api/tier-shifts?season=${PAST_LEAGUE}`]);
+  assert.deepEqual(groups(view), [['Rises', ['Eevee']]]);
+});
+
+test('a header season change while another tab is open does not fetch the shifts', async () => {
+  const view = await seasonPage();
+  view.page.evaluate("showView('tierlist')");
+  await settled();
+
+  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+
+  assert.deepEqual(shiftFetches(view), []);
 });
 
 test('the earliest season has nothing to compare against and says so', async () => {
@@ -206,7 +238,7 @@ test('a slow reply for an earlier choice does not replace the later one', async 
   assert.deepEqual(groups(view).map(([title]) => title), ['Rises', 'Drops', 'Added', 'Removed']);
 });
 
-test('the Tier list and Tier Shifts tabs keep their own season', async () => {
+test('the header season leaves the Tier list on its own season', async () => {
   const view = await tierShiftsPage();
 
   await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
