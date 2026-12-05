@@ -499,6 +499,13 @@ public abstract class MonStatTotals
     public double HpHealedEnemy { get; set; }
     public int Crits { get; set; }
 
+    /// <summary>The first turn this mon was on the field, summed over the games it
+    /// entered. Start Turn Average is this over <see cref="StartTurnGames"/>.</summary>
+    public int StartTurnTotal { get; set; }
+    /// <summary>Games this mon entered the field, so a game it sat out on the bench
+    /// never pulls its Start Turn Average.</summary>
+    public int StartTurnGames { get; set; }
+
     /// <summary>Adds (<paramref name="sign"/> = +1) or backs out (-1) one game.</summary>
     /// <param name="turns">The game's turn count.</param>
     /// <param name="teamWon">Null for a draw.</param>
@@ -516,6 +523,11 @@ public abstract class MonStatTotals
         AlliesKoed += gs.AlliesKoed * sign;
         SelfKos += gs.SelfKos * sign;
         Crits += gs.Crits * sign;
+        if (gs.StartTurn > 0)
+        {
+            StartTurnTotal += gs.StartTurn * sign;
+            StartTurnGames += sign;
+        }
         ActiveTurns += gs.ActiveTurns * sign;
         PlayedTurns += turns * sign;
         DamageDealtDirect += gs.DealtDirect * sign;

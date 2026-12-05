@@ -369,7 +369,7 @@ if (app.Environment.IsDevelopment())
             team = kv.Key.TeamId == m.HomeTeamId ? "home" : "away",
             teamId = kv.Key.TeamId,
             tier = kv.Key.PokemonEntry.Tier.ToString(),
-            kv.Value.Kills, kv.Value.Deaths, kv.Value.AlliesKoed, kv.Value.SelfKos, kv.Value.Crits, kv.Value.ActiveTurns,
+            kv.Value.Kills, kv.Value.Deaths, kv.Value.AlliesKoed, kv.Value.SelfKos, kv.Value.Crits, kv.Value.ActiveTurns, kv.Value.StartTurn,
             kv.Value.Started, kv.Value.Terastallized, kv.Value.Finished,
             kv.Value.DealtDirect, kv.Value.DealtIndirect, kv.Value.TakenDirect, kv.Value.TakenIndirect,
             kv.Value.TakenSelf, kv.Value.Recovered, kv.Value.Healed,

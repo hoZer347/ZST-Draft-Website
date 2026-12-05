@@ -52,7 +52,9 @@ public static class SeasonStats
         double Recovered,
         double Healed,
         double HealedEnemy,
-        int Crits);
+        int Crits,
+        int StartTurnTotal,
+        int StartTurnGames);
 
     /// <summary>
     /// The league ids a season filter covers: null (the current season), "all", or
@@ -146,7 +148,9 @@ public static class SeasonStats
             s.HpRecovered,
             s.HpHealed,
             s.HpHealedEnemy,
-            s.Crits);
+            s.Crits,
+            s.StartTurnTotal,
+            s.StartTurnGames);
 
     /// <summary>A row less its playoff share. Team turns already exclude playoffs.</summary>
     private static Row Subtract(Row all, Row playoff) => all with
@@ -173,5 +177,7 @@ public static class SeasonStats
         Healed = all.Healed - playoff.Healed,
         HealedEnemy = all.HealedEnemy - playoff.HealedEnemy,
         Crits = all.Crits - playoff.Crits,
+        StartTurnTotal = all.StartTurnTotal - playoff.StartTurnTotal,
+        StartTurnGames = all.StartTurnGames - playoff.StartTurnGames,
     };
 }

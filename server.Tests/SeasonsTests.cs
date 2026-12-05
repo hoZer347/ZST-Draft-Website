@@ -44,6 +44,30 @@ public class SeasonsTests : DraftScenarioBase
 
     private const int LogTurns = 2;
 
+    // Alice leads an undrafted Ditto and brings Pikachu in on turn 2.
+    private const string LateLog = """
+        |player|p1|Alice|1|
+        |player|p2|Bob|2|
+        |poke|p1|Ditto|item
+        |poke|p1|Pikachu, M|item
+        |poke|p2|Gengar, M|item
+        |start
+        |switch|p1a: Ditto|Ditto|100/100
+        |switch|p2a: Gengar|Gengar, M|100/100
+        |turn|1
+        |upkeep
+        |turn|2
+        |switch|p1a: Pikachu|Pikachu, M|100/100
+        |upkeep
+        |turn|3
+        |move|p1a: Pikachu|Thunderbolt|p2a: Gengar
+        |-damage|p2a: Gengar|0 fnt
+        |faint|p2a: Gengar
+        |win|Alice
+        """;
+
+    private const int LateStartTurn = 2;
+
     private sealed record Seeded(int LeagueId, Team Home, Team Away, Pick Pikachu, Pick Gengar);
 
     /// <summary>A league with Alice's Pikachu against Bob's Gengar, newest of all unless it started earlier.</summary>
@@ -84,16 +108,17 @@ public class SeasonsTests : DraftScenarioBase
         AppDbContext db,
         MatchStatsRecorder recorder,
         Seeded s,
-        int? playoffRound = null)
+        int? playoffRound = null,
+        string log = Log)
     {
         var match = new Match
         {
             LeagueId = s.LeagueId, Week = 1, PlayoffRound = playoffRound, PlayoffSlot = playoffRound is null ? null : 0,
-            HomeTeam = s.Home, AwayTeam = s.Away, Result = MatchResult.HomeWin, ReplayLog = Log, ReplayHomeSide = "p1",
+            HomeTeam = s.Home, AwayTeam = s.Away, Result = MatchResult.HomeWin, ReplayLog = log, ReplayHomeSide = "p1",
         };
         db.Matches.Add(match);
         await db.SaveChangesAsync();
-        await recorder.ApplyAsync(match, "p1", Log, MatchResult.HomeWin, +1, default);
+        await recorder.ApplyAsync(match, "p1", log, MatchResult.HomeWin, +1, default);
         await db.SaveChangesAsync();
     }
 
@@ -139,6 +164,56 @@ public class SeasonsTests : DraftScenarioBase
         Assert.Equal((currentId, 1, 1, 1, LogTurns), (Int(latest, "seasonId"), Int(latest, "gp"), Int(latest, "k"), Int(latest, "w"), Int(latest, "teamTurns")));
         Assert.Equal(("S", $"Alice {NewSeason}"), (Str(latest, "tier"), Str(latest, "team")));
         Assert.All(pikachus.Values, row => Assert.True(row.GetProperty("mine").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task Start_turns_sum_over_the_games_a_mon_entered_and_leaving_playoffs_out_drops_theirs()
+    {
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var s = await SeedLeagueAsync(db, NewSeason);
+            await PlayAsync(db, recorder, s);
+            await PlayAsync(db, recorder, s, log: LateLog);
+            await PlayAsync(db, recorder, s, playoffRound: 1, log: LateLog);
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var with = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats"));
+        Assert.Equal((1 + 2 * LateStartTurn, 3), (Int(with, "startTurnTotal"), Int(with, "startTurnGames")));
+
+        var without = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats?playoffs=false"));
+        Assert.Equal((1 + LateStartTurn, 2), (Int(without, "startTurnTotal"), Int(without, "startTurnGames")));
+    }
+
+    [Fact]
+    public async Task Recomputing_stats_backfills_start_turns_recorded_before_they_were_kept()
+    {
+        int leagueId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+            var s = await SeedLeagueAsync(db, NewSeason);
+            await PlayAsync(db, recorder, s, log: LateLog);
+            await PlayAsync(db, recorder, s, playoffRound: 1, log: LateLog);
+            foreach (MonStatTotals stat in await db.PokemonStats.ToListAsync())
+                (stat.StartTurnTotal, stat.StartTurnGames) = (0, 0);
+            foreach (MonStatTotals stat in await db.PlayoffStats.ToListAsync())
+                (stat.StartTurnTotal, stat.StartTurnGames) = (0, 0);
+            await db.SaveChangesAsync();
+            leagueId = s.LeagueId;
+        }
+        var admin = await Factory.SignedInAsAsync("admin", admin: true);
+
+        (await admin.PostAsync($"/api/admin/leagues/{leagueId}/recompute-stats", null)).EnsureSuccessStatusCode();
+
+        var client = await Factory.SignedInAsAsync(Coach);
+        var row = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats"));
+        Assert.Equal((2 * LateStartTurn, 2), (Int(row, "startTurnTotal"), Int(row, "startTurnGames")));
+        var regular = PikachuRow(await client.GetFromJsonAsync<JsonElement>("/api/stats?playoffs=false"));
+        Assert.Equal((LateStartTurn, 1), (Int(regular, "startTurnTotal"), Int(regular, "startTurnGames")));
     }
 
     [Fact]
