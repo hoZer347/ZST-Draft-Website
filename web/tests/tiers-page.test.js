@@ -97,13 +97,13 @@ test('each row wears its tier colour, only for pool tiers', async () => {
   assert.equal(row(view, 'Mewtwo').className, 'tiers-row tier-entry');
 });
 
-test('the current tier is the pressed choice, untiered shown as ?', async () => {
+test('the current tier is the pressed choice, X leads S, untiered shown as ?', async () => {
   const view = await tiersPage();
 
   assert.deepEqual(pressed(row(view, 'Lapras')), ['B']);
   assert.deepEqual(pressed(row(view, 'M-Darkrai')), ['Untiered']);
   assert.deepEqual(row(view, 'Lapras').querySelectorAll('button').map((b) => b.textContent),
-    ['S', 'A', 'B', 'C', 'X', 'Z', '?']);
+    ['X', 'S', 'A', 'B', 'C', 'Z', '?']);
 });
 
 test('a drafted mon cannot be moved out of the pool', async () => {

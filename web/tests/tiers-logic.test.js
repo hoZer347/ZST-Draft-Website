@@ -5,9 +5,9 @@ const {
   UNTIERED, TIER_CHOICES, POOL_TIERS, tiersSearchKey, tiersSearchTerms, tiersMatches, tiersRowClass, tiersChoiceDisabled,
 } = require('../tiers-logic.js');
 
-test('the choices run S to C, then banned, bad and untiered', () => {
-  assert.deepEqual(TIER_CHOICES.map((c) => c.value), ['S', 'A', 'B', 'C', 'X', 'Z', UNTIERED]);
-  assert.deepEqual(TIER_CHOICES.map((c) => c.label), ['S', 'A', 'B', 'C', 'X', 'Z', '?']);
+test('the choices run X, S to C, then bad and untiered', () => {
+  assert.deepEqual(TIER_CHOICES.map((c) => c.value), ['X', 'S', 'A', 'B', 'C', 'Z', UNTIERED]);
+  assert.deepEqual(TIER_CHOICES.map((c) => c.label), ['X', 'S', 'A', 'B', 'C', 'Z', '?']);
   assert.deepEqual(POOL_TIERS, ['S', 'A', 'B', 'C']);
 });
 

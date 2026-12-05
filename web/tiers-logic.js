@@ -12,11 +12,11 @@
   // The value the API uses for a mon with no tier, and the short label shown for it.
   const UNTIERED = 'Untiered';
   const TIER_CHOICES = [
+    { value: 'X', label: 'X' },
     { value: 'S', label: 'S' },
     { value: 'A', label: 'A' },
     { value: 'B', label: 'B' },
     { value: 'C', label: 'C' },
-    { value: 'X', label: 'X' },
     { value: 'Z', label: 'Z' },
     { value: UNTIERED, label: '?' },
   ];
