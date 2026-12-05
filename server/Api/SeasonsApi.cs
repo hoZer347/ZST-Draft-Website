@@ -26,6 +26,21 @@ public static class SeasonsApi
             return Results.Ok(result.Season);
         });
 
+        admin.MapDelete("/seasons/{id:int}", async (
+            int id,
+            string? confirm,
+            AppDbContext db,
+            IConfiguration config,
+            IDraftNotifier notifier,
+            CancellationToken ct) =>
+        {
+            var result = await Seasons.DeleteAsync(db, id, confirm, Seasons.BackupFolder(config), ct);
+            if (!result.Found) return Results.NotFound();
+            if (result.Error is not null) return Results.BadRequest(new { error = result.Error });
+            await notifier.PlayersChangedAsync(ct);
+            return Results.Ok(new { backup = result.Backup });
+        });
+
         admin.MapGet("/seasons/importable", async (SeasonHistoryImporter importer, CancellationToken ct) =>
             Results.Ok(await importer.ListAsync(ct)));
 

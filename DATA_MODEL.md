@@ -41,7 +41,8 @@ erDiagram
   `IsAdmin` gates start/abort/rollback. **RefreshToken**: long-lived, hashed.
 - **League**: one season, with its own `Pool`, `Teams`, `TierRules`, one `Draft`.
   The newest by `CreatedAt` (then `Id`) is the current season; older leagues are history
-  (`GET /api/seasons`, `POST /api/admin/seasons` starts the next). `Imported` marks a
+  (`GET /api/seasons`, `POST /api/admin/seasons` starts the next,
+  `DELETE /api/admin/seasons/{id}?confirm=<name>` deletes one and all its rows). `Imported` marks a
   season built from collected history (README, Past seasons): its `CreatedAt` is the
   day its draft began, and nothing may change it afterwards.
   `PickTimerSeconds` (default 300) is the per-pick clock.

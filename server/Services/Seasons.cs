@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using DraftLeague.Web.Api;
 using DraftLeague.Web.Data;
 using DraftLeague.Web.Models;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +17,16 @@ public static class Seasons
     public sealed record Season(int Id, string Name, bool Current);
 
     public sealed record CreateResult(Season? Season, string? Error);
+
+    public sealed record DeleteResult(bool Found, string? Error, string? Backup);
+
+    public const string OnlySeasonError = "The only season can't be deleted.";
+    public const string DraftUnderWayError = "Abort its draft first.";
+    public const string ConfirmError = "Type the season's name to delete it.";
+
+    private const string BackupsFolder = "backups";
+    private const string BackupTimeFormat = "yyyyMMdd-HHmmss";
+    private static readonly Regex NonSlug = new("[^a-z0-9]+", RegexOptions.Compiled);
 
     public const string ImportedError = "This season is imported history; its results are final.";
 
@@ -121,4 +133,55 @@ public static class Seasons
         Ability2 = p.Ability2,
         HiddenAbility = p.HiddenAbility,
     };
+
+    /// <summary>Where a deletion's database backup goes: beside the history folder, in the data root.</summary>
+    public static string BackupFolder(IConfiguration config) =>
+        Path.Combine(Path.GetDirectoryName(SeasonHistoryImporter.RootFor(config))!, BackupsFolder);
+
+    /// <summary>
+    /// Deletes a season and everything in it, once <paramref name="confirmName"/> matches its name.
+    /// The whole database is copied to <paramref name="backupFolder"/> first. Refused for the only
+    /// season and while its draft is under way. When the current season goes, the next newest
+    /// becomes current.
+    /// </summary>
+    public static async Task<DeleteResult> DeleteAsync(
+        AppDbContext db,
+        int leagueId,
+        string? confirmName,
+        string backupFolder,
+        CancellationToken ct = default)
+    {
+        var league = await db.Leagues
+            .Where(l => l.Id == leagueId)
+            .Select(l => new { l.Name, DraftId = (int?)l.Draft!.Id, DraftState = (DraftState?)l.Draft.State })
+            .FirstOrDefaultAsync(ct);
+        if (league is null)
+            return new(false, null, null);
+        if (confirmName?.Trim() != league.Name)
+            return new(true, ConfirmError, null);
+        if (!await db.Leagues.AnyAsync(l => l.Id != leagueId, ct))
+            return new(true, OnlySeasonError, null);
+        if (league.DraftState is DraftState.Running or DraftState.Paused)
+            return new(true, DraftUnderWayError, null);
+
+        var backup = await BackupAsync(db, backupFolder, league.Name, ct);
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await ScheduleApi.ResetSeasonAsync(db, leagueId, league.DraftId ?? 0, ct);
+        await db.TierRules.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+        await db.Pokemon.Where(p => p.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+        await db.Leagues.Where(l => l.Id == leagueId).ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
+        db.ChangeTracker.Clear();
+        return new(true, null, backup);
+    }
+
+    private static async Task<string> BackupAsync(AppDbContext db, string folder, string name, CancellationToken ct)
+    {
+        Directory.CreateDirectory(folder);
+        var slug = NonSlug.Replace(name.ToLowerInvariant(), "-").Trim('-');
+        var path = Path.Combine(folder, $"draftleague-{DateTime.UtcNow.ToString(BackupTimeFormat)}-before-deleting-{slug}.db");
+        await db.Database.ExecuteSqlAsync($"VACUUM INTO {path}", ct);
+        return path;
+    }
 }

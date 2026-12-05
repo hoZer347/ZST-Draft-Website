@@ -589,4 +589,146 @@ public class SeasonsTests : DraftScenarioBase
 
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
     }
+
+    private static string DeletePath(int leagueId, string confirm) =>
+        $"/api/admin/seasons/{leagueId}?confirm={Uri.EscapeDataString(confirm)}";
+
+    private async Task<(Seeded Old, Seeded Current)> SeedTwoSeasonsAsync()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Leagues.ExecuteDeleteAsync();
+        var recorder = scope.ServiceProvider.GetRequiredService<MatchStatsRecorder>();
+        var old = await SeedLeagueAsync(db, OldSeason, startedAt: DateTimeOffset.UtcNow - ImportedSeasonAge);
+        var current = await SeedLeagueAsync(db, NewSeason);
+        db.TierRules.Add(new TierRule { LeagueId = old.LeagueId, Tier = Tier.C, SlotsPerTeam = 1, OptionsOffered = 2 });
+        await db.SaveChangesAsync();
+        await PlayAsync(db, recorder, old);
+        await PlayAsync(db, recorder, current);
+        return (old, current);
+    }
+
+    private async Task<int> LeagueCountAsync()
+    {
+        using var scope = Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Leagues.CountAsync();
+    }
+
+    [Fact]
+    public async Task Deleting_a_season_removes_everything_in_it_keeps_the_rest_and_backs_the_database_up_first()
+    {
+        var (old, current) = await SeedTwoSeasonsAsync();
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.DeleteAsync(DeletePath(old.LeagueId, OldSeason));
+
+        res.EnsureSuccessStatusCode();
+        var backup = Str(await res.Content.ReadFromJsonAsync<JsonElement>(), "backup")!;
+        Assert.Equal(Path.Combine(Factory.DataDir, "backups"), Path.GetDirectoryName(backup));
+        Assert.True(File.Exists(backup));
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var left = await db.Leagues.Select(l => l.Id).ToListAsync();
+        Assert.DoesNotContain(old.LeagueId, left);
+        Assert.Contains(current.LeagueId, left);
+        Assert.False(await db.Teams.AnyAsync(t => t.LeagueId == old.LeagueId));
+        Assert.False(await db.Pokemon.AnyAsync(p => p.LeagueId == old.LeagueId));
+        Assert.False(await db.TierRules.AnyAsync(r => r.LeagueId == old.LeagueId));
+        Assert.False(await db.Matches.AnyAsync(m => m.LeagueId == old.LeagueId));
+        Assert.False(await db.Drafts.AnyAsync(d => d.LeagueId == old.LeagueId));
+        Assert.False(await db.Picks.AnyAsync(p => p.Draft.LeagueId == old.LeagueId));
+        Assert.Equal(2, await db.PokemonStats.CountAsync(st => st.Pick.Draft.LeagueId == current.LeagueId));
+        Assert.Equal(1, await db.Matches.CountAsync(m => m.LeagueId == current.LeagueId));
+    }
+
+    [Fact]
+    public async Task Deleting_the_current_season_makes_the_previous_one_current()
+    {
+        var (old, current) = await SeedTwoSeasonsAsync();
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        (await admin.DeleteAsync(DeletePath(current.LeagueId, NewSeason))).EnsureSuccessStatusCode();
+
+        using var scope = Factory.Services.CreateScope();
+        Assert.Equal(old.LeagueId, await Seasons.CurrentIdAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>()));
+    }
+
+    [Theory]
+    [InlineData("ZST 5")]
+    [InlineData("")]
+    public async Task A_season_is_not_deleted_unless_its_name_is_typed(string confirm)
+    {
+        var (old, _) = await SeedTwoSeasonsAsync();
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.DeleteAsync(DeletePath(old.LeagueId, confirm));
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal(Seasons.ConfirmError, Str(await res.Content.ReadFromJsonAsync<JsonElement>(), "error"));
+        Assert.Equal(2, await LeagueCountAsync());
+    }
+
+    [Fact]
+    public async Task The_only_season_cannot_be_deleted()
+    {
+        int leagueId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Leagues.ExecuteDeleteAsync();
+            leagueId = (await SeedLeagueAsync(db, OldSeason)).LeagueId;
+        }
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.DeleteAsync(DeletePath(leagueId, OldSeason));
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal(Seasons.OnlySeasonError, Str(await res.Content.ReadFromJsonAsync<JsonElement>(), "error"));
+        Assert.Equal(1, await LeagueCountAsync());
+    }
+
+    [Theory]
+    [InlineData(DraftState.Running)]
+    [InlineData(DraftState.Paused)]
+    public async Task A_season_whose_draft_is_under_way_cannot_be_deleted(DraftState state)
+    {
+        var (_, current) = await SeedTwoSeasonsAsync();
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var draft = await db.Drafts.SingleAsync(d => d.LeagueId == current.LeagueId);
+            draft.State = state;
+            await db.SaveChangesAsync();
+        }
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.DeleteAsync(DeletePath(current.LeagueId, NewSeason));
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal(Seasons.DraftUnderWayError, Str(await res.Content.ReadFromJsonAsync<JsonElement>(), "error"));
+        Assert.Equal(2, await LeagueCountAsync());
+    }
+
+    [Fact]
+    public async Task Only_an_admin_can_delete_a_season()
+    {
+        var (old, _) = await SeedTwoSeasonsAsync();
+        var coach = await Factory.SignedInAsAsync(Coach);
+
+        var res = await coach.DeleteAsync(DeletePath(old.LeagueId, OldSeason));
+
+        Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        Assert.Equal(2, await LeagueCountAsync());
+    }
+
+    [Fact]
+    public async Task Deleting_an_unknown_season_is_not_found()
+    {
+        await SeedTwoSeasonsAsync();
+        var admin = await Factory.SignedInAsAsync("admin-1", admin: true);
+
+        var res = await admin.DeleteAsync(DeletePath(int.MaxValue, OldSeason));
+
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
 }
