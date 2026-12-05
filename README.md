@@ -262,7 +262,7 @@ which can differ from the slot it was drafted into (`Pick.Tier`, what slot count
 rerolls and Tera rules use).
 
 **Tiers.** The site owns every mon's tier. The source sheet supplies the mon list and
-profiles; its Tier column only seeds a season that has no Pokedex yet. An admin's Tiers
+profiles; its Tier column only seeds a season that has no Pokedex yet. An admin's Tiering
 tab edits the current season's tiers (S A B C, X banned, Z bad, ? untiered), applying at
 once to the pool; a mon drafted, picked or on offer this season can't leave S/A/B/C.
 Past and imported seasons are never edited. The same tiers feed the Teambuilder
