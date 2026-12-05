@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
+  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
   seasonOfLeague, rowSeason, statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
 } = require('../season-logic.js');
 
@@ -269,6 +269,22 @@ test("the current season's tier shifts need no season", () => {
 
 test("a past season's tier shifts name its league", () => {
   assert.equal(tierShiftsPath('2'), '/api/tier-shifts?season=2');
+});
+
+test("the current season's pokedex needs no season", () => {
+  assert.equal(pokedexPath(CURRENT_SEASON), '/api/admin/pokedex');
+});
+
+test("a past season's pokedex names its league", () => {
+  assert.equal(pokedexPath('2'), '/api/admin/pokedex?season=2');
+});
+
+test("an edit to a current season's pokedex row needs no season", () => {
+  assert.equal(pokedexEntryPath(11, CURRENT_SEASON), '/api/admin/pokedex/11');
+});
+
+test("an edit to a past season's pokedex row names its league", () => {
+  assert.equal(pokedexEntryPath(11, '2'), '/api/admin/pokedex/11?season=2');
 });
 
 test('the current season shows the current league', () => {

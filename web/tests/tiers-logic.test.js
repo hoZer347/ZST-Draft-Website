@@ -63,6 +63,10 @@ test('an undrafted mon can take any tier', () => {
   for (const { value } of TIER_CHOICES) assert.equal(tiersChoiceDisabled({ drafted: false }, value), false);
 });
 
+test('a frozen season takes no tier at all', () => {
+  for (const { value } of TIER_CHOICES) assert.equal(tiersChoiceDisabled({ drafted: false, frozen: true }, value), true);
+});
+
 test('no picked tier matches every tier', () => {
   for (const c of TIER_CHOICES) assert.equal(tiersTierMatches(c.value, new Set()), true, c.value);
 });

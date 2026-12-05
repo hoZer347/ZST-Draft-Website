@@ -4,7 +4,7 @@
   "private": true,
   "description": "Static frontend for the Pokémon Draft League. Pure-logic unit tests, page tests of the tabs + a tier-list performance guard run on Node's built-in test runner (no dependencies).",
   "scripts": {
-    "test": "node --test tests/pool-logic.test.js tests/sprite.test.js tests/teambuilder.test.js tests/auth-logic.test.js tests/playoff-logic.test.js tests/season-logic.test.js tests/draft-speed-logic.test.js tests/column-order.test.js tests/tab-layout.test.js tests/stats-page.test.js tests/draft-stats-page.test.js tests/draft-season-page.test.js tests/tierlist-season-page.test.js tests/global-season-page.test.js tests/coach-link-page.test.js tests/parallel-draft-page.test.js tests/tier-shifts-page.test.js tests/archive-logic.test.js tests/landing.test.js tests/avatar-page.test.js tests/tiers-logic.test.js tests/tiers-page.test.js tests/ruleset-page.test.js tests/advanced-page.test.js tests/tierlist.bench.js",
+    "test": "node --test tests/pool-logic.test.js tests/sprite.test.js tests/teambuilder.test.js tests/auth-logic.test.js tests/playoff-logic.test.js tests/season-logic.test.js tests/draft-speed-logic.test.js tests/column-order.test.js tests/tab-layout.test.js tests/stats-page.test.js tests/draft-stats-page.test.js tests/draft-season-page.test.js tests/tierlist-season-page.test.js tests/global-season-page.test.js tests/coach-link-page.test.js tests/parallel-draft-page.test.js tests/tier-shifts-page.test.js tests/archive-logic.test.js tests/landing.test.js tests/avatar-page.test.js tests/tiers-logic.test.js tests/tiers-page.test.js tests/tiers-season-page.test.js tests/ruleset-page.test.js tests/advanced-page.test.js tests/tierlist.bench.js",
     "bench": "node --test tests/tierlist.bench.js"
   }
 }
