@@ -309,6 +309,45 @@ public class ShowdownReportTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task A_marked_illusion_credits_the_real_mon_and_stays_out_of_the_replay()
+    {
+        const string marker = "|" + IllusionResolver.Marker + "|";
+        const string log = $"""
+            {marker}
+            |player|p1|Alice|1|
+            |player|p2|Bob|2|
+            |poke|p1|Zoroark|item
+            |poke|p1|Snorlax|item
+            |poke|p2|Gengar|item
+            |poke|p2|Blissey|item
+            |start
+            |switch|p1a: Snorlax|Snorlax|100/100
+            {marker}p1a: Snorlax|Zoroark, L50
+            |switch|p2a: Gengar|Gengar|100/100
+            |turn|1
+            |move|p1a: Snorlax|Night Daze|p2a: Gengar
+            |-damage|p2a: Gengar|0 fnt
+            |faint|p2a: Gengar
+            |win|Alice
+            """;
+        var seed = await SeedAsync(homeMons: ["Zoroark", "Snorlax"]);
+        (await ReportAsync(log)).EnsureSuccessStatusCode();
+
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var zoroark = await db.PokemonStats.SingleAsync(s => s.PickId == seed.Picks["zoroark"].Id);
+        var snorlax = await db.PokemonStats.SingleAsync(s => s.PickId == seed.Picks["snorlax"].Id);
+        Assert.Equal(1, zoroark.Kills);
+        Assert.Equal(0, snorlax.Kills);
+
+        var stored = await db.Matches.Where(m => m.Id == seed.Match.Id).Select(m => m.ReplayLog).SingleAsync();
+        Assert.Contains(marker, stored);
+        var html = await Factory.CreateClient().GetStringAsync($"/api/matches/{seed.Match.Id}/replay");
+        Assert.DoesNotContain(IllusionResolver.Marker, html);
+        Assert.Contains("Night Daze", html);
+    }
+
+    [Fact]
     public async Task Replay_page_loads_its_client_from_our_checkout()
     {
         var seed = await SeedAsync();
