@@ -22,8 +22,7 @@ const el = {
   simBattles: $('sim-battles'), simBattlesLabel: $('sim-battles-label'),
   demoTeams: $('demo-teams'), demoTeamsLabel: $('demo-teams-label'),
   banner: $('state-banner'),
-  turn: $('turn'), turnLabel: $('turn-label'), tiers: $('tiers'), options: $('options'),
-  skip: $('skip'), draftError: $('draft-error'), picks: $('picks'),
+  turn: $('turn'), turnCards: $('turn-cards'), draftError: $('draft-error'), picks: $('picks'),
   // pre-start settings (admin)
   draftSettings: $('draft-settings'), setWeeks: $('set-weeks'), setTimeout: $('set-timeout'), weeksHint: $('weeks-hint'),
   devSignin: $('dev-signin'), devSigninSelect: $('dev-signin-select'),
@@ -693,7 +692,7 @@ let draftId = null;
 let leagueId = null;   // the draft's league, the schedule tab hangs off this
 let draft = null;      // last state from the server
 let myTeamId = null;   // which team (if any) this user coaches in this draft
-let deadline = null;   // wall-clock ms when the current pick expires
+let clockTimers = [];  // { node, deadline } per coach on the clock, deadline in wall-clock ms
 let pollTimer = null;
 let conn = null;
 let seasonDrafts = [];              // /api/drafts, the current season's first
@@ -814,7 +813,7 @@ function teardownDraft() {
   leagueId = null;
   draft = null;
   myTeamId = null;
-  deadline = null;
+  clockTimers = [];
   seasonDrafts = [];
   viewSeason = CURRENT_SEASON;
   seasonRequest++;
@@ -904,12 +903,7 @@ function render(s) {
   // never config or the cached session.
   myTeamId = s.myTeamId ?? null;
 
-  const mine = myTeamId != null && s.onClockTeamId === myTeamId;
-
-  el.onClock.textContent = s.onClockTeamId == null ? '–' : teamName(s.onClockTeamId);
-  unlinkCoach(el.onClock);
-  if (s.onClockTeamId != null) linkCoach(el.onClock, coachIdOf(s.onClockTeamId), viewSeason);
-  el.onClock.classList.toggle('mine', mine);
+  renderOnClock(s, s.onClock ?? []);
   renderTurnCountdown(s);
   // Once the draft is done there's no one on the clock, hide that box for
   // non-admins (admins keep it for oversight).
@@ -944,9 +938,6 @@ function render(s) {
   } else {
     el.ready.hidden = true;
   }
-
-  deadline = s.secondsRemaining == null || !s.current ? null : Date.now() + s.secondsRemaining * 1000;
-  renderTimer();
 
   // Banner for any non-running state.
   if (s.state !== 'Running') {
@@ -996,20 +987,49 @@ function render(s) {
   // pre-start action), so hide it once running/complete.
   if (el.readyAllDummies) el.readyAllDummies.hidden = !(isAdmin && s.state === 'NotStarted');
 
-  renderTurn(mine, s);
+  renderTurn(s);
   renderPicks(s);
 }
 
+// The signed-in coach's own turns lead the cards; the box and timers keep server order.
+const ownSlotFirst = (slots) => [
+  ...slots.filter((slot) => slot.teamId === myTeamId),
+  ...slots.filter((slot) => slot.teamId !== myTeamId),
+];
+
+// One line per coach on the clock in both the "On the clock" and "Time left"
+// columns, so each name sits beside its own timer.
+function renderOnClock(s, slots) {
+  const line = (slot) => {
+    const row = document.createElement('div');
+    row.textContent = teamName(slot.teamId);
+    row.classList.toggle('mine', myTeamId != null && slot.teamId === myTeamId);
+    return linkCoach(row, coachIdOf(slot.teamId), viewSeason);
+  };
+  if (!slots.length) el.onClock.textContent = '–';
+  else el.onClock.replaceChildren(...slots.map(line));
+
+  clockTimers = !s.current ? [] : slots.map((slot) => ({
+    node: document.createElement('div'),
+    deadline: slot.secondsRemaining == null ? null : Date.now() + slot.secondsRemaining * 1000,
+  }));
+  if (clockTimers.length) el.timer.replaceChildren(...clockTimers.map((t) => t.node));
+  else el.timer.textContent = '–';
+  renderTimer();
+}
+
 function renderTimer() {
-  if (deadline == null) { el.timer.textContent = '–'; el.timer.classList.remove('low'); return; }
-  const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
   const pad = (n) => String(n).padStart(2, '0');
-  const h = Math.floor(left / 3600);
-  const m = Math.floor((left % 3600) / 60);
-  const sec = left % 60;
-  // Show hours only when the timeout is long (a 24h default reads as "23:59:12").
-  el.timer.textContent = h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
-  el.timer.classList.toggle('low', left <= 30);
+  for (const { node, deadline } of clockTimers) {
+    if (deadline == null) { node.textContent = '–'; node.classList.remove('low'); continue; }
+    const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+    const h = Math.floor(left / 3600);
+    const m = Math.floor((left % 3600) / 60);
+    const sec = left % 60;
+    // Show hours only when the timeout is long (a 24h default reads as "23:59:12").
+    node.textContent = h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+    node.classList.toggle('low', left <= 30);
+  }
 }
 
 // "N picks until you're up" for the logged-in coach: a quick read of how close
@@ -1032,73 +1052,95 @@ function renderTurnCountdown(s) {
 // The tier buttons + offered options. Shown to everyone while the draft runs, so
 // the league can watch the options come up, but only the coach on the clock can
 // act; everybody else (including the admin) gets the same panel read-only.
-function renderTurn(mine, s) {
-  const canAct = mine;
-  if (s.state !== 'Running' || !s.current) { el.turn.hidden = true; el.skip.hidden = true; return; }
+function renderTurn(s) {
+  if (s.state !== 'Running' || !s.current) { el.turn.hidden = true; el.turnCards.replaceChildren(); return; }
   el.turn.hidden = false;
-  el.turn.classList.toggle('readonly', !canAct);
+  el.turnCards.replaceChildren(...ownSlotFirst(s.onClock ?? []).map((slot) => turnCard(slot, s)));
+}
 
-  const openTier = s.offered.length ? s.offered[0].tier : null;
-  const onClockName = teamName(s.onClockTeamId);
+// One card per team on the clock, the signed-in coach's own first. Only that card
+// is interactive; the server enforces it too, disabling avoids a doomed click.
+function turnCard(slot, s) {
+  const canAct = myTeamId != null && slot.teamId === myTeamId && slot.secondsRemaining != null;
+  const openTier = slot.offered.length ? slot.offered[0].tier : null;
+  const onClockName = teamName(slot.teamId);
 
-  // Skip is the on-clock coach's own choice, and only once they've opened a tier
-  // and are looking at options, not during tier selection. The pick still comes
-  // back to them in a later cycle; they don't lose the slot.
-  const mySkips = s.teams.find((t) => t.id === myTeamId)?.skipsRemaining ?? 0;
-  el.skip.hidden = !(canAct && mySkips > 0 && openTier !== null);
-  el.skip.textContent = `Skip pick (${mySkips} left)`;
+  const card = document.createElement('div');
+  card.className = `card turn${canAct ? '' : ' readonly'}`;
 
-  // Remaining slots per tier = allowed − already picked by the on-clock team.
-  const rule = (t) => s.tierRules.find((r) => r.tier === t) ?? { slotsPerTeam: 0 };
-  const used = (t) => s.picks.filter((p) => p.teamId === s.onClockTeamId && (p.slot ?? p.tier) === t).length;
-
+  const label = document.createElement('div');
+  label.className = 'label';
   if (canAct) {
-    el.turnLabel.textContent = openTier ? `Your pick, ${openTier} tier` : 'Your pick, choose a tier';
+    label.textContent = openTier ? `Your pick, ${openTier} tier` : 'Your pick, choose a tier';
   } else {
     const coach = linkCoach(
       Object.assign(document.createElement('span'), { textContent: onClockName }),
-      coachIdOf(s.onClockTeamId),
+      coachIdOf(slot.teamId),
       viewSeason);
-    el.turnLabel.replaceChildren(coach, openTier ? ` is picking, ${openTier} tier` : ' is on the clock');
+    label.replaceChildren(coach, openTier ? ` is picking, ${openTier} tier` : ' is on the clock');
   }
 
-  el.tiers.replaceChildren(...TIERS.map((key, ordinal) => {
+  // Remaining slots per tier = allowed − already picked by this card's team.
+  const rule = (t) => s.tierRules.find((r) => r.tier === t) ?? { slotsPerTeam: 0 };
+  const used = (t) => s.picks.filter((p) => p.teamId === slot.teamId && (p.slot ?? p.tier) === t).length;
+
+  const tiers = document.createElement('div');
+  tiers.className = 'tiers';
+  tiers.replaceChildren(...TIERS.map((key, ordinal) => {
     const remaining = rule(key).slotsPerTeam - used(key);
     const b = document.createElement('button');
     b.className = `tier tier--${key}`;
     b.innerHTML = `<span class="tier-key">${key}</span><span class="tier-left">${remaining} left</span>`;
-    // Only the coach on the clock can act; every other viewer sees the same panel
-    // read-only. The server enforces this too, disabling avoids a doomed click.
     b.disabled = !canAct || remaining <= 0 || (openTier !== null && openTier !== key);
     b.classList.toggle('open', openTier === key);
     if (canAct) b.onclick = () => offer(ordinal);
     return b;
   }));
 
-  if (!s.offered.length) {
-    el.options.replaceChildren(Object.assign(document.createElement('p'), {
+  const options = document.createElement('div');
+  options.className = 'options';
+  if (!slot.offered.length) {
+    options.replaceChildren(Object.assign(document.createElement('p'), {
       className: 'muted',
       textContent: canAct ? 'Pick a tier to see your options.' : 'Waiting for a tier to be opened.',
     }));
-    return;
+  } else {
+    options.replaceChildren(...slot.offered.map((o) => {
+      const mon = document.createElement('button');
+      mon.className = 'mon';
+      mon.disabled = !canAct;
+      mon.append(monImg(o));
+      const name = document.createElement('span');
+      name.className = 'mon-name';
+      name.textContent = o.name;
+      const t = document.createElement('span');
+      t.className = 'mon-tier';
+      t.textContent = o.tier;
+      mon.append(name, t);
+      // C-tier options carry a rolled Tera type, shown underneath the option.
+      if (o.teraType) mon.append(teraTag(o.teraType));
+      if (canAct) mon.onclick = () => pick(o.pokemonEntryId);
+      return mon;
+    }));
   }
-  el.options.replaceChildren(...s.offered.map((o) => {
-    const card = document.createElement('button');
-    card.className = 'mon';
-    card.disabled = !canAct;
-    card.append(monImg(o));
-    const name = document.createElement('span');
-    name.className = 'mon-name';
-    name.textContent = o.name;
-    const t = document.createElement('span');
-    t.className = 'mon-tier';
-    t.textContent = o.tier;
-    card.append(name, t);
-    // C-tier options carry a rolled Tera type, shown underneath the option.
-    if (o.teraType) card.append(teraTag(o.teraType));
-    if (canAct) card.onclick = () => pick(o.pokemonEntryId);
-    return card;
-  }));
+
+  card.append(label, tiers, options);
+
+  // Skip is the on-clock coach's own choice, and only once they've opened a tier
+  // and are looking at options, not during tier selection. The pick still comes
+  // back to them in a later cycle; they don't lose the slot.
+  const mySkips = s.teams.find((t) => t.id === slot.teamId)?.skipsRemaining ?? 0;
+  if (canAct && mySkips > 0 && openTier !== null) {
+    const foot = document.createElement('div');
+    foot.className = 'turn-foot';
+    const skipBtn = document.createElement('button');
+    skipBtn.className = 'skip-btn';
+    skipBtn.textContent = `Skip pick (${mySkips} left)`;
+    skipBtn.onclick = skip;
+    foot.append(skipBtn);
+    card.append(foot);
+  }
+  return card;
 }
 
 // The "passed" run: dimmed sprites of the options offered but not taken, with a
@@ -3773,8 +3815,6 @@ on('abort', async () => {
   showDraftError(await postDraft(`/api/admin/drafts/${draftId}/abort`) ?? '');
   await refreshDraft();
 });
-
-on('skip', () => skip());
 
 // Admin: re-pull the pool from the source Google Sheet, in any draft state.
 // Touches only the Pokémon pool; readied players, teams, picks, the clock and the
