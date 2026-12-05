@@ -583,3 +583,149 @@ test('a Random ZST battle starts with twelve different drafted species and tera 
 		server.close();
 	}
 }, { timeout: 60000 });
+
+const PASTE_TERA_BARRED = `Poutygheist (Shedinja) @ Spell Tag
+Ability: Wonder Guard
+Level: 50
+Tera Type: Bug
+EVs: 32 Atk / 2 SpA / 32 Spe
+Adamant Nature
+- Shadow Sneak
+- Poltergeist
+- String Shot
+- Protect
+
+Sableye @ Sitrus Berry
+Ability: Prankster
+Level: 50
+EVs: 32 HP / 32 SpD
+Careful Nature
+- Fake Out
+- Foul Play
+- Will-O-Wisp
+- Protect
+
+Pelipper @ Damp Rock
+Ability: Drizzle
+Level: 50
+EVs: 32 HP / 32 SpA
+Modest Nature
+- Hurricane
+- Hydro Pump
+- Tailwind
+- Protect`;
+
+// Two A and four C per side is the only way to field six, so every one of these twelve plays.
+const TERA_BARRED_DRAFTED = [
+	['walkingwake', 'A'], ['zapdosgalar', 'A'], ['ironhands', 'A'], ['staraptormega', 'A'],
+	['vanilluxe', 'C'], ['impidimp', 'C'], ['clefairy', 'C'], ['frosmoth', 'C'], ['gastrodon', 'C'],
+	['sableye', 'C'], ['pelipper', 'C'], ['shedinja', 'C'],
+];
+const TERA_BARRED = 'shedinja';
+
+function teraBarredPoolData()
+{
+	return {
+		mons: TERA_BARRED_DRAFTED.map(([slug, tier]) => ({ slug, name: slug, tier, teraBarred: slug === TERA_BARRED })),
+		pastes: [...PASTES, PASTE_TERA_BARRED],
+	};
+}
+
+test('buildPool and generateTeams mark only a tera barred mon, whatever its tier', () =>
+{
+	const pool = buildPool(teraBarredPoolData(), dex, Teams);
+	assert.deepStrictEqual(pool.filter((e) => e.teraBarred).map((e) => e.slug), [TERA_BARRED]);
+	assert.ok(buildPool(poolData(), dex, Teams).every((e) => e.teraBarred === false));
+	eachSeed(pool, (teams, seed) =>
+	{
+		const sets = teams.flat();
+		assert.strictEqual(sets.length, TERA_BARRED_DRAFTED.length, `seed ${seed}`);
+		for (const set of sets)
+			assert.strictEqual(!!set.zstTeraBarred, baseFormeId(dex, set.species) === TERA_BARRED, `seed ${seed}: ${set.species}`);
+	});
+});
+
+// Leads Shedinja with a C tier partner, then has its side try to Terastallize it.
+const TERA_BARRED_SCRIPT = `
+const { BattleStream } = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'engine'))}).requireEngine();
+const stream = new BattleStream();
+const requests = {};
+let out = '';
+let side = null;
+let tried = false;
+const cTier = new Set(${JSON.stringify(TERA_BARRED_DRAFTED.filter(([, tier]) => tier === 'C').map(([slug]) => dex.species.get(slug).name))});
+const isBarred = (p) => /^Shedinja\\b/.test(p.details);
+(async () =>
+{
+	for await (const chunk of stream)
+	{
+		out += chunk + '\\n';
+		const lines = chunk.split('\\n');
+		if (lines[0] === 'sideupdate' && lines[2].startsWith('|request|'))
+			requests[lines[1]] = JSON.parse(lines[2].slice('|request|'.length));
+		if (!side && requests.p1 && requests.p2 && requests.p1.teamPreview && requests.p2.teamPreview)
+		{
+			side = ['p1', 'p2'].find((id) => requests[id].side.pokemon.some(isBarred));
+			for (const id of ['p1', 'p2'])
+			{
+				const team = requests[id].side.pokemon;
+				const order = team.map((p, i) => i + 1);
+				if (id === side)
+				{
+					const barred = team.findIndex(isBarred) + 1;
+					const partner = team.findIndex((p) => !isBarred(p) && cTier.has(p.details.split(',')[0])) + 1;
+					order.sort((a, b) => (b === barred) - (a === barred) || (b === partner) - (a === partner));
+				}
+				stream.write('>' + id + ' team ' + order.join(''));
+				delete requests[id];
+			}
+		}
+		if (side && !tried && requests[side] && requests[side].active)
+		{
+			tried = true;
+			stream.write('>' + side + ' move protect terastallize');
+		}
+		if (tried && /\\|error\\|/.test(chunk))
+			break;
+	}
+	process.stdout.write(JSON.stringify({ side, request: requests[side], log: out }));
+	process.exit(0);
+})().catch((e) => { process.stderr.write(String(e && e.stack || e)); process.exit(1); });
+stream.write('>start {"formatid":"${FORMAT_ID}","seed":[7,7,7,7]}\\n>player p1 {"name":"Home"}\\n>player p2 {"name":"Away"}');
+`;
+
+test('in a Random ZST battle a C tier Shedinja is never offered Tera and the server refuses it, while its C tier partner keeps Tera', async () =>
+{
+	const data = teraBarredPoolData();
+	const server = http.createServer((req, res) =>
+	{
+		res.setHeader('Content-Type', 'application/json');
+		res.end(JSON.stringify(data));
+	});
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	try
+	{
+		const url = `http://127.0.0.1:${server.address().port}/api/showdown/random-pool`;
+		const stdout = await new Promise((resolve, reject) =>
+		{
+			const child = spawn(process.execPath, ['-e', TERA_BARRED_SCRIPT], { env: { ...process.env, DRAFT_RANDOM_POOL_URL: url } });
+			let text = '';
+			let stderr = '';
+			child.stdout.on('data', (d) => { text += d; });
+			child.stderr.on('data', (d) => { stderr += d; });
+			child.on('error', reject);
+			child.on('exit', (code) => (code === 0 ? resolve(text) : reject(new Error(stderr || `exit ${code}`))));
+		});
+		const { side, request, log } = JSON.parse(stdout);
+		assert.ok(side, log);
+		const [lead, partner] = request.side.pokemon;
+		assert.match(lead.details, /^Shedinja\b/);
+		assert.strictEqual(request.active[0].canTerastallize, undefined, 'Shedinja is offered Tera');
+		assert.ok(request.active[1].canTerastallize, `${partner.details} (C) keeps Tera`);
+		assert.match(log, new RegExp(String.raw`sideupdate\n${side}\n\|error\|\[Invalid choice\][^\n]*Terastal`, 'i'));
+	}
+	finally
+	{
+		server.close();
+	}
+}, { timeout: 60000 });

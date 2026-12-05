@@ -29,6 +29,8 @@ function toId(s) {
   return ('' + (s == null ? '' : s)).toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+const RANDOM_ZST_NAME = "[Gen 9 Champions] NatDex Random ZST";
+
 // A forme a mon flips into IN BATTLE by carrying a signature move: Keldeo-Resolute
 // (Secret Sword) is the only one in the current dex. It has the same stats, types and
 // abilities as its base and the base turns into it mid-battle anyway, so it is the SAME
@@ -557,9 +559,10 @@ exports.Formats = [
     // (installed as the championszst mod's random team generator) deals each side six
     // drafted Pokemon from the stored team pastes, all twelve different species. Same rules
     // and mechanics as ZST Season 4, except no Sleep Clause and no roster check (there is
-    // no team to check), and only C-tier sets may Terastallize. Not a league result: the report pipeline ignores it.
-    name: "[Gen 9 Champions] NatDex Random ZST",
-    desc: "Champions National Dex Doubles with random 6v6 teams drawn from Pokemon drafted in any season. Per side at most 1 S, 2 A, 3 B and 4 C; only C-tier Pokemon may Terastallize. No Sleep Clause.",
+    // no team to check), and only C-tier sets may Terastallize (never a mega or Shedinja,
+    // which the pool marks zstTeraBarred, as the draft's Tera roll does). Not a league result: the report pipeline ignores it.
+    name: RANDOM_ZST_NAME,
+    desc: "Champions National Dex Doubles with random 6v6 teams drawn from Pokemon drafted in any season. Per side at most 1 S, 2 A, 3 B and 4 C; only C-tier Pokemon may Terastallize, except megas and Shedinja. No Sleep Clause.",
     mod: 'championszst',
     team: 'random',
     gameType: 'doubles',
@@ -569,7 +572,7 @@ exports.Formats = [
     onBegin() {
       for (const side of this.sides) {
         for (const pokemon of side.pokemon) {
-          if (pokemon.set.zstTier !== 'C') pokemon.canTerastallize = null;
+          if (pokemon.set.zstTier !== 'C' || pokemon.set.zstTeraBarred) pokemon.canTerastallize = null;
         }
       }
     },
@@ -655,5 +658,6 @@ exports.revertBattleFormes = revertBattleFormes;
 exports.restoreTeraTypes = restoreTeraTypes;
 exports.applyDraftedTera = applyDraftedTera;
 exports.toId = toId;
+exports.RANDOM_ZST_NAME = RANDOM_ZST_NAME;
 exports.formeGrantedByItem = formeGrantedByItem;
 exports.fetchJsonSync = fetchJsonSync;

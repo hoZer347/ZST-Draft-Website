@@ -88,6 +88,7 @@ function buildPool(data, dex, Teams) {
       slug,
       name: mon.name || slug,
       tier,
+      teraBarred: !!mon.teraBarred,
       baseId: baseFormeId(dex, slug),
       sets: [],
       seen: new Set(),
@@ -148,6 +149,8 @@ function generateTeams(pool, prng, validateSet) {
         continue;
       const set = JSON.parse(JSON.stringify(chosen));
       set.zstTier = entry.tier;
+      if (entry.teraBarred)
+        set.zstTeraBarred = true;
       if (set.name.length > MAX_NICKNAME_LENGTH || names.has(toId(set.name)))
         set.name = set.species;
       names.add(toId(set.name));
