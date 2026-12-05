@@ -49,7 +49,7 @@ public static class ScheduleApi
             var log = await db.Matches.Where(m => m.Id == matchId).Select(m => m.ReplayLog).FirstOrDefaultAsync(ct);
             return string.IsNullOrEmpty(log)
                 ? Results.NotFound()
-                : Results.Content(ReplayHtml(log), "text/html; charset=utf-8");
+                : Results.Content(ReplayHtml(IllusionResolver.StripMarkers(log)), "text/html; charset=utf-8");
         });
 
         // Both teams' actual builds for a game, as pokepaste / Showdown import text.
