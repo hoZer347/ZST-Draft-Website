@@ -190,6 +190,36 @@ public class RandomPoolTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task A_playoff_game_names_its_round_and_a_regular_one_none()
+    {
+        await SeedTwoSeasonsAsync();
+        const int playoffWeek = 9;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var oldSeason = await db.Leagues.SingleAsync(l => l.Name == "Old Season");
+            var teams = await db.Teams.Where(t => t.LeagueId == oldSeason.Id).ToListAsync();
+            var home = teams.Single(t => t.CoachId == "alice");
+            var away = teams.Single(t => t.CoachId == "bob");
+            (home.PlayoffSeed, away.PlayoffSeed) = (1, 2);
+            db.Matches.Add(new Match
+            {
+                LeagueId = oldSeason.Id, Week = playoffWeek, PlayoffRound = 1, PlayoffSlot = 0,
+                HomeTeamId = home.Id, AwayTeamId = away.Id, HomeTeamExport = OldPaste,
+            });
+            await db.SaveChangesAsync();
+            await TeamPasteStore.SyncBattleAsync(db, oldSeason.Id, CancellationToken.None);
+        }
+
+        var origins = (await PoolAsync()).GetProperty("pastes").EnumerateArray()
+            .Single(p => Str(p, "export") == OldPaste).GetProperty("origins").EnumerateArray()
+            .Select(o => (o.GetProperty("week").GetInt32(), Str(o, "round")))
+            .ToList();
+
+        Assert.Equal(new List<(int, string?)> { (1, null), (playoffWeek, "Final") }, origins);
+    }
+
+    [Fact]
     public async Task The_trainer_is_the_coach_s_current_name()
     {
         await SeedTwoSeasonsAsync();

@@ -184,6 +184,23 @@ test('a revealed draw says so', () => {
   assert.equal(gameLabel(game(1, 2, 'Draw', 0, 0), true), 'G2 draw');
 });
 
+test('a series won by default scores 0-0 once revealed, with its winner', () => {
+  const forfeit = { ...game(51, 1, 'AwayWin'), replayUrl: null, forfeit: true };
+  const byDefault = [{ round: 1, name: 'Round 1', slots: [
+    { index: 0, bye: false, home: team(1), away: team(2), winnerTeamId: 2, games: [forfeit] },
+  ] }];
+  const v = visibleBracket(byDefault, allOpen).get(seriesKey(1, 0));
+  assert.equal(v.homeWins, 0);
+  assert.equal(v.awayWins, 0);
+  assert.equal(v.winnerTeamId, 2);
+});
+
+test('a revealed game won by default says so, and hides it like any other', () => {
+  const forfeit = { ...game(1, 1, 'AwayWin'), replayUrl: null, forfeit: true };
+  assert.equal(gameLabel(forfeit, true), 'Default');
+  assert.equal(gameLabel(forfeit, false), 'G1');
+});
+
 test('a hidden game shows only its number', () => {
   assert.equal(gameLabel(game(1, 1, 'HomeWin', 5, 0), false), 'G1');
   assert.equal(gameLabel(game(1, 2, 'Draw', 0, 0), false), 'G2');

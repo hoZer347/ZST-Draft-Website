@@ -422,6 +422,90 @@ public class PlayoffsTests : IAsyncLifetime
         await AssertUnseededAsync();
     }
 
+    /// <summary>ZST 2's shape: two groups seeded 1 to 7 each, the top seed of each group
+    /// given a bye, and the final between the groups' winners. An imported bracket is laid
+    /// out from the games as played, and a series won by default shows its winner.</summary>
+    [Fact]
+    public async Task Imported_bracket_is_laid_out_as_played_with_default_wins()
+    {
+        const int groupSize = 7;
+        const int finalRound = 4;
+        const string replay = "/api/matches/1/replay";
+        int leagueId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var league = new League { Name = "Imported", OwnerId = "owner", Imported = true };
+            db.Leagues.Add(league);
+            await db.SaveChangesAsync();
+            leagueId = league.Id;
+            var teams = Enumerable.Range(0, 2 * groupSize)
+                .Select(i => new Team
+                {
+                    LeagueId = league.Id, Name = $"T{i}", CoachName = $"{(i < groupSize ? 'A' : 'B')}{i % groupSize + 1}",
+                    CoachId = $"coach-{i}", PlayoffSeed = i % groupSize + 1,
+                })
+                .ToList();
+            db.Teams.AddRange(teams);
+            await db.SaveChangesAsync();
+
+            Team Of(char group, int seed) => teams[(group == 'A' ? 0 : groupSize) + seed - 1];
+            void Game(int round, int slot, Team home, Team away, MatchResult result, int? homeScore, int? awayScore) =>
+                db.Matches.Add(new Match
+                {
+                    LeagueId = league.Id, Week = LastRegularWeek + round, PlayoffRound = round, PlayoffSlot = slot,
+                    HomeTeamId = home.Id, AwayTeamId = away.Id, Result = result,
+                    HomeScore = homeScore, AwayScore = awayScore, ReplayUrl = homeScore is null ? null : replay,
+                });
+
+            foreach (var (group, offset) in new[] { ('A', 0), ('B', 4) })
+            {
+                Game(1, offset + 1, Of(group, 4), Of(group, 5), MatchResult.HomeWin, 2, 0);
+                Game(1, offset + 1, Of(group, 4), Of(group, 5), MatchResult.HomeWin, 1, 0);
+                Game(1, offset + 2, Of(group, 2), Of(group, 7), MatchResult.HomeWin, 3, 0);
+                Game(1, offset + 2, Of(group, 2), Of(group, 7), MatchResult.HomeWin, 4, 0);
+                Game(1, offset + 3, Of(group, 3), Of(group, 6), MatchResult.HomeWin, 1, 0);
+                Game(1, offset + 3, Of(group, 3), Of(group, 6), MatchResult.HomeWin, 2, 0);
+                Game(2, offset / 2, Of(group, 1), Of(group, 4), MatchResult.HomeWin, 2, 0);
+                Game(2, offset / 2, Of(group, 1), Of(group, 4), MatchResult.HomeWin, 2, 0);
+            }
+            Game(2, 1, Of('A', 3), Of('A', 2), MatchResult.AwayWin, null, null);
+            Game(finalRound, 0, Of('A', 1), Of('B', 1), MatchResult.Pending, null, null);
+            await db.SaveChangesAsync();
+        }
+        var client = await _factory.SignedInAsAsync("coach-0");
+        var res = await client.GetAsync($"/api/leagues/{leagueId}/playoffs");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var rounds = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("rounds").EnumerateArray().ToList();
+
+        static string? Name(JsonElement slot, string side) =>
+            slot.GetProperty(side).ValueKind == JsonValueKind.Null ? null : slot.GetProperty(side).GetProperty("name").GetString();
+        var firstRound = rounds[0].GetProperty("slots").EnumerateArray()
+            .Select(s => (Name(s, "home"), Name(s, "away"), s.GetProperty("games").GetArrayLength()))
+            .ToList();
+        Assert.Equal(new List<(string?, string?, int)>
+        {
+            ("A1", null, 0), ("A4", "A5", 2), ("A2", "A7", 2), ("A3", "A6", 2),
+            ("B1", null, 0), ("B4", "B5", 2), ("B2", "B7", 2), ("B3", "B6", 2),
+        }, firstRound);
+        Assert.All(rounds[0].GetProperty("slots").EnumerateArray().SelectMany(s => s.GetProperty("games").EnumerateArray()),
+            g => Assert.Equal(replay, g.GetProperty("replayUrl").GetString()));
+
+        var opener = rounds[1].GetProperty("slots")[0];
+        Assert.Equal(("A1", "A4", 2), (Name(opener, "home"), Name(opener, "away"), opener.GetProperty("games").GetArrayLength()));
+
+        var byDefault = rounds[1].GetProperty("slots")[1];
+        var forfeit = Assert.Single(byDefault.GetProperty("games").EnumerateArray());
+        Assert.True(forfeit.GetProperty("forfeit").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, forfeit.GetProperty("replayUrl").ValueKind);
+        Assert.Equal(byDefault.GetProperty("away").GetProperty("teamId").GetInt32(), byDefault.GetProperty("winnerTeamId").GetInt32());
+        Assert.Equal("A2", Name(byDefault, "away"));
+        Assert.Equal(0, byDefault.GetProperty("homeWins").GetInt32());
+        Assert.Equal(0, byDefault.GetProperty("awayWins").GetInt32());
+        Assert.False(opener.GetProperty("games")[0].GetProperty("forfeit").GetBoolean());
+        Assert.Equal(finalRound, rounds.Count);
+    }
+
     [Fact]
     public async Task Endpoint_projects_from_standings_until_seeds_are_frozen()
     {

@@ -750,6 +750,12 @@ test('originLabel reads "<trainer> S<season> W<week>" and drops an incomplete or
 		assert.strictEqual(originLabel(bad), null, JSON.stringify(bad));
 });
 
+test('originLabel names a playoff round in place of its week', () =>
+{
+	assert.strictEqual(originLabel({ trainer: 'hozer', season: 2, week: 10, round: 'Semifinals' }), 'hozer S2 Semifinals');
+	assert.strictEqual(originLabel({ trainer: 'hozer', season: 2, week: 3, round: null }), 'hozer S2 W3');
+});
+
 test('buildPool keeps every origin of a set once, and a plain string paste has none', () =>
 {
 	const data = originPoolData();
