@@ -27,6 +27,9 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
     /// <summary>How many times a coach may skip (defer) a pick over the draft.</summary>
     public const int MaxSkipsPerTeam = 5;
 
+    /// <summary>Options a roll offers when the tier's rule doesn't say.</summary>
+    private const int DefaultOptionsOffered = 3;
+
     /// <summary>The 18 types plus Stellar, the pool a C-tier option's Tera type
     /// is rolled from.</summary>
     private static readonly string[] TeraTypes =
@@ -87,28 +90,10 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                 return DraftActionResult.Fail($"You already opened the {draft.Offered[0].Tier} tier this turn");
             }
 
-            // A team can't be offered a mon that shares a national dex number with
-            // one it already holds, that would stack alternate forms of the same
-            // species (megas, regional/gender forms). Dex numbers come straight
-            // from the sheet; 0 means "unset" and is ignored so it can't block.
-            var teamDex = await TeamDexNumbersAsync(db, teamId, ct);
+            var pool = await RollPoolAsync(draft, teamId, tier, ct);
+            if (pool.IsEmpty) return DraftActionResult.Fail($"No {tier} tier pokemon left");
 
-            var pool = await db.Pokemon
-                .Where(p => p.LeagueId == draft.LeagueId && p.Tier == tier && p.DraftedByTeamId == null
-                            && !teamDex.Contains(p.DexNumber))
-                .ToListAsync(ct);
-
-            // One mega per team: once a coach holds a mega, stop offering them more
-            // (a mega already transforms; a second would double up that power).
-            if (pool.Count > 0 && await TeamHasMegaAsync(db, teamId, ct))
-                pool = pool.Where(p => !IsMega(p.Name, p.Sprite)).ToList();
-
-            if (pool.Count == 0) return DraftActionResult.Fail($"No {tier} tier pokemon left");
-
-            var count = draft.League.TierRules.FirstOrDefault(r => r.Tier == tier)?.OptionsOffered ?? 3;
-            var sample = pool.OrderBy(_ => Random.Shared.Next()).Take(Math.Min(count, pool.Count));
-
-            foreach (var p in sample)
+            foreach (var p in Roll(pool.Fresh, pool.Passed, OptionsOffered(draft, tier)))
                 draft.Offered.Add(new OfferedOption
                 {
                     DraftId = draft.Id,
@@ -193,6 +178,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                         AfterPickNumber = draft.Picks.Count, WasAuto = true, TurnStartedAt = draft.TurnStartedAt,
                         OtherOptions = snapshot,
                     });
+                    RecordPassed(draft, teamId.Value, null, null);
                     db.OfferedOptions.RemoveRange(draft.Offered);
                     await AdvanceAsync(draft, ct);
 
@@ -225,24 +211,9 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                 }
                 else
                 {
-                    // Same dex-number guard as a manual offer: never auto-pick a
-                    // form of a species the team already holds.
-                    var teamDex = await TeamDexNumbersAsync(db, teamId.Value, ct);
-                    // And the same one-mega-per-team cap (see OfferOptionsAsync).
-                    var teamHasMega = await TeamHasMegaAsync(db, teamId.Value, ct);
-
-                    // Randomise client-side. Ordering by Guid.NewGuid() is a SQL
-                    // Server idiom that EF cannot translate for SQLite, and it
-                    // threw on every tick, silently wedging the whole clock.
-                    var candidates = (await db.Pokemon
-                        .Where(p => p.LeagueId == draft.LeagueId && p.Tier == tier && p.DraftedByTeamId == null
-                                    && !teamDex.Contains(p.DexNumber))
-                        .Select(p => new { p.Id, p.Name, p.Sprite })
-                        .ToListAsync(ct))
-                        .Where(c => !teamHasMega || !IsMega(c.Name, c.Sprite))
-                        .ToList();
-
-                    var chosen = candidates.Count == 0 ? null : candidates[Random.Shared.Next(candidates.Count)];
+                    // The same pool and preference a manual roll uses.
+                    var pool = await RollPoolAsync(draft, teamId.Value, tier, ct);
+                    var chosen = Roll(pool.Fresh, pool.Passed, 1).FirstOrDefault();
                     candidateId = chosen?.Id;
                     // A fresh C-tier pick still needs a Tera type rolled for it,
                     // unless it's a mega or Shedinja (see TeraBarred).
@@ -305,6 +276,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                 // They passed on everything offered this turn, snapshot it for the feed.
                 OtherOptions = OfferedSnapshot(draft),
             });
+            RecordPassed(draft, teamId, null, null);
             db.OfferedOptions.RemoveRange(draft.Offered);
             await AdvanceAsync(draft, ct);
 
@@ -379,6 +351,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             db.Picks.RemoveRange(draft.Picks); // scraped stats cascade with the picks
             db.DraftSkips.RemoveRange(draft.Skips);
             db.OfferedOptions.RemoveRange(draft.Offered);
+            await db.PassedOptions.Where(o => o.DraftId == draft.Id).ExecuteDeleteAsync(ct);
             draft.CurrentIndex = 0;
             draft.State = DraftState.NotStarted;
             StopClock(draft);
@@ -524,6 +497,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
                 await db.PlayoffStats.Where(s => staleIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
                 await db.Picks.Where(p => staleIds.Contains(p.TeamId)).ExecuteDeleteAsync(ct);
                 await db.DraftSkips.Where(s => staleIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
+                await db.PassedOptions.Where(o => staleIds.Contains(o.TeamId)).ExecuteDeleteAsync(ct);
                 await db.DraftSlots.Where(s => staleIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
                 await db.Teams.Where(t => staleIds.Contains(t.Id)).ExecuteDeleteAsync(ct);
             }
@@ -578,22 +552,14 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
     /// </summary>
     private async Task<string?> LowestTierOfferSnapshotAsync(Draft draft, int teamId, CancellationToken ct)
     {
-        var teamDex = await TeamDexNumbersAsync(db, teamId, ct);
         foreach (var tier in new[] { Tier.C, Tier.B, Tier.A, Tier.S })
         {
             if (RemainingSlots(draft, teamId, tier) <= 0) continue;
 
-            var pool = await db.Pokemon
-                .Where(p => p.LeagueId == draft.LeagueId && p.Tier == tier && p.DraftedByTeamId == null
-                            && !teamDex.Contains(p.DexNumber))
-                .Select(p => new { p.Name, p.Sprite, p.DexNumber })
-                .ToListAsync(ct);
-            if (pool.Count == 0) continue;
+            var pool = await RollPoolAsync(draft, teamId, tier, ct);
+            if (pool.IsEmpty) continue;
 
-            var count = draft.League.TierRules.FirstOrDefault(r => r.Tier == tier)?.OptionsOffered ?? 3;
-            var sample = pool
-                .OrderBy(_ => Random.Shared.Next())
-                .Take(Math.Min(count, pool.Count))
+            var sample = Roll(pool.Fresh, pool.Passed, OptionsOffered(draft, tier))
                 .Select(p => new
                 {
                     name = p.Name, sprite = p.Sprite, dexNumber = p.DexNumber, tier = tier.ToString(),
@@ -603,6 +569,62 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             return System.Text.Json.JsonSerializer.Serialize(sample);
         }
         return null;
+    }
+
+    /// <summary>
+    /// What a team may be rolled in a tier, split into entries it has not passed over
+    /// and entries it has. A team is never rolled a mon sharing a dex number with one it
+    /// holds (that would stack forms of one species; dex 0 means unset and never blocks),
+    /// nor a second mega. Passes are by exact entry, so passing Latias leaves Mega Latias fresh.
+    /// </summary>
+    private async Task<RollPool> RollPoolAsync(Draft draft, int teamId, Tier tier, CancellationToken ct)
+    {
+        var teamDex = await TeamDexNumbersAsync(db, teamId, ct);
+        var pool = await db.Pokemon
+            .Where(p => p.LeagueId == draft.LeagueId && p.Tier == tier && p.DraftedByTeamId == null
+                        && !teamDex.Contains(p.DexNumber))
+            .ToListAsync(ct);
+        if (pool.Count > 0 && await TeamHasMegaAsync(db, teamId, ct))
+            pool = pool.Where(p => !IsMega(p.Name, p.Sprite)).ToList();
+
+        var passed = (await db.PassedOptions
+            .Where(o => o.DraftId == draft.Id && o.TeamId == teamId)
+            .Select(o => o.PokemonEntryId)
+            .ToListAsync(ct)).ToHashSet();
+        return new RollPool(
+            pool.Where(p => !passed.Contains(p.Id)).ToList(),
+            pool.Where(p => passed.Contains(p.Id)).ToList());
+    }
+
+    private sealed record RollPool(List<PokemonEntry> Fresh, List<PokemonEntry> Passed)
+    {
+        public bool IsEmpty => Fresh.Count == 0 && Passed.Count == 0;
+    }
+
+    /// <summary>
+    /// Up to <paramref name="count"/> entries in random order, fresh ones first. Passed-over
+    /// entries only fill the roll when too few fresh ones are left, so a coach is never
+    /// offered fewer options, or left unable to fill a slot, because of what they passed.
+    /// Shuffled in memory: ordering by a random Guid is a SQL Server idiom SQLite can't run.
+    /// </summary>
+    internal static List<T> Roll<T>(IEnumerable<T> fresh, IEnumerable<T> passed, int count) =>
+        fresh.OrderBy(_ => Random.Shared.Next())
+            .Concat(passed.OrderBy(_ => Random.Shared.Next()))
+            .Take(count)
+            .ToList();
+
+    private static int OptionsOffered(Draft draft, Tier tier) =>
+        draft.League.TierRules.FirstOrDefault(r => r.Tier == tier)?.OptionsOffered ?? DefaultOptionsOffered;
+
+    /// <summary>Keeps every option offered this turn, other than the one taken, out of the
+    /// team's later rolls. A pass made with a pick goes when that pick is rolled back.</summary>
+    private void RecordPassed(Draft draft, int teamId, Pick? pick, int? takenId)
+    {
+        foreach (var o in draft.Offered.Where(o => o.PokemonEntryId != takenId))
+            db.PassedOptions.Add(new PassedOption
+            {
+                DraftId = draft.Id, TeamId = teamId, PokemonEntryId = o.PokemonEntryId, Pick = pick,
+            });
     }
 
     private async Task<Draft?> LoadAsync(int draftId, CancellationToken ct) =>
@@ -703,13 +725,11 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
         // "passed" run, matching what a manual pick on that tier would have shown.
         if (others.Count == 0 && auto)
         {
-            var offered = draft.League.TierRules.FirstOrDefault(r => r.Tier == tier)?.OptionsOffered ?? 3;
-            var pool = await db.Pokemon
-                .Where(p => p.LeagueId == draft.LeagueId && p.Tier == tier
-                            && p.DraftedByTeamId == null && p.Id != pokemonId)
-                .Select(p => new { p.Name, p.Sprite, p.DexNumber })
-                .ToListAsync(ct);
-            others = pool.OrderBy(_ => Random.Shared.Next()).Take(Math.Max(0, offered - 1))
+            var pool = await RollPoolAsync(draft, teamId, tier, ct);
+            others = Roll(
+                    pool.Fresh.Where(p => p.Id != pokemonId).ToList(),
+                    pool.Passed.Where(p => p.Id != pokemonId).ToList(),
+                    Math.Max(0, OptionsOffered(draft, tier) - 1))
                 .Select(p => new
                 {
                     name = p.Name, sprite = p.Sprite, dexNumber = p.DexNumber, tier = tier.ToString(),
@@ -720,6 +740,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
         pick.OtherOptions = others.Count > 0 ? System.Text.Json.JsonSerializer.Serialize(others) : null;
 
         db.Picks.Add(pick);
+        RecordPassed(draft, teamId, pick, pokemonId);
 
         var mon = await db.Pokemon.FirstAsync(p => p.Id == pokemonId, ct);
         mon.DraftedByTeamId = teamId;
