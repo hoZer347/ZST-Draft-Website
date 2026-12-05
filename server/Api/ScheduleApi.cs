@@ -676,14 +676,14 @@ public static class ScheduleApi
                 // benched, starters, KOs and finally name.
                 .OrderBy(kv => kv.Key.TeamId == lm.HomeTeamId ? 0 : 1)
                 .ThenBy(kv => (int)kv.Key.PokemonEntry.Tier)
-                .ThenByDescending(kv => kv.Value.Started || kv.Value.ActiveTurns > 0 || kv.Value.Kills > 0 || kv.Value.Deaths > 0)
+                .ThenByDescending(kv => kv.Value.StartTurn > 0)
                 .ThenByDescending(kv => kv.Value.Started)
                 .ThenByDescending(kv => kv.Value.Kills)
                 .ThenBy(kv => kv.Key.PokemonEntry.Name)
                 .Select(kv =>
                 {
                     var g = kv.Value;
-                    var played = g.Started || g.ActiveTurns > 0 || g.Kills > 0 || g.Deaths > 0 || g.Dealt > 0 || g.Taken > 0;
+                    var played = g.StartTurn > 0;
                     return (object)new
                     {
                         teamId = kv.Key.TeamId,
@@ -699,6 +699,7 @@ public static class ScheduleApi
                         faints = g.Deaths,
                         dmg = (int)Math.Round(g.Dealt), // damage dealt to opponents, % of an HP bar
                         crits = g.Crits,
+                        startTurn = g.StartTurn,
                         presence = turns > 0 ? (int)Math.Round(100.0 * g.ActiveTurns / turns) : 0,
                         heal = (int)Math.Round(g.Healed),
                     };

@@ -150,6 +150,8 @@ public static class PlayersApi
                         recovered = p.Stat.HpRecovered,
                         healed = p.Stat.HpHealed,
                         crits = p.Stat.Crits,
+                        startTurnTotal = p.Stat.StartTurnTotal,
+                        startTurnGames = p.Stat.StartTurnGames,
                         activeTurns = p.Stat.ActiveTurns, // for Presence = active / team turns
                     },
                 })

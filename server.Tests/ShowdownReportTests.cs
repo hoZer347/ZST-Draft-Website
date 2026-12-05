@@ -422,6 +422,46 @@ public class ShowdownReportTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task Battle_stats_rows_carry_the_turn_each_mon_entered_and_a_benched_one_did_not_play()
+    {
+        const string replacementLog = """
+            |player|p1|Alice|1|
+            |player|p2|Bob|2|
+            |poke|p1|Pikachu|item
+            |poke|p1|Snorlax|item
+            |poke|p2|Gengar|item
+            |poke|p2|Blissey|item
+            |start
+            |switch|p1a: Pikachu|Pikachu|100/100
+            |switch|p2a: Gengar|Gengar|100/100
+            |turn|1
+            |move|p2a: Gengar|Shadow Ball|p1a: Pikachu
+            |-damage|p1a: Pikachu|0 fnt
+            |faint|p1a: Pikachu
+            |upkeep
+            |switch|p1a: Snorlax|Snorlax|100/100
+            |turn|2
+            |move|p1a: Snorlax|Body Slam|p2a: Gengar
+            |-damage|p2a: Gengar|0 fnt
+            |faint|p2a: Gengar
+            |win|Alice
+            """;
+        var seed = await SeedAsync();
+        (await ReportAsync(replacementLog)).EnsureSuccessStatusCode();
+
+        var admin = await Factory.SignedInAsAsync("admin", admin: true);
+        var sched = await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{seed.League.Id}/schedule");
+        var match = sched.GetProperty("matches").EnumerateArray().First(m => Int(m, "id") == seed.Match.Id);
+
+        var rows = match.GetProperty("battleStats").EnumerateArray()
+            .ToDictionary(r => Str(r, "name")!, r => (Int(r, "startTurn"), r.GetProperty("played").GetBoolean()));
+        Assert.Equal((1, true), rows["Pikachu"]);
+        Assert.Equal((2, true), rows["Snorlax"]);
+        Assert.Equal((1, true), rows["Gengar"]);
+        Assert.Equal((0, false), rows["Blissey"]);
+    }
+
+    [Fact]
     public async Task Battle_stats_rows_carry_a_dex_so_icons_always_have_a_fallback()
     {
         // Every mon row that renders an icon MUST ship both a sprite slug and a dex:

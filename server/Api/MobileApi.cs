@@ -292,6 +292,7 @@ public static class MobileApi
                 takenDirect = r.TakenDirect, takenIndirect = r.TakenIndirect,
                 takenSelf = r.TakenSelf,
                 recovered = r.Recovered, healed = r.Healed, healedEnemy = r.HealedEnemy, crits = r.Crits,
+                startTurnTotal = r.StartTurnTotal, startTurnGames = r.StartTurnGames,
             }));
         });
 
