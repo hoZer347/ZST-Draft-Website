@@ -50,9 +50,10 @@
     return `tiers-row tier-entry${POOL_TIERS.includes(tier) ? ` tier--${tier}` : ''}`;
   }
 
-  // Whether the choice for `tier` is unavailable on this mon.
+  // Whether the choice for `tier` is unavailable on this mon: every choice of a frozen
+  // (imported) season, and a drafted mon's way out of S/A/B/C.
   function tiersChoiceDisabled(mon, tier) {
-    return !!mon.drafted && LOCKED_WHEN_DRAFTED.includes(tier);
+    return !!mon.frozen || (!!mon.drafted && LOCKED_WHEN_DRAFTED.includes(tier));
   }
 
   return { UNTIERED, TIER_CHOICES, LOCKED_WHEN_DRAFTED, POOL_TIERS, tiersSearchKey, tiersSearchTerms, tiersMatches, tiersTierMatches, tiersRowClass, tiersChoiceDisabled };

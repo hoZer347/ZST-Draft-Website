@@ -857,8 +857,8 @@ function wireSeasonSelect(id, show) {
   $(id).addEventListener('change', (e) => show(e.target.value));
 }
 
-// The header's season: the Draft, Teams, Schedule, Playoffs, Standings, Reroll and
-// Tier Shifts tabs follow it. Their caches drop and whichever of them is open reloads.
+// The header's season: the Draft, Teams, Schedule, Playoffs, Standings, Reroll,
+// Tier Shifts and Tiering tabs follow it. Their caches drop and whichever of them is open reloads.
 function showSeason(season) {
   viewSeason = season;
   $('season-select').value = season;
@@ -871,6 +871,8 @@ function showSeason(season) {
   else if (currentView === 'scoreboard') ensureScoreboard();
   else if (currentView === 'reroll') ensureReroll();
   else if (currentView === 'tiershifts') ensureTierShifts();
+  resetTiers();
+  if (currentView === 'tiers') ensureTiers();
   return showDraftSeason(season);
 }
 
@@ -1407,10 +1409,7 @@ async function connect() {
   });
 
   // An admin edited a tier: the pool changed, so the tier list refetches.
-  conn.on('poolChanged', () => {
-    poolCache = null;
-    if (!$('view-tierlist')?.hidden) ensureTierList();
-  });
+  conn.on('poolChanged', poolChanged);
 
   // Roster changes (someone signed in / was removed) fan out to all clients.
   conn.on('playersChanged', () => { loadPlayers(); renderImpersonation(Auth.user()); });
@@ -1475,6 +1474,13 @@ function resetTierList() {
   tierListSeason = CURRENT_SEASON;
   tierListRequest++;
   $('tierlist-filter-season').value = CURRENT_SEASON;
+}
+
+// A tier edit in any season: every cached pool may be stale.
+function poolChanged() {
+  poolBySeason.clear();
+  poolCache = null;
+  if (!$('view-tierlist')?.hidden) ensureTierList();
 }
 
 async function ensureTierList() {
@@ -2565,15 +2571,18 @@ function showView(name) {
 }
 
 // ── tiers editor ─────────────────────────────────────────────────────────
-// Admin-only: every mon in the current season's pokedex with its tier and a
-// segmented control to change it. Rows are built once; search and the tier
-// filter toggle `hidden`.
+// Admin-only: every mon in the header season's pokedex with its tier and a
+// segmented control to change it (an imported season lists but stays locked).
+// Rows are built once per season; search and the tier filter toggle `hidden`.
 
 let tiersRows = null; // Map of pokedex id → { li, mon, key, buttons, busy }
+let tiersSeason = CURRENT_SEASON; // the season selection the rows are for
+let tiersRequest = 0;
 const tiersPicked = new Set();
 
 function resetTiers() {
   tiersRows = null;
+  tiersRequest++;
   el.tiersList.replaceChildren();
 }
 
@@ -2613,17 +2622,21 @@ function tiersBuildRow(mon) {
 
 async function ensureTiers() {
   if (tiersRows != null) return;
+  const request = ++tiersRequest;
+  const season = viewSeason;
   el.tiersList.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: 'Loading…' }));
   try {
-    const res = await Auth.authFetch('/api/admin/pokedex');
+    const res = await Auth.authFetch(pokedexPath(season));
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const mons = await res.json();
+    if (request !== tiersRequest) return; // a newer selection owns the tab
     const rows = new Map(mons.map((m) => [m.id, tiersBuildRow(m)]));
     el.tiersList.replaceChildren(...[...rows.values()].map((r) => r.li));
     tiersRows = rows;
+    tiersSeason = season;
     tiersFilter();
   } catch (e) {
-    el.tiersList.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: `Couldn't load the tiers, ${e.message}` }));
+    if (request === tiersRequest) el.tiersList.replaceChildren(Object.assign(document.createElement('li'), { className: 'muted', textContent: `Couldn't load the tiers, ${e.message}` }));
   }
 }
 
@@ -2658,8 +2671,9 @@ function tiersToggle(b) {
 async function tiersChoose(row, tier) {
   if (row.busy || tier === row.mon.tier || tiersChoiceDisabled(row.mon, tier)) return;
   row.busy = true;
+  const season = tiersSeason;
   try {
-    const res = await Auth.authFetch(`/api/admin/pokedex/${row.mon.id}`, {
+    const res = await Auth.authFetch(pokedexEntryPath(row.mon.id, season), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tier }),
@@ -2667,7 +2681,8 @@ async function tiersChoose(row, tier) {
     if (!res.ok) return;
     row.mon = await res.json();
     tiersPaint(row);
-    poolCache = null; // the tier list re-fetches the changed pool
+    poolBySeason.delete(season); // the tier list re-fetches the changed pool
+    if (season === tierListSeason) poolCache = null;
   } catch { /* the row keeps its old tier */ }
   finally { row.busy = false; }
 }

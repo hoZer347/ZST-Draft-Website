@@ -58,6 +58,16 @@
     return oneSeasonPath('/api/tier-shifts', season);
   }
 
+  // The admin tier editor's pokédex for a season selection.
+  function pokedexPath(season) {
+    return oneSeasonPath('/api/admin/pokedex', season);
+  }
+
+  // One mon's tier edit in a season selection.
+  function pokedexEntryPath(id, season) {
+    return oneSeasonPath(`/api/admin/pokedex/${encodeURIComponent(id)}`, season);
+  }
+
   // The league a season selection shows: the current one, or the past season's own id.
   function seasonLeagueId(season, currentLeagueId) {
     return season === CURRENT_SEASON ? currentLeagueId : Number(season);
@@ -188,7 +198,7 @@
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
     statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
   };
 });
