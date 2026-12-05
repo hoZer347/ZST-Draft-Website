@@ -34,7 +34,7 @@ const el = {
   tlAvailable: $('tl-available'), tlClear: $('tl-clear'), tlCount: $('tl-count'), tlBody: $('tl-body'),
   tlFilters: $('tl-filters'), tlFilterOpen: $('tl-filter-open'), tlDone: $('tl-done'),
   // tiers editor (admin)
-  tiersSearch: $('tiers-search'), tiersList: $('tiers-list'),
+  tiersSearch: $('tiers-search'), tiersFilter: $('tiers-filter'), tiersList: $('tiers-list'),
   // schedule
   schedScroll: $('sched-scroll'), schedFilterbar: $('sched-filterbar'), schedMine: $('sched-mine'),
   poBracket: $('po-bracket'), poSeries: $('po-series'), poBar: $('po-bar'), poRevealAll: $('po-reveal-all'),
@@ -2447,9 +2447,11 @@ function showView(name) {
 
 // ── tiers editor ─────────────────────────────────────────────────────────
 // Admin-only: every mon in the current season's pokedex with its tier and a
-// segmented control to change it. Rows are built once; search toggles `hidden`.
+// segmented control to change it. Rows are built once; search and the tier
+// filter toggle `hidden`.
 
 let tiersRows = null; // Map of pokedex id → { li, mon, key, buttons, busy }
+const tiersPicked = new Set();
 
 function canEditTiers() {
   return !!Auth.user()?.isAdmin && !Auth.impersonator() && !Auth.isVisitor();
@@ -2518,7 +2520,29 @@ async function ensureTiers() {
 function tiersFilter() {
   if (tiersRows == null) return;
   const terms = tiersSearchTerms(el.tiersSearch.value);
-  for (const r of tiersRows.values()) r.li.hidden = !tiersMatches(r.key, terms);
+  for (const r of tiersRows.values())
+    r.li.hidden = !tiersMatches(r.key, terms) || !tiersTierMatches(r.mon.tier, tiersPicked);
+}
+
+function tiersBuildFilter() {
+  el.tiersFilter.replaceChildren(...TIER_CHOICES.map((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (POOL_TIERS.includes(c.value)) b.className = `tier--${c.value}`;
+    b.dataset.tier = c.value;
+    b.textContent = c.label;
+    b.setAttribute('aria-pressed', 'false');
+    return b;
+  }));
+}
+
+function tiersToggle(b) {
+  const tier = b.dataset.tier;
+  const on = !tiersPicked.has(tier);
+  if (on) tiersPicked.add(tier);
+  else tiersPicked.delete(tier);
+  b.setAttribute('aria-pressed', String(on));
+  tiersFilter();
 }
 
 async function tiersChoose(row, tier) {
@@ -2538,7 +2562,12 @@ async function tiersChoose(row, tier) {
   finally { row.busy = false; }
 }
 
+tiersBuildFilter();
 el.tiersSearch.addEventListener('input', tiersFilter);
+el.tiersFilter.addEventListener('click', (e) => {
+  const b = e.target.closest?.('button[data-tier]');
+  if (b) tiersToggle(b);
+});
 el.tiersList.addEventListener('click', (e) => {
   const b = e.target.closest?.('button[data-tier]');
   const li = b?.closest('li');

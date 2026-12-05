@@ -2277,8 +2277,8 @@ a.po-game:hover { background: var(--accent); color: #fff; }
 /* A past season's site, shown in place by its URL fragment (archive-logic.js). */
 .archive-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
 
-/* Admin Tiers tab: a search box over a list of .tier-entry rows, each ending in a
-   segmented control (S A B C X Z ?). */
+/* Admin Tiering tab: a search box and a tier filter over a list of .tier-entry rows,
+   each ending in a segmented control (X S A B C Z ?). */
 .tiers-view { display: flex; flex-direction: column; gap: 10px; }
 .tiers-view[hidden] { display: none; }
 .tiers-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -2290,6 +2290,11 @@ a.po-game:hover { background: var(--accent); color: #fff; }
   color: var(--muted); cursor: pointer;
 }
 .tiers-seg button + button { border-left: 1px solid var(--border, rgba(128, 128, 128, .35)); }
-.tiers-seg button:hover:not(:disabled) { color: var(--text); background: var(--bg); }
+.tiers-seg button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--text); background: var(--bg); }
 .tiers-seg button[aria-pressed="true"] { color: #fff; background: var(--accent); }
 .tiers-seg button:disabled { opacity: .35; cursor: not-allowed; }
+.tiers-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tiers-bar .tl-search { flex: 1 1 180px; width: auto; }
+.tiers-filter button { padding: 7px 12px; }
+.tiers-filter button[class*="tier--"] { color: var(--tc); }
+.tiers-filter button[aria-pressed="true"] { color: #fff; background: var(--tc, var(--accent)); }

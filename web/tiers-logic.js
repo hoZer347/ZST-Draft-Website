@@ -1,4 +1,4 @@
-// Pure, DOM-free pieces of the admin Tiers tab.
+// Pure, DOM-free pieces of the admin Tiering tab.
 //
 // Loaded like season-logic.js: a plain <script> before app.js in the browser
 // (exports land on globalThis), require()d by tests/tiers-logic.test.js.
@@ -40,6 +40,11 @@
     return terms.length === 0 || terms.some((t) => key.includes(t));
   }
 
+  // Whether a tier is among the picked ones (none picked matches all).
+  function tiersTierMatches(tier, picked) {
+    return picked.size === 0 || picked.has(tier);
+  }
+
   // The tier-entry row class: only S/A/B/C are coloured, every other tier is neutral.
   function tiersRowClass(tier) {
     return `tiers-row tier-entry${POOL_TIERS.includes(tier) ? ` tier--${tier}` : ''}`;
@@ -50,5 +55,5 @@
     return !!mon.drafted && LOCKED_WHEN_DRAFTED.includes(tier);
   }
 
-  return { UNTIERED, TIER_CHOICES, LOCKED_WHEN_DRAFTED, POOL_TIERS, tiersSearchKey, tiersSearchTerms, tiersMatches, tiersRowClass, tiersChoiceDisabled };
+  return { UNTIERED, TIER_CHOICES, LOCKED_WHEN_DRAFTED, POOL_TIERS, tiersSearchKey, tiersSearchTerms, tiersMatches, tiersTierMatches, tiersRowClass, tiersChoiceDisabled };
 });

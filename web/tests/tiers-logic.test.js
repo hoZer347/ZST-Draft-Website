@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  UNTIERED, TIER_CHOICES, POOL_TIERS, tiersSearchKey, tiersSearchTerms, tiersMatches, tiersRowClass, tiersChoiceDisabled,
+  UNTIERED, TIER_CHOICES, POOL_TIERS, tiersSearchKey, tiersSearchTerms, tiersMatches, tiersTierMatches, tiersRowClass, tiersChoiceDisabled,
 } = require('../tiers-logic.js');
 
 test('the choices run X, S to C, then bad and untiered', () => {
@@ -61,4 +61,13 @@ test('a drafted mon cannot leave the pool', () => {
 
 test('an undrafted mon can take any tier', () => {
   for (const { value } of TIER_CHOICES) assert.equal(tiersChoiceDisabled({ drafted: false }, value), false);
+});
+
+test('no picked tier matches every tier', () => {
+  for (const c of TIER_CHOICES) assert.equal(tiersTierMatches(c.value, new Set()), true, c.value);
+});
+
+test('picked tiers match only themselves', () => {
+  const picked = new Set(['X', UNTIERED]);
+  assert.deepEqual(TIER_CHOICES.map((c) => c.value).filter((t) => tiersTierMatches(t, picked)), ['X', UNTIERED]);
 });

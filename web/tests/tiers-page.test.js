@@ -52,21 +52,28 @@ async function search(view, text) {
   view.page.fire(box, 'input');
 }
 
+const chip = (view, tier) => view.$('tiers-filter').querySelectorAll('button').find((b) => b.dataset.tier === tier);
+
+function toggleTier(view, tier) {
+  view.page.fire(view.$('tiers-filter'), 'click', { target: chip(view, tier) });
+}
+
 async function choose(view, name, tier) {
   view.page.fire(view.$('tiers-list'), 'click', { target: button(row(view, name), tier) });
   await settled();
 }
 
-test('an admin sees the Tiers tab and every mon in it', async () => {
+test('an admin sees the Tiering tab and every mon in it', async () => {
   const view = await tiersPage();
 
   assert.equal(tab(view).hidden, false);
+  assert.equal(tab(view).textContent, 'Tiering');
   assert.equal(view.$('view-tiers').hidden, false);
   assert.deepEqual(visible(view), ['Gengar', 'Lapras', 'M-Darkrai', 'Mewtwo']);
   assert.deepEqual(view.requests.filter((r) => r.path === LIST).length, 1);
 });
 
-test('the tab is hidden from a coach, and a saved Tiers tab opens the draft', async () => {
+test('the tab is hidden from a coach, and a saved Tiering tab opens the draft', async () => {
   const view = await tiersPage({ admin: false });
 
   assert.equal(tab(view).hidden, true);
@@ -208,4 +215,63 @@ test('slot counting reads the drafted slot, not the season tier', async () => {
 
   const open = view.page.evaluate('el.tiers').children.filter((b) => !b.disabled).map((b) => b.className);
   assert.deepEqual(open, ['tier tier--S', 'tier tier--C']);
+});
+
+test('the tier filter offers every tier in the editor order, none picked', async () => {
+  const view = await tiersPage();
+  const chips = view.$('tiers-filter').querySelectorAll('button');
+
+  assert.deepEqual(chips.map((b) => b.textContent), ['X', 'S', 'A', 'B', 'C', 'Z', '?']);
+  assert.deepEqual(chips.map((b) => b.getAttribute('aria-pressed')), Array(7).fill('false'));
+  assert.deepEqual(chips.map((b) => b.className), ['', 'tier--S', 'tier--A', 'tier--B', 'tier--C', '', '']);
+});
+
+test('picking tiers narrows the list to them, without rebuilding rows', async () => {
+  const view = await tiersPage();
+  const before = rows(view);
+
+  toggleTier(view, 'A');
+  assert.deepEqual(visible(view), ['Gengar']);
+  assert.equal(chip(view, 'A').getAttribute('aria-pressed'), 'true');
+  toggleTier(view, 'Untiered');
+  toggleTier(view, 'X');
+  assert.deepEqual(visible(view), ['Gengar', 'M-Darkrai', 'Mewtwo']);
+  toggleTier(view, 'A');
+  assert.equal(chip(view, 'A').getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(visible(view), ['M-Darkrai', 'Mewtwo']);
+  toggleTier(view, 'X');
+  toggleTier(view, 'Untiered');
+  assert.deepEqual(visible(view), ['Gengar', 'Lapras', 'M-Darkrai', 'Mewtwo']);
+  assert.deepEqual(rows(view), before);
+});
+
+test('a mon shows only if it passes both the search and the tier filter', async () => {
+  const view = await tiersPage();
+
+  toggleTier(view, 'X');
+  toggleTier(view, 'B');
+  await search(view, 'mew, gen');
+  assert.deepEqual(visible(view), ['Mewtwo']);
+  await search(view, 'lap');
+  assert.deepEqual(visible(view), ['Lapras']);
+  toggleTier(view, 'B');
+  assert.deepEqual(visible(view), []);
+});
+
+test('a tier picked before the list loads applies once it does', async () => {
+  const page = loadPage();
+  const auth = page.evaluate('Auth');
+  auth.user = () => ({ username: 'admin', isAdmin: true });
+  auth.impersonator = () => null;
+  auth.isVisitor = () => false;
+  auth.authFetch = async (path) => ({ ok: true, status: 200, json: async () => (path === LIST ? MONS : []) });
+  const $ = (id) => page.document.getElementById(id);
+  const view = { page, $ };
+  toggleTier(view, 'B');
+
+  page.evaluate('syncTiersTab()');
+  page.evaluate("showView('tiers')");
+  await settled();
+
+  assert.deepEqual(visible(view), ['Lapras']);
 });
