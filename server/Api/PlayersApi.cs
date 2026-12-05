@@ -256,7 +256,8 @@ public static class PlayersApi
 
         // The pool the Random ZST team generator draws from: every mon drafted in any
         // season (replaced picks included), tiered by its most recent season, plus every
-        // stored team paste, newest league first. Anonymous + CORS: public draft data.
+        // stored team paste, newest league first. Each mon says whether it is Tera-barred
+        // (megas, Shedinja), which Random ZST honours. Anonymous + CORS: public draft data.
         var randomPool = app.MapGet("/api/showdown/random-pool", async (AppDbContext db, CancellationToken ct) =>
         {
             var picks = await db.Picks
@@ -279,7 +280,7 @@ public static class PlayersApi
                 if (seen.Add(key))
                 {
                     var tier = recentTiers.TryGetValue(p.Name, out var recent) ? recent : p.Tier;
-                    mons.Add(new { slug = key, name = p.Name, tier = tier.ToString() });
+                    mons.Add(new { slug = key, name = p.Name, tier = tier.ToString(), teraBarred = DraftEngine.TeraBarred(p.Name, p.Sprite) });
                 }
             }
 

@@ -125,6 +125,25 @@ public class RandomPoolTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task The_pool_marks_megas_and_Shedinja_as_tera_barred()
+    {
+        await SeedTwoSeasonsAsync();
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var season = await SeasonAsync(db, "Barred Season", NewSeasonStart.AddDays(1));
+            Pick(db, season, "Shedinja", Tier.C);
+            Pick(db, season, "M-Gardevoir", Tier.C);
+            await db.SaveChangesAsync();
+        }
+        var mons = (await PoolAsync()).GetProperty("mons").EnumerateArray().ToList();
+
+        var barred = mons.Where(m => m.GetProperty("teraBarred").GetBoolean()).Select(m => Str(m, "name")).Order();
+        Assert.Equal(["M-Gardevoir", "Shedinja"], barred);
+        Assert.Contains(mons, m => Str(m, "slug") == "garchomp");
+    }
+
+    [Fact]
     public async Task The_pool_is_public()
     {
         var response = await Factory.CreateClient().GetAsync("/api/showdown/random-pool");
