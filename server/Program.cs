@@ -128,6 +128,8 @@ if (builder.Environment.IsDevelopment())
     builder.Services.AddScoped<NodeBattleSimulator>();
 }
 
+builder.Services.AddSingleton<TeambuilderTiers>();
+builder.Services.AddHttpClient(TeambuilderTiers.Client, c => c.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddScoped<DraftEngine>();
 builder.Services.AddScoped<RerollEngine>();
 builder.Services.AddSingleton<Evolutions>();
@@ -210,6 +212,7 @@ using (var scope = app.Services.CreateScope())
     if (app.Environment.IsDevelopment()) await DevSeed.SeedAsync(db);
     foreach (var leagueId in await db.Leagues.Select(l => l.Id).ToListAsync())
         await Playoffs.SyncAsync(db, leagueId);
+    scope.ServiceProvider.GetRequiredService<TeambuilderTiers>().Request();
 }
 
 if (!app.Environment.IsDevelopment())
@@ -267,6 +270,7 @@ app.MapPlayoffsApi(CorsPolicy);
 app.MapPowerRankingsApi(CorsPolicy);
 app.MapDraftStatsApi(CorsPolicy);
 app.MapSeasonsApi(CorsPolicy);
+app.MapPokedexApi(CorsPolicy);
 app.MapPastesApi(CorsPolicy);
 app.MapSpritesApi();
 
@@ -363,7 +367,7 @@ if (app.Environment.IsDevelopment())
             pokemon = kv.Key.PokemonEntry.Name,
             team = kv.Key.TeamId == m.HomeTeamId ? "home" : "away",
             teamId = kv.Key.TeamId,
-            tier = kv.Key.Tier.ToString(),
+            tier = kv.Key.PokemonEntry.Tier.ToString(),
             kv.Value.Kills, kv.Value.Deaths, kv.Value.AlliesKoed, kv.Value.SelfKos, kv.Value.Crits, kv.Value.ActiveTurns,
             kv.Value.Started, kv.Value.Terastallized, kv.Value.Finished,
             kv.Value.DealtDirect, kv.Value.DealtIndirect, kv.Value.TakenDirect, kv.Value.TakenIndirect,

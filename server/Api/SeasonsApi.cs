@@ -18,11 +18,17 @@ public static class SeasonsApi
         var admin = app.MapGroup("/api/admin").RequireAuthorization(p => p.RequireRole("admin"));
         if (corsPolicy is not null) admin.RequireCors(corsPolicy);
 
-        admin.MapPost("/seasons", async (NewSeasonRequest req, AppDbContext db, IDraftNotifier notifier, CancellationToken ct) =>
+        admin.MapPost("/seasons", async (
+            NewSeasonRequest req,
+            AppDbContext db,
+            IDraftNotifier notifier,
+            TeambuilderTiers teambuilderTiers,
+            CancellationToken ct) =>
         {
             var result = await Seasons.CreateNextAsync(db, req.Name, ct);
             if (result.Season is null) return Results.BadRequest(new { error = result.Error });
             await notifier.PlayersChangedAsync(ct);
+            teambuilderTiers.Request();
             return Results.Ok(result.Season);
         });
 
@@ -32,12 +38,14 @@ public static class SeasonsApi
             AppDbContext db,
             IConfiguration config,
             IDraftNotifier notifier,
+            TeambuilderTiers teambuilderTiers,
             CancellationToken ct) =>
         {
             var result = await Seasons.DeleteAsync(db, id, confirm, Seasons.BackupFolder(config), ct);
             if (!result.Found) return Results.NotFound();
             if (result.Error is not null) return Results.BadRequest(new { error = result.Error });
             await notifier.PlayersChangedAsync(ct);
+            teambuilderTiers.Request();
             return Results.Ok(new { backup = result.Backup });
         });
 

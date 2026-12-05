@@ -47,6 +47,7 @@ public class DraftLeagueFactory : WebApplicationFactory<Program>, IAsyncLifetime
             cfg.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Pokedex:SheetCsvUrl"] = "",
+                ["Teambuilder:TiersRefreshUrl"] = "",
                 // Lets the server-to-server /api/showdown/report path be exercised.
                 ["Showdown:ReportSecret"] = ReportSecret,
                 // Nor fill the sprite cache from Showdown's CDN at every boot.
