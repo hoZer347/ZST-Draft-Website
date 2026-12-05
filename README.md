@@ -189,6 +189,10 @@ each side gets 6 Pokemon, all 12 different species, drawn from every mon ever dr
 the one from the most recent season it was drafted in. Its set comes from the stored
 [team pastes](DATA_MODEL.md#team-pastes), nickname included, so a drafted mon nobody has a paste for is left out. Only C-tier mons
 may Terastallize (never megas or Shedinja, flagged `teraBarred` in the pool), and there is no Sleep Clause.
+Each set also carries who brought it and when, shown as "<trainer> S<season> W<week>" in italics
+under the name in that player's own mon tooltips: a set brought in several weeks shows one of them,
+picked at random each battle, and a set tied to no game shows nothing. The label rides only
+in the player's own `|request|`, so the opponent, spectators and the replay never see it.
 
 A forme a mon changes into mid-battle through a signature
 move (Keldeo-Resolute via Secret Sword) counts as the same pick as its base, so

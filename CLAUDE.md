@@ -36,6 +36,7 @@
 - After a `cd client && node build`, re-run `node scripts/patch-client-tiers.js` (league tiers, which `serve-client.js` also re-applies on start and whenever the site's tiers change), `node scripts/patch-client-tera.js` (the Tera Type control, which the teambuilder hides for any format whose id contains "champions") and `node scripts/patch-client-sprites.js` (the new megas' sprites and the icon sheet, also re-run when upstream redraws a mega).
 - The patch scripts are load-bearing: `serve-client.js` rewrites the shell so every script and stylesheet we have on disk is served from our copy instead of hotlinked from play.pokemonshowdown.com (`lib/client-shell.js`). Upstream's CDN is their live deploy and drifts from our pinned client: a newer `data/graphics.js` threw `eHTML is not defined` inside `new Battle()` so no battle room opened, and their CSS dropped the `.select.teamselect` rules our team buttons rely on.
 - `serve-client.js` also rewrites `js/oldclient/client-mainmenu.js` at serve time (format dropdown default and the remembered last format, `lib/client-format-default.js`); it logs an error and serves the stock file if a client update changes the code it patches.
+- The shell also gets `lib/client-origin-tooltip.js`, which wraps `BattleTooltips.prototype.showPokemonTooltip` to add the Random ZST origin line; it logs an error in the browser console if a client update drops that method.
 
 ## Verify on an isolated instance, never live :5211
 
