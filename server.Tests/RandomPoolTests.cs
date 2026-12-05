@@ -12,7 +12,8 @@ namespace DraftLeague.Web.Tests;
 /// <summary>
 /// The pool the Random ZST team generator draws from (/api/showdown/random-pool):
 /// every mon drafted in any season, tiered by its most recent season, and every
-/// stored team paste, newest season first. Random ZST games are practice games.
+/// stored team paste, newest season first, with who brought it and when. Random ZST games
+/// are practice games.
 /// </summary>
 public class RandomPoolTests : DraftScenarioBase
 {
@@ -78,9 +79,9 @@ public class RandomPoolTests : DraftScenarioBase
         return pick;
     }
 
-    private static Match Fixture(Season season, string? homeExport, string? awayExport) => new()
+    private static Match Fixture(Season season, string? homeExport, string? awayExport, int week = 1) => new()
     {
-        LeagueId = season.League.Id, Week = 1,
+        LeagueId = season.League.Id, Week = week,
         HomeTeamId = season.Home.Id, AwayTeamId = season.Away.Id,
         HomeTeamExport = homeExport, AwayTeamExport = awayExport,
     };
@@ -118,10 +119,90 @@ public class RandomPoolTests : DraftScenarioBase
     public async Task The_pool_carries_every_stored_paste_once_newest_season_first()
     {
         await SeedTwoSeasonsAsync();
-        var pastes = (await PoolAsync()).GetProperty("pastes").EnumerateArray().Select(p => p.GetString()).ToList();
+        var pastes = (await PoolAsync()).GetProperty("pastes").EnumerateArray().Select(p => Str(p, "export")).ToList();
 
         Assert.Equal(NewPaste, pastes[0]);
         Assert.Equal([OldPaste, GengarPaste, DiscordPaste], pastes.Skip(1).Order());
+    }
+
+    private async Task<Dictionary<string, List<string>>> OriginsAsync() =>
+        (await PoolAsync()).GetProperty("pastes").EnumerateArray().ToDictionary(
+            p => Str(p, "export")!,
+            p => p.GetProperty("origins").EnumerateArray()
+                .Select(o => $"{Str(o, "trainer")} S{o.GetProperty("season").GetInt32()} W{o.GetProperty("week").GetInt32()}")
+                .ToList());
+
+    private async Task<(int Old, int New)> SeasonNumbersAsync()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var numbers = await Seasons.NumbersAsync(db);
+        var ids = await db.Leagues.Where(l => l.Name == "Old Season" || l.Name == "New Season").ToDictionaryAsync(l => l.Name, l => l.Id);
+        return (numbers[ids["Old Season"]], numbers[ids["New Season"]]);
+    }
+
+    [Fact]
+    public async Task Each_paste_carries_who_brought_it_and_in_which_season_and_week()
+    {
+        await SeedTwoSeasonsAsync();
+        var (old, @new) = await SeasonNumbersAsync();
+        var origins = await OriginsAsync();
+
+        Assert.True(old < @new);
+        Assert.Equal([$"Alice S{old} W1"], origins[OldPaste]);
+        Assert.Equal([$"Bob S{old} W1"], origins[GengarPaste]);
+        Assert.Equal([$"Bob S{@new} W1"], origins[NewPaste]);
+        Assert.Empty(origins[DiscordPaste]);
+    }
+
+    [Fact]
+    public async Task Seasons_are_numbered_oldest_first()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var newer = await SeasonAsync(db, "Newer", NewSeasonStart);
+        var older = await SeasonAsync(db, "Older", OldSeasonStart);
+
+        var numbers = await Seasons.NumbersAsync(db);
+
+        Assert.Equal(numbers[older.League.Id] + 1, numbers[newer.League.Id]);
+        Assert.Equal(Enumerable.Range(1, numbers.Count), numbers.Values.Order());
+    }
+
+    [Fact]
+    public async Task A_paste_brought_to_several_weeks_lists_each_week_once_in_order()
+    {
+        await SeedTwoSeasonsAsync();
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var oldSeason = await db.Leagues.SingleAsync(l => l.Name == "Old Season");
+            var home = await db.Teams.SingleAsync(t => t.LeagueId == oldSeason.Id && t.CoachId == "alice");
+            var away = await db.Teams.SingleAsync(t => t.LeagueId == oldSeason.Id && t.CoachId == "bob");
+            foreach (var week in new[] { 5, 3, 3 })
+                db.Matches.Add(new Match { LeagueId = oldSeason.Id, Week = week, HomeTeamId = home.Id, AwayTeamId = away.Id, HomeTeamExport = OldPaste });
+            await db.SaveChangesAsync();
+            await TeamPasteStore.SyncBattleAsync(db, oldSeason.Id, CancellationToken.None);
+        }
+        var (old, _) = await SeasonNumbersAsync();
+
+        Assert.Equal([$"Alice S{old} W1", $"Alice S{old} W3", $"Alice S{old} W5"], (await OriginsAsync())[OldPaste]);
+    }
+
+    [Fact]
+    public async Task The_trainer_is_the_coach_s_current_name()
+    {
+        await SeedTwoSeasonsAsync();
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var renamed = await db.Teams.SingleAsync(t => t.League.Name == "New Season" && t.CoachId == "alice");
+            renamed.CoachName = "Alicia";
+            await db.SaveChangesAsync();
+        }
+        var (old, _) = await SeasonNumbersAsync();
+
+        Assert.Equal([$"Alicia S{old} W1"], (await OriginsAsync())[OldPaste]);
     }
 
     [Fact]

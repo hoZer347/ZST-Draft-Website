@@ -76,6 +76,13 @@ public static class Seasons
     public static Task<Draft?> CurrentDraftAsync(AppDbContext db, CancellationToken ct = default) =>
         db.Drafts.Where(d => d.LeagueId == IdsNewestFirst(db).First()).FirstOrDefaultAsync(ct);
 
+    /// <summary>Each league's season number: 1 for the oldest, counting up by CreatedAt, then Id.</summary>
+    public static async Task<Dictionary<int, int>> NumbersAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var oldestFirst = await db.Leagues.OrderBy(l => l.CreatedAt).ThenBy(l => l.Id).Select(l => l.Id).ToListAsync(ct);
+        return oldestFirst.Select((id, i) => (id, number: i + 1)).ToDictionary(x => x.id, x => x.number);
+    }
+
     /// <summary>Every season, current first, then older ones newest first.</summary>
     public static async Task<List<Season>> ListAsync(AppDbContext db, CancellationToken ct = default)
     {
