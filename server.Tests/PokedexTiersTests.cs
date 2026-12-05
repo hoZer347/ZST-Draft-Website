@@ -10,10 +10,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DraftLeague.Web.Tests;
 
 /// <summary>
-/// The admin tier editor. The site owns every mon's tier for the current season: the Sheet
-/// supplies the mon list and profiles, and its Tier column only seeds a season that has no
-/// pokédex yet. An edit moves the mon in or out of the draftable pool at once, never touches a
-/// past season, and leaves a drafted mon in the slot it was drafted into. Views that know the
+/// The admin tier editor. The site owns every mon's tier in each season: the Sheet supplies
+/// the mon list and profiles, and its Tier column only seeds a current season that has no
+/// pokédex yet. An edit applies to the season it names, moves the mon in or out of that
+/// season's pool at once, never touches another season, and leaves a drafted mon in the slot
+/// it was drafted into. Imported seasons are frozen. Views that know the
 /// season show the tier it has in that season; views without one show the most recent tier.
 /// </summary>
 public sealed class PokedexTiersTests : IAsyncLifetime
@@ -34,6 +35,8 @@ public sealed class PokedexTiersTests : IAsyncLifetime
     private const int LaprasHp = 130;
     private const int ChangedHp = 131;
     private const int GamesPlayed = 1;
+    private const int UnknownSeason = 999999;
+    private const string UntieredLabel = "Untiered";
     private static readonly TimeSpan PastSeasonAge = TimeSpan.FromDays(400);
 
     private readonly SheetFactory _factory = new();
@@ -113,10 +116,12 @@ public sealed class PokedexTiersTests : IAsyncLifetime
 
     private async Task<HttpClient> AdminAsync() => await _factory.SignedInAsAsync(Admin, admin: true);
 
-    private async Task<JsonElement[]> ListAsync()
+    private static string Season(int? season) => season is null ? "" : $"?season={season}";
+
+    private async Task<JsonElement[]> ListAsync(int? season = null)
     {
         var client = await AdminAsync();
-        return (await client.GetFromJsonAsync<JsonElement[]>("/api/admin/pokedex"))!;
+        return (await client.GetFromJsonAsync<JsonElement[]>($"/api/admin/pokedex{Season(season)}"))!;
     }
 
     private static JsonElement Row(
@@ -127,11 +132,12 @@ public sealed class PokedexTiersTests : IAsyncLifetime
     private async Task<HttpResponseMessage> SetTierAsync(
         string name,
         string tier,
-        HttpClient? client = null)
+        HttpClient? client = null,
+        int? season = null)
     {
-        var id = Row(await ListAsync(), name).GetProperty("id").GetInt32();
+        var id = Row(await ListAsync(season), name).GetProperty("id").GetInt32();
         client ??= await AdminAsync();
-        return await client.PutAsJsonAsync($"/api/admin/pokedex/{id}", new { tier });
+        return await client.PutAsJsonAsync($"/api/admin/pokedex/{id}{Season(season)}", new { tier });
     }
 
     private async Task<T> WithDbAsync<T>(Func<AppDbContext, Task<T>> read)
@@ -139,6 +145,9 @@ public sealed class PokedexTiersTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         return await read(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     }
+
+    private Task<int> ClearPastPokedexAsync() =>
+        WithDbAsync(db => db.Pokedex.Where(p => p.LeagueId == _pastId).ExecuteDeleteAsync());
 
     private Task<Dictionary<string, Tier>> PoolTiersAsync(int leagueId) =>
         WithDbAsync(db => db.Pokemon.Where(p => p.LeagueId == leagueId).ToDictionaryAsync(p => p.Name, p => p.Tier));
@@ -462,7 +471,35 @@ public sealed class PokedexTiersTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_past_seasons_pokedex_row_cannot_be_edited()
+    public async Task An_edit_in_a_past_season_changes_that_season_only()
+    {
+        await ClearPastPokedexAsync();
+        await ListAsync();
+        var currentDex = await PokedexTiersAsync(_currentId);
+        var res = await SetTierAsync(Lapras, UntieredLabel, season: _pastId);
+
+        res.EnsureSuccessStatusCode();
+        Assert.Equal(PokedexTier.Untiered, (await PokedexTiersAsync(_pastId))[Lapras]);
+        Assert.DoesNotContain(Lapras, (await PoolTiersAsync(_pastId)).Keys);
+        Assert.Equal(currentDex, await PokedexTiersAsync(_currentId));
+        Assert.Equal(Tier.B, (await PoolTiersAsync(_currentId))[Lapras]);
+    }
+
+    [Fact]
+    public async Task An_edit_in_a_past_season_shows_in_the_newer_seasons_tier_shifts()
+    {
+        await ClearPastPokedexAsync();
+        (await SetTierAsync(Lapras, UntieredLabel, season: _pastId)).EnsureSuccessStatusCode();
+
+        var shifts = (await GetAsync($"/api/tier-shifts?season={_currentId}")).GetProperty("shifts").EnumerateArray();
+        var lapras = shifts.Single(s => s.GetProperty("name").GetString() == Lapras);
+        Assert.Equal(TierShifts.Added, lapras.GetProperty("change").GetString());
+        var past = (await GetAsync($"/api/tier-shifts?season={_pastId}")).GetProperty("shifts").EnumerateArray();
+        Assert.DoesNotContain(past, s => s.GetProperty("name").GetString() == Lapras);
+    }
+
+    [Fact]
+    public async Task An_edit_naming_another_season_than_the_rows_is_refused()
     {
         var pastRow = await WithDbAsync(db => db.Pokedex.SingleAsync(p => p.LeagueId == _pastId && p.Name == Gengar));
         var client = await AdminAsync();
@@ -475,12 +512,62 @@ public sealed class PokedexTiersTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_listing_is_the_current_season_only()
+    public async Task The_listing_is_the_current_season_by_default()
     {
         var rows = await ListAsync();
         var currentIds = await WithDbAsync(db => db.Pokedex.Where(p => p.LeagueId == _currentId).Select(p => p.Id).ToListAsync());
 
         Assert.All(rows, r => Assert.Contains(r.GetProperty("id").GetInt32(), currentIds));
+    }
+
+    [Fact]
+    public async Task A_past_seasons_listing_is_its_own()
+    {
+        var rows = await ListAsync(_pastId);
+        var pastIds = await WithDbAsync(db => db.Pokedex.Where(p => p.LeagueId == _pastId).Select(p => p.Id).ToListAsync());
+
+        Assert.NotEmpty(rows);
+        Assert.All(rows, r => Assert.Contains(r.GetProperty("id").GetInt32(), pastIds));
+    }
+
+    [Fact]
+    public async Task A_past_season_without_a_pokedex_seeds_it_from_its_own_pool_never_the_sheet()
+    {
+        await ClearPastPokedexAsync();
+        var poolBefore = await PoolTiersAsync(_pastId);
+
+        var rows = await ListAsync(_pastId);
+
+        Assert.Equal(
+            poolBefore.Keys.Order(),
+            rows.Select(r => r.GetProperty("name").GetString()!).Order());
+        Assert.Equal("C", Row(rows, Lapras).GetProperty("tier").GetString());
+        Assert.Equal(poolBefore, await PoolTiersAsync(_pastId));
+    }
+
+    [Fact]
+    public async Task An_unknown_season_lists_nothing()
+    {
+        var client = await AdminAsync();
+
+        var res = await client.GetAsync($"/api/admin/pokedex?season={UnknownSeason}");
+
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_imported_past_season_lists_frozen_and_refuses_edits()
+    {
+        await ClearPastPokedexAsync();
+        await WithDbAsync(db => db.Leagues.Where(l => l.Id == _pastId).ExecuteUpdateAsync(s => s.SetProperty(l => l.Imported, true)));
+
+        var rows = await ListAsync(_pastId);
+        var res = await SetTierAsync(Lapras, "S", season: _pastId);
+
+        Assert.All(rows, r => Assert.True(r.GetProperty("frozen").GetBoolean()));
+        Assert.False(Row(await ListAsync(), Lapras).GetProperty("frozen").GetBoolean());
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        Assert.Equal(Tier.C, (await PoolTiersAsync(_pastId))[Lapras]);
     }
 
     [Fact]
