@@ -23,8 +23,10 @@ const path = require('path');
 const zlib = require('zlib');
 const { rewriteCdnAssets } = require('../lib/client-shell');
 const { startTierSync } = require('../lib/tier-sync');
+const { patchMainMenu } = require('../lib/client-format-default');
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
+const MAINMENU_FILE = path.join(ROOT, 'js', 'oldclient', 'client-mainmenu.js');
 const PORT = Number(process.env.PORT || 8791);
 // The Showdown server the client connects to on localhost. Unset keeps config.js's
 // default (:8787); an isolated test stack sets its own so it never touches live.
@@ -135,56 +137,36 @@ const AUTOLOGIN = `
 // LoginPopup's submit is an unnamed type="submit", so it is unaffected.
 const LOCK_IDENTITY = `<style>.ps-popup button[name="logout"], .ps-popup button[name="login"] { display: none !important; }</style>`;
 
-// Restrict the format pickers to the league's two formats and default the Battle!
-// button to ZST Season 4. The client parses the server's |formats| list into
-// window.BattleFormats, each entry carrying searchShow / challengeShow / tournamentShow
-// flags the format popups filter on. We wrap app.parseFormats so that after every
-// parse only the allowed ids keep those flags (everything else is hidden from the
-// Battle! / find-a-battle picker, the challenge picker, and tournaments), and the
-// main-menu search button is pointed at ZST (the stock default is a random battle,
-// which we've hidden). Both allowed formats (ZST + the "[Gen 9] Scrims" doubles
-// custom game) are defined in showdown-config/custom-formats.js; the self-hosted
+// Restrict the format pickers to the league's formats. The client parses the server's
+// |formats| list into window.BattleFormats, each entry carrying searchShow /
+// challengeShow / tournamentShow flags the format popups filter on. We wrap
+// app.parseFormats so that after every parse only the allowed ids keep those flags
+// (everything else is hidden from the Battle! / find-a-battle picker, the challenge
+// picker, and tournaments). Which allowed format a dropdown starts on is decided in
+// client-mainmenu.js itself (lib/client-format-default.js, applied in load()). The
+// allowed formats are defined in showdown-config/custom-formats.js; the self-hosted
 // client only surfaces our custom formats + random battles, so a built-in custom
 // game would never appear here. The teambuilder's own format list is unaffected.
 const FORMAT_ALLOW = ['gen9championsnatdexzstseason4', 'gen9championsnatdexscrims', 'gen9championsnatdexrandomzst'];
 // FORMAT_ALLOW as a { formatid: 1 } object literal, for the injected scripts.
 const FORMAT_ALLOW_SET = JSON.stringify(FORMAT_ALLOW.reduce((o, id) => (o[id] = 1, o), {}));
-const FORMAT_DEFAULT = 'gen9championsnatdexzstseason4';
 const FORMAT_FILTER = `<script>
 (function(){
   var ALLOW = ${FORMAT_ALLOW_SET};
-  var DEFAULT = ${JSON.stringify(FORMAT_DEFAULT)};
   function sanitize(){
     var BF = window.BattleFormats; if (!BF) return;
     for (var id in BF){ var f = BF[id]; if (!f) continue;
       var ok = !!ALLOW[id]; f.searchShow = ok; f.challengeShow = ok; f.tournamentShow = ok; }
   }
-  // Point the main-menu search (Battle!) format button at the default. renderFormats
-  // otherwise falls back to a random battle, which we've hidden; set the button's
-  // value and re-render so the label, team picker and the search all use ZST.
-  function setDefault(){
-    var mm = window.app && app.rooms && app.rooms[''];
-    if (!mm || mm.__zstDefaulted || !window.BattleFormats || !BattleFormats[DEFAULT]) return false;
-    var $btns = mm.$ ? mm.$('button[name=format]') : null;
-    if (!$btns || !$btns.length) return false;
-    mm.curFormat = DEFAULT;
-    $btns.each(function(i, el){ el.value = DEFAULT; });
-    if (mm.updateFormats) mm.updateFormats();
-    mm.__zstDefaulted = true;
-    return true;
-  }
   function hook(){
     if (!window.app || typeof app.parseFormats !== 'function') return false;
     if (!app.__zstFormatFilter){
       var orig = app.parseFormats;
-      app.parseFormats = function(){ var r = orig.apply(this, arguments); sanitize(); try { setDefault(); } catch(e){} return r; };
+      app.parseFormats = function(){ var r = orig.apply(this, arguments); sanitize(); return r; };
       app.__zstFormatFilter = true;
     }
     sanitize(); // formats may already have been parsed before we hooked
-    var done = false; try { done = setDefault(); } catch(e){}
-    // Keep polling until the main-menu button has actually been defaulted (the room
-    // may render after the first parse); the wrap above handles any later re-parse.
-    return !!(window.app && app.rooms && app.rooms[''] && app.rooms[''].__zstDefaulted);
+    return true;
   }
   var iv = setInterval(function(){ if (hook()) clearInterval(iv); }, 150);
   setTimeout(function(){ clearInterval(iv); }, 30000);
@@ -562,6 +544,13 @@ function load(file) {
     });
     html = rewriteCdnAssets(html, (p) => fs.existsSync(path.join(ROOT, p)));
     raw = Buffer.from(html, 'utf8');
+  }
+  if (file === MAINMENU_FILE) {
+    const { text, missing } = patchMainMenu(raw.toString('utf8'));
+    if (missing.length)
+      console.error(`[serve-client] client-mainmenu.js changed upstream: could not patch ${missing.join(', ')}; serving it unpatched, so format dropdowns start on Random Battle.`);
+    else
+      raw = Buffer.from(text, 'utf8');
   }
   const gz = COMPRESSIBLE.has(ext) ? zlib.gzipSync(raw, { level: 6 }) : null;
   const entry = { mtimeMs: stat.mtimeMs, raw, gz, ext };
