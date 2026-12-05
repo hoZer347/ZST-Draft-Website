@@ -24,12 +24,20 @@
   const LOCKED_WHEN_DRAFTED = ['X', 'Z', UNTIERED];
   const POOL_TIERS = ['S', 'A', 'B', 'C'];
 
-  const normalise = (text) => String(text ?? '').trim().toLowerCase();
+  // A name or search entry folded for matching: lowercase letters and digits only,
+  // so case, accents, spaces and punctuation never decide a match.
+  function tiersSearchKey(text) {
+    return String(text ?? '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
 
-  // Whether a lowercased name matches a search box value (blank matches all).
-  function tiersMatches(lowerName, query) {
-    const q = normalise(query);
-    return q === '' || lowerName.includes(q);
+  // The comma separated entries of a search box value, folded, with empty ones dropped.
+  function tiersSearchTerms(query) {
+    return String(query ?? '').split(',').map(tiersSearchKey).filter((t) => t !== '');
+  }
+
+  // Whether a folded name contains any of the terms (no terms matches all).
+  function tiersMatches(key, terms) {
+    return terms.length === 0 || terms.some((t) => key.includes(t));
   }
 
   // The tier-entry row class: only S/A/B/C are coloured, every other tier is neutral.
@@ -42,5 +50,5 @@
     return !!mon.drafted && LOCKED_WHEN_DRAFTED.includes(tier);
   }
 
-  return { UNTIERED, TIER_CHOICES, LOCKED_WHEN_DRAFTED, POOL_TIERS, tiersMatches, tiersRowClass, tiersChoiceDisabled };
+  return { UNTIERED, TIER_CHOICES, LOCKED_WHEN_DRAFTED, POOL_TIERS, tiersSearchKey, tiersSearchTerms, tiersMatches, tiersRowClass, tiersChoiceDisabled };
 });

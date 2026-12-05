@@ -129,6 +129,19 @@ test('search filters by name as you type, without rebuilding rows', async () => 
   assert.deepEqual(rows(view), before);
 });
 
+test('comma separated entries list a mon matching any of them', async () => {
+  const view = await tiersPage();
+
+  await search(view, 'mew, LAP');
+  assert.deepEqual(visible(view), ['Lapras', 'Mewtwo']);
+  await search(view, 'm-dark,');
+  assert.deepEqual(visible(view), ['M-Darkrai']);
+  await search(view, 'mdark ,, zzz');
+  assert.deepEqual(visible(view), ['M-Darkrai']);
+  await search(view, ' , ');
+  assert.deepEqual(visible(view), ['Gengar', 'Lapras', 'M-Darkrai', 'Mewtwo']);
+});
+
 test('choosing a tier saves it and repaints the row', async () => {
   const view = await tiersPage();
 

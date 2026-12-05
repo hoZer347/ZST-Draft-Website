@@ -2414,7 +2414,7 @@ function showView(name) {
 // Admin-only: every mon in the current season's pokedex with its tier and a
 // segmented control to change it. Rows are built once; search toggles `hidden`.
 
-let tiersRows = null; // Map of pokedex id → { li, mon, name, buttons, busy }
+let tiersRows = null; // Map of pokedex id → { li, mon, key, buttons, busy }
 
 function canEditTiers() {
   return !!Auth.user()?.isAdmin && !Auth.impersonator() && !Auth.isVisitor();
@@ -2459,7 +2459,7 @@ function tiersBuildRow(mon) {
     seg.append(b);
   }
   li.append(img, name, seg);
-  const row = { li, mon, name: mon.name.toLowerCase(), buttons, busy: false };
+  const row = { li, mon, key: tiersSearchKey(mon.name), buttons, busy: false };
   tiersPaint(row);
   return row;
 }
@@ -2482,8 +2482,8 @@ async function ensureTiers() {
 
 function tiersFilter() {
   if (tiersRows == null) return;
-  const q = el.tiersSearch.value;
-  for (const r of tiersRows.values()) r.li.hidden = !tiersMatches(r.name, q);
+  const terms = tiersSearchTerms(el.tiersSearch.value);
+  for (const r of tiersRows.values()) r.li.hidden = !tiersMatches(r.key, terms);
 }
 
 async function tiersChoose(row, tier) {
