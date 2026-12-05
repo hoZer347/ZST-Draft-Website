@@ -90,10 +90,10 @@ public static class DraftStats
             recentTiers.TryGetValue(name, out var recent) ? recent.ToString() : seasonTier;
 
         // Every drafted mon (name -> its sprite, tier, dex, who drafted it, where it
-        // went in the draft, and that coach's id for the "mine" flag). A later season's pick wins.
-        var drafted = new Dictionary<string, (string? Sprite, string Tier, int Dex, string? Trainer, Position PickPos, string CoachId)>(cmp);
+        // went in the draft, and that coach and season, for the "mine" flag and the coach link). A later season's pick wins.
+        var drafted = new Dictionary<string, (string? Sprite, string Tier, int Dex, string? Trainer, Position PickPos, string CoachId, int LeagueId)>(cmp);
         foreach (var (pos, p) in picks)
-            if (!string.IsNullOrEmpty(p.Name)) drafted[p.Name] = (p.Sprite, p.Tier, p.DexNumber, p.Trainer, pos, p.CoachId);
+            if (!string.IsNullOrEmpty(p.Name)) drafted[p.Name] = (p.Sprite, p.Tier, p.DexNumber, p.Trainer, pos, p.CoachId, p.LeagueId);
 
         bool Mine(string coachId) => myId is not null && coachId == myId;
 
@@ -167,7 +167,7 @@ public static class DraftStats
             .Select(x =>
             {
                 var d = drafted[x.Name];
-                return new { name = x.Name, sprite = d.Sprite, dexNumber = d.Dex, tier = TierShown(x.Name, d.Tier), trainer = d.Trainer, mine = Mine(d.CoachId), times = x.Times };
+                return new { name = x.Name, sprite = d.Sprite, dexNumber = d.Dex, tier = TierShown(x.Name, d.Tier), trainer = d.Trainer, coachId = d.CoachId, leagueId = d.LeagueId, mine = Mine(d.CoachId), times = x.Times };
             })
             .ToList();
 
@@ -181,7 +181,7 @@ public static class DraftStats
             {
                 var m = MetaOf(r.Key);
                 var isDrafted = drafted.TryGetValue(r.Key, out var dd);
-                return new { name = r.Key, sprite = m.Sprite, dexNumber = m.Dex, tier = m.Tier, trainer = isDrafted ? dd.Trainer : null, rejections = r.Value, drafted = isDrafted, mine = isDrafted && Mine(dd.CoachId) };
+                return new { name = r.Key, sprite = m.Sprite, dexNumber = m.Dex, tier = m.Tier, trainer = isDrafted ? dd.Trainer : null, coachId = isDrafted ? dd.CoachId : null, leagueId = isDrafted ? dd.LeagueId : (int?)null, rejections = r.Value, drafted = isDrafted, mine = isDrafted && Mine(dd.CoachId) };
             })
             .ToList();
 
@@ -189,11 +189,11 @@ public static class DraftStats
         // A mon's count is its rejections only from seasons in which it was drafted.
         // Ties break on how LATE they were finally taken (latest pick first).
         var putMeInCoach = drafted
-            .Select(d => new { Name = d.Key, d.Value.Sprite, d.Value.Tier, d.Value.Dex, d.Value.Trainer, d.Value.PickPos, d.Value.CoachId, Rej = RejectionsWhenDrafted(d.Key) })
+            .Select(d => new { Name = d.Key, d.Value.Sprite, d.Value.Tier, d.Value.Dex, d.Value.Trainer, d.Value.PickPos, d.Value.CoachId, d.Value.LeagueId, Rej = RejectionsWhenDrafted(d.Key) })
             .Where(x => x.Rej > 0)
             .OrderByDescending(x => x.Rej).ThenByDescending(x => x.PickPos).ThenBy(x => x.Name, cmp)
             .Take(MaxListed)
-            .Select(x => new { name = x.Name, sprite = x.Sprite, dexNumber = x.Dex, tier = TierShown(x.Name, x.Tier), trainer = x.Trainer, rejections = x.Rej, mine = Mine(x.CoachId) })
+            .Select(x => new { name = x.Name, sprite = x.Sprite, dexNumber = x.Dex, tier = TierShown(x.Name, x.Tier), trainer = x.Trainer, coachId = x.CoachId, leagueId = x.LeagueId, rejections = x.Rej, mine = Mine(x.CoachId) })
             .ToList();
 
         // Undraftables: pool mons that never appeared in a single offer, not
@@ -210,7 +210,7 @@ public static class DraftStats
             .GroupBy(p => p.Name, cmp)
             .Select(g => g.OrderByDescending(p => RankOf(p.LeagueId)).First())
             .OrderBy(p => recentTiers.TryGetValue(p.Name, out var recent) ? recent : p.Tier).ThenBy(p => p.Name, StringComparer.Ordinal)
-            .Select(p => new { name = p.Name, sprite = p.Sprite, dexNumber = p.DexNumber, tier = TierShown(p.Name, p.Tier.ToString()), trainer = (string?)null })
+            .Select(p => new { name = p.Name, sprite = p.Sprite, dexNumber = p.DexNumber, tier = TierShown(p.Name, p.Tier.ToString()), trainer = (string?)null, coachId = (string?)null, leagueId = (int?)null })
             .ToList();
 
         var teraMostPicked = teraPicked

@@ -8,7 +8,7 @@ namespace DraftLeague.Web.Services;
 public record PowerRow(
     string PlayerId, string Name, string? AvatarUrl,
     int Wins, int Losses, int Draws, int Seasons, int StandingsRank,
-    double? WinPct, double? OppWinPct, double? OppOppWinPct, double? Power);
+    double? WinPct, double? OppWinPct, double? OppOppWinPct, double? Power, int? LeagueId = null);
 
 public static class PowerRankings
 {
@@ -53,7 +53,7 @@ public static class PowerRankings
         var seasonOrder = (await Seasons.IdsNewestFirst(db).ToListAsync(ct))
             .Select((id, i) => (id, i))
             .ToDictionary(x => x.id, x => x.i);
-        var teamNames = (await db.Teams
+        var newestTeams = (await db.Teams
                 .Where(t => ids.Contains(t.CoachId))
                 .Select(t => new { t.CoachId, t.CoachName, t.LeagueId, t.Id })
                 .ToListAsync(ct))
@@ -62,7 +62,7 @@ public static class PowerRankings
                 g => g.Key,
                 g => g.OrderBy(t => seasonOrder.GetValueOrDefault(t.LeagueId, int.MaxValue))
                     .ThenByDescending(t => t.Id)
-                    .First().CoachName);
+                    .First());
 
         var showdownNames = played
             .SelectMany(m => new[]
@@ -82,12 +82,14 @@ public static class PowerRankings
             id => id,
             id => users.TryGetValue(id, out var u)
                 ? u.Username
-                : teamNames.GetValueOrDefault(id) ?? showdownNames.GetValueOrDefault(id) ?? id);
+                : newestTeams.GetValueOrDefault(id)?.CoachName ?? showdownNames.GetValueOrDefault(id) ?? id);
         var rows = Rank(games, names);
         return rows
-            .Select(r => users.TryGetValue(r.PlayerId, out var u)
-                ? r with { AvatarUrl = AuthApi.AvatarUrl(r.PlayerId, u.AvatarHash) }
-                : r)
+            .Select(r => r with
+            {
+                AvatarUrl = users.TryGetValue(r.PlayerId, out var u) ? AuthApi.AvatarUrl(r.PlayerId, u.AvatarHash) : r.AvatarUrl,
+                LeagueId = newestTeams.GetValueOrDefault(r.PlayerId)?.LeagueId,
+            })
             .ToList();
     }
 

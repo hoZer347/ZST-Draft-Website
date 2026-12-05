@@ -154,6 +154,7 @@ public static class ScheduleApi
             // Teams are shown by their coach's username / dummy name, the league
             // doesn't use separate team names.
             var teamName = teams.ToDictionary(t => t.Id, t => t.CoachName);
+            var teamCoach = teams.ToDictionary(t => t.Id, t => t.CoachId);
 
             // Each coach's Discord avatar, for the outer edge of their match-card side.
             var teamAvatar = await TeamAvatarsAsync(db, teams.Select(t => (t.Id, t.CoachId)), ct);
@@ -209,8 +210,10 @@ public static class ScheduleApi
                     round = m.PlayoffRound is int r ? Playoffs.RoundName(r, playoffRounds) : null,
                     game = gameNumbers.TryGetValue(m.Id, out var n) ? n : (int?)null,
                     m.HomeTeamId, homeName = teamName.GetValueOrDefault(m.HomeTeamId, $"Team {m.HomeTeamId}"),
+                    homeCoachId = teamCoach.GetValueOrDefault(m.HomeTeamId),
                     homeAvatar = teamAvatar.GetValueOrDefault(m.HomeTeamId),
                     m.AwayTeamId, awayName = teamName.GetValueOrDefault(m.AwayTeamId, $"Team {m.AwayTeamId}"),
+                    awayCoachId = teamCoach.GetValueOrDefault(m.AwayTeamId),
                     awayAvatar = teamAvatar.GetValueOrDefault(m.AwayTeamId),
                     m.result, m.HomeScore, m.AwayScore, m.ReplayUrl,
                     m.hasPaste, m.hasHomePaste, m.hasAwayPaste,
@@ -450,6 +453,7 @@ public static class ScheduleApi
                     tier = s.Tier,
                     tera = s.Tera,
                     trainer = s.Trainer,
+                    coachId = s.CoachId,
                     activeTurns = s.ActiveTurns,
                     teamTurns = s.TeamTurns,
                     k = s.K,
@@ -504,21 +508,21 @@ public static class ScheduleApi
                 .Select(m => new { m, value = m.teamTurns > 0 ? (double)m.activeTurns / m.teamTurns : 0.0 })
                 .OrderByDescending(x => x.value).ThenByDescending(x => x.m.activeTurns).ThenBy(x => x.m.pokemon)
                 .Take(5)
-                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera, value = (double?)x.value })
+                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.coachId, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera, value = (double?)x.value })
                 .ToList();
 
             var plusMinus = mons
                 .Select(m => new { m, value = m.k - m.d })
                 .OrderByDescending(x => x.value).ThenByDescending(x => x.m.k).ThenBy(x => x.m.pokemon)
                 .Take(5)
-                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera, value = (double?)x.value })
+                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.coachId, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera, value = (double?)x.value })
                 .ToList();
 
             var healing = mons
                 .Select(m => new { m, value = m.heal })
                 .OrderByDescending(x => x.value).ThenBy(x => x.m.pokemon)
                 .Take(5)
-                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera, value = (double?)x.value })
+                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.coachId, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera, value = (double?)x.value })
                 .ToList();
 
             // Damage ratio = (dealt + 1) / (taken + 1), matching the Stats tab. The +1
@@ -529,7 +533,7 @@ public static class ScheduleApi
                 .Select(m => new { m, ratio = (m.dealt + 1) / (m.taken + 1) })
                 .OrderByDescending(x => x.ratio).ThenByDescending(x => x.m.dealt).ThenBy(x => x.m.pokemon)
                 .Take(5)
-                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera,
+                .Select(x => new { x.m.pokemon, x.m.trainer, x.m.coachId, x.m.teamId, x.m.sprite, x.m.dex, x.m.tier, x.m.tera,
                     value = (double?)x.ratio })
                 .ToList();
 

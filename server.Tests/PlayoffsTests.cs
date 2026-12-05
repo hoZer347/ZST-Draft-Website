@@ -446,6 +446,7 @@ public class PlayoffsTests : IAsyncLifetime
         var topBye = rounds[0].GetProperty("slots")[0];
         Assert.True(topBye.GetProperty("bye").GetBoolean());
         Assert.Equal("T1", topBye.GetProperty("home").GetProperty("name").GetString());
+        Assert.Equal("coach-1", topBye.GetProperty("home").GetProperty("coachId").GetString());
         Assert.Empty(topBye.GetProperty("games").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, topBye.GetProperty("winnerTeamId").ValueKind);
 

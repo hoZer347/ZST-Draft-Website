@@ -40,8 +40,9 @@ public class PoolTests : DraftScenarioBase
         // Who's on the clock, and their coach name, then make one pick.
         var s = await StateAsync(admin, draftId);
         var onClock = Int(s, "onClockTeamId");
-        var coachName = s.GetProperty("teams").EnumerateArray()
-            .First(t => Int(t, "id") == onClock).GetProperty("coachName").GetString();
+        var onClockTeam = s.GetProperty("teams").EnumerateArray().First(t => Int(t, "id") == onClock);
+        var coachName = onClockTeam.GetProperty("coachName").GetString();
+        var coachId = onClockTeam.GetProperty("coachId").GetString();
         var pickedId = await PickOnceAsync(admin, draftId, byTeam);
 
         var pool = await admin.GetFromJsonAsync<JsonElement>("/api/pool");
@@ -50,9 +51,10 @@ public class PoolTests : DraftScenarioBase
         Assert.True(mon.GetProperty("drafted").GetBoolean());
         Assert.Equal(onClock, mon.GetProperty("ownerTeamId").GetInt32());
         Assert.Equal(coachName, mon.GetProperty("owner").GetString());
+        Assert.Equal(coachId, mon.GetProperty("ownerCoachId").GetString());
 
         // Everything else stays unowned.
         Assert.All(pool.EnumerateArray().Where(m => Int(m, "id") != pickedId),
-            m => Assert.Equal(JsonValueKind.Null, m.GetProperty("owner").ValueKind));
+            m => Assert.Equal((JsonValueKind.Null, JsonValueKind.Null), (m.GetProperty("owner").ValueKind, m.GetProperty("ownerCoachId").ValueKind)));
     }
 }

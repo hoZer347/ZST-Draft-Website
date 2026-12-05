@@ -205,6 +205,7 @@ public class ScoreboardTests : IAsyncLifetime
         var topPres = leaders.GetProperty("presence").EnumerateArray().First();
         Assert.Equal(0.90, topPres.GetProperty("value").GetDouble(), 3);
         Assert.Equal("Solo", topPres.GetProperty("trainer").GetString()); // trainer travels with the mon
+        Assert.Equal("Solo", topPres.GetProperty("coachId").GetString());
 
         // The +1 smoothing gives a finite ratio even when a mon took no damage.
         var ratios = leaders.GetProperty("damageRatio").EnumerateArray().ToList();

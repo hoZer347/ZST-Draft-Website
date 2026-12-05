@@ -27,6 +27,7 @@ public class DraftSpeedStatsTests : IAsyncLifetime
     private readonly DraftLeagueFactory _factory = new();
     private int _pastId;
     private int _emptyId;
+    private int _currentId;
 
     public async Task InitializeAsync()
     {
@@ -39,7 +40,7 @@ public class DraftSpeedStatsTests : IAsyncLifetime
         var current = new League { Name = "Current", OwnerId = "owner" };
         db.Leagues.AddRange(empty, past, current);
         await db.SaveChangesAsync();
-        (_emptyId, _pastId) = (empty.Id, past.Id);
+        (_emptyId, _pastId, _currentId) = (empty.Id, past.Id, current.Id);
 
         var me = new Team { LeagueId = current.Id, Name = MyName, CoachName = MyName, CoachId = Me };
         var fast = new Team { LeagueId = current.Id, Name = FastName, CoachName = FastName, CoachId = Fast };
@@ -131,4 +132,20 @@ public class DraftSpeedStatsTests : IAsyncLifetime
             [new Row(FastName, 1, 30, false), new Row(MyName, 2, 90, true), new Row(SlowName, 3, 3600, false)],
             drafters);
     }
+
+    [Fact]
+    public async Task Each_drafter_carries_the_coach_and_season_of_the_name_shown()
+    {
+        var client = await _factory.SignedInAsAsync(Me);
+        var all = await client.GetFromJsonAsync<JsonElement>($"/api/draft-stats?season={AllSeasons}");
+        var past = await client.GetFromJsonAsync<JsonElement>($"/api/draft-stats?season={_pastId}");
+
+        Assert.Equal([(Fast, _currentId), (Me, _currentId), (Slow, _currentId)], Links(all));
+        Assert.Equal([(Slow, _pastId)], Links(past));
+    }
+
+    private static List<(string CoachId, int LeagueId)> Links(JsonElement stats) =>
+        stats.GetProperty("drafters").EnumerateArray()
+            .Select(d => (d.GetProperty("coachId").GetString()!, d.GetProperty("leagueId").GetInt32()))
+            .ToList();
 }

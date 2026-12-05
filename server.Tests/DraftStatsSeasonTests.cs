@@ -145,6 +145,23 @@ public class DraftStatsSeasonTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_drafted_row_carries_its_drafters_coach_and_season_and_an_undrafted_one_neither()
+    {
+        var past = await StatsAsync($"?season={_pastId}");
+        var all = await StatsAsync($"?season={AllSeasons}");
+
+        var pastPikachu = Row(past, "instantPicks", "Pikachu");
+        Assert.Equal("old-coach", pastPikachu.GetProperty("coachId").GetString());
+        Assert.Equal(_pastId, pastPikachu.GetProperty("leagueId").GetInt32());
+        var latestPikachu = Row(all, "instantPicks", "Pikachu");
+        Assert.Equal(Me, latestPikachu.GetProperty("coachId").GetString());
+        Assert.Equal(_currentId, latestPikachu.GetProperty("leagueId").GetInt32());
+        var abra = Row(all, "undraftables", "Abra");
+        Assert.Equal(JsonValueKind.Null, abra.GetProperty("coachId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, abra.GetProperty("leagueId").ValueKind);
+    }
+
+    [Fact]
     public async Task The_league_route_gives_the_same_answer_as_its_season()
     {
         var client = await _factory.SignedInAsAsync(Me);

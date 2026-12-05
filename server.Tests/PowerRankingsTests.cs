@@ -101,6 +101,7 @@ public class PowerRankingsTests : IAsyncLifetime
     {
         const string vet = "vet", old = "old", rookie = "rookie", sub = "sub";
         const string vetAccountName = "Veteran";
+        int currentId;
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -112,6 +113,7 @@ public class PowerRankingsTests : IAsyncLifetime
             };
             db.Leagues.AddRange(current, past);
             await db.SaveChangesAsync();
+            currentId = current.Id;
 
             Team Coach(League league, string id, string name) =>
                 new() { LeagueId = league.Id, Name = name, CoachName = name, CoachId = id };
@@ -145,6 +147,8 @@ public class PowerRankingsTests : IAsyncLifetime
         var rows = body.GetProperty("rankings").EnumerateArray().ToList();
         Assert.Equal([vet, old, rookie, sub], rows.Select(r => r.GetProperty("coachId").GetString()));
         Assert.Equal([vetAccountName, "old now", rookie, sub], rows.Select(r => r.GetProperty("trainer").GetString()));
+        Assert.Equal([currentId, currentId, currentId, null],
+            rows.Select(r => r.GetProperty("leagueId").ValueKind == JsonValueKind.Null ? (int?)null : r.GetProperty("leagueId").GetInt32()));
         Assert.Equal([(2, 0), (1, 1), (0, 1), (0, 1)],
             rows.Select(r => (r.GetProperty("wins").GetInt32(), r.GetProperty("losses").GetInt32())));
         Assert.Equal([2, 1, 1, 1], rows.Select(r => r.GetProperty("seasons").GetInt32()));

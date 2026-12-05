@@ -45,7 +45,7 @@ public static class RerollApi
             {
                 // Before the round, the seeds as they would stand now.
                 entries = RerollEngine.Seeds(await Standings.RankAsync(db, leagueId, ct), reroll)
-                    .Select((t, i) => (object)new { seed = i + 1, t.TeamId, coach = t.CoachName, done = false })
+                    .Select((t, i) => (object)new { seed = i + 1, t.TeamId, coach = t.CoachName, coachId = t.CoachId, done = false })
                     .ToArray();
             }
             else
@@ -54,7 +54,7 @@ public static class RerollApi
                     .Select(e => state == RerollState.Complete || e.TeamId == myTeamId
                         ? (object)new
                         {
-                            e.Seed, e.TeamId, coach = e.Team.CoachName, done = e.Decision != RerollDecision.Pending,
+                            e.Seed, e.TeamId, coach = e.Team.CoachName, coachId = e.Team.CoachId, done = e.Decision != RerollDecision.Pending,
                             tier = e.Tier?.ToString(), decision = e.Decision.ToString(),
                             offered = e.Offered.OrderBy(o => o.Id).Select(o => new
                             {
@@ -69,7 +69,7 @@ public static class RerollApi
                                 }
                                 : null,
                         }
-                        : new { e.Seed, e.TeamId, coach = e.Team.CoachName, done = e.Decision != RerollDecision.Pending })
+                        : new { e.Seed, e.TeamId, coach = e.Team.CoachName, coachId = e.Team.CoachId, done = e.Decision != RerollDecision.Pending })
                     .ToArray();
             }
 

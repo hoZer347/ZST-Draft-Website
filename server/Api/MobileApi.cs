@@ -152,6 +152,7 @@ public static class MobileApi
                     // Who holds it, for the tier list. Null while still in the pool.
                     ownerTeamId = p.DraftedByTeamId,
                     owner = p.DraftedByTeam == null ? null : p.DraftedByTeam.CoachName,
+                    ownerCoachId = p.DraftedByTeam == null ? null : p.DraftedByTeam.CoachId,
                 })
                 .ToListAsync(ct);
             return Results.Ok(pool);
@@ -276,6 +277,7 @@ public static class MobileApi
                 teamId = r.TeamId,
                 mine = r.Mine,
                 trainer = r.Trainer,
+                coachId = r.CoachId,
                 team = r.Team,
                 seasonId = r.LeagueId,
                 season = r.LeagueName,

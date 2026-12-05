@@ -43,6 +43,23 @@ public class ScheduleTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task Each_match_names_both_sides_coaches()
+    {
+        var (admin, draftId, _) = await StartWithAsync("coach-1", "coach-2", "coach-3", "coach-4");
+        var state = await StateAsync(admin, draftId);
+        var coachOf = state.GetProperty("teams").EnumerateArray()
+            .ToDictionary(t => Int(t, "id"), t => t.GetProperty("coachId").GetString());
+
+        var sched = await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{LeagueId(state)}/schedule");
+
+        Assert.All(sched.GetProperty("matches").EnumerateArray(), m =>
+        {
+            Assert.Equal(coachOf[Int(m, "homeTeamId")], m.GetProperty("homeCoachId").GetString());
+            Assert.Equal(coachOf[Int(m, "awayTeamId")], m.GetProperty("awayCoachId").GetString());
+        });
+    }
+
+    [Fact]
     public async Task Even_roster_is_one_full_round_robin_no_repeats_no_byes()
     {
         // 4 players → 3 weeks (4 - 1), every pair exactly once, everyone plays every week.

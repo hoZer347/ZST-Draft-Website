@@ -12,7 +12,7 @@ namespace DraftLeague.Web.Services;
 /// </summary>
 public static class DraftSpeed
 {
-    public sealed record Drafter(string Name, string? AvatarUrl, bool Mine, int Turns, double MedianSeconds);
+    public sealed record Drafter(string CoachId, int LeagueId, string Name, string? AvatarUrl, bool Mine, int Turns, double MedianSeconds);
 
     private sealed record Turn(int DraftId, int PicksBefore, bool IsPick, DateTimeOffset MadeAt, int Id, DateTimeOffset? StartedAt, string CoachId);
 
@@ -57,11 +57,11 @@ public static class DraftSpeed
                 .Select(t => new { t.CoachId, t.CoachName, t.League.CreatedAt, t.LeagueId })
                 .ToListAsync(ct))
             .GroupBy(t => t.CoachId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.LeagueId).First().CoachName);
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.LeagueId).First());
 
         var avatars = await ScheduleApi.CoachAvatarsAsync(db, seconds.Keys, ct);
         return seconds
-            .Select(s => new Drafter(names[s.Key], avatars[s.Key], myId is not null && s.Key == myId, s.Value.Count, Median(s.Value)))
+            .Select(s => new Drafter(s.Key, names[s.Key].LeagueId, names[s.Key].CoachName, avatars[s.Key], myId is not null && s.Key == myId, s.Value.Count, Median(s.Value)))
             .OrderBy(d => d.MedianSeconds)
             .ThenByDescending(d => d.Turns)
             .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)

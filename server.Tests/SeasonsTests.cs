@@ -164,6 +164,7 @@ public class SeasonsTests : DraftScenarioBase
         Assert.Equal((currentId, 1, 1, 1, LogTurns), (Int(latest, "seasonId"), Int(latest, "gp"), Int(latest, "k"), Int(latest, "w"), Int(latest, "teamTurns")));
         Assert.Equal(("S", $"Alice {NewSeason}"), (Str(latest, "tier"), Str(latest, "team")));
         Assert.All(pikachus.Values, row => Assert.True(row.GetProperty("mine").GetBoolean()));
+        Assert.All(pikachus.Values, row => Assert.Equal(Coach, Str(row, "coachId")));
     }
 
     [Fact]

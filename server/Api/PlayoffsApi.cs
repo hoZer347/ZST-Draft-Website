@@ -52,6 +52,7 @@ public static class PlayoffsApi
                 seed = e.Seed,
                 teamId = e.TeamId,
                 name = teams[e.TeamId].CoachName,
+                coachId = teams[e.TeamId].CoachId,
                 avatar = avatars[e.TeamId],
             };
 

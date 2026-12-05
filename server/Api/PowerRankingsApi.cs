@@ -21,6 +21,7 @@ public static class PowerRankingsApi
                 rankings = ranked.Select(r => new
                 {
                     coachId = r.PlayerId,
+                    leagueId = r.LeagueId,
                     trainer = r.Name,
                     avatarUrl = r.AvatarUrl,
                     wins = r.Wins,

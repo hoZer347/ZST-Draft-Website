@@ -152,6 +152,7 @@ public class RerollTests : DraftScenarioBase
         var before = await GetAsync(viewer, s);
         Assert.Equal("NotStarted", Str(before, "state"));
         Assert.Equal(RerollEngine.Slots, before.GetProperty("entries").GetArrayLength());
+        Assert.All(before.GetProperty("entries").EnumerateArray(), e => Assert.Equal(Str(e, "coach"), Str(e, "coachId")));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync($"/api/admin/leagues/{s.LeagueId}/reroll/start", null)).StatusCode);
         await StartAsync(s);
@@ -161,6 +162,7 @@ public class RerollTests : DraftScenarioBase
         var entries = state.GetProperty("entries").EnumerateArray().ToList();
         Assert.Equal(Enumerable.Range(1, RerollEngine.Slots).Select(i => $"c{i}"), entries.Select(e => Str(e, "coach")));
         Assert.Equal(Enumerable.Range(1, RerollEngine.Slots), entries.Select(e => Int(e, "seed")));
+        Assert.All(entries, e => Assert.Equal(Str(e, "coach"), Str(e, "coachId")));
 
         var outsider = await Factory.SignedInAsAsync("c9");
         Assert.Equal(HttpStatusCode.BadRequest, (await OfferAsync(outsider, s, "c9", "c9-B")).StatusCode);
@@ -211,6 +213,7 @@ public class RerollTests : DraftScenarioBase
         Assert.Equal("Complete", Str(state, "state"));
         var c1 = Entry(state, s.TeamIds["c1"]);
         Assert.Equal("Accepted", Str(c1, "decision"));
+        Assert.Equal("c1", Str(c1, "coachId"));
         Assert.Equal("c1-B", Str(c1.GetProperty("dropped"), "name"));
         Assert.Single(c1.GetProperty("offered").EnumerateArray(), o => o.GetProperty("chosen").GetBoolean());
         Assert.Equal("Rejected", Str(Entry(state, s.TeamIds["c2"]), "decision"));
