@@ -369,6 +369,26 @@ public class SeasonImportTests : IAsyncLifetime
             await db.PlayoffStats.Where(s => s.Pick.Team.LeagueId == league.Id).SumAsync(s => s.GamesPlayed)));
 
     [Fact]
+    public async Task An_imported_mon_takes_the_current_pokedex_sprite_over_its_old_one()
+    {
+        const string fixedSlug = "pikachu-fixed";
+        await InDbAsync(async db =>
+        {
+            var currentId = (await Seasons.CurrentIdAsync(db))!.Value;
+            db.Pokedex.Add(new PokedexEntry { LeagueId = currentId, Name = "Pikachu", Sprite = fixedSlug, Tier = PokedexTier.C });
+            return await db.SaveChangesAsync();
+        });
+        WriteSeason(Season());
+
+        (await ImportAsync()).EnsureSuccessStatusCode();
+
+        var imported = (await ImportedLeagueAsync())!;
+        var sprite = await InDbAsync(db => db.Pokemon
+            .Where(p => p.LeagueId == imported.Id && p.Name == "Pikachu").Select(p => p.Sprite).SingleAsync());
+        Assert.Equal(fixedSlug, sprite);
+    }
+
+    [Fact]
     public async Task The_current_season_stays_current_and_nothing_of_it_changes()
     {
         var before = await InDbAsync(async db =>
