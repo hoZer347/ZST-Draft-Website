@@ -205,7 +205,8 @@ the Ogerpon masks).
 When a battle ends, the Showdown server POSTs its log to
 `/api/showdown/report` (shared-secret guarded). The server matches it to the
 pending fixture, scores it, updates standings, and folds per-mon battle stats
-(KOs, faints, damage dealt/taken, healing, presence, crits) into the Stats tab.
+(KOs, faints, damage dealt/taken, healing, presence, crits, the turn it first
+entered) into the Stats tab.
 Scrims and Random ZST games are never recorded, by any reporting path.
 [ReplayStatsScraper](server/Services/ReplayStatsScraper.cs) parses the log and
 attributes every effect to a source: direct hits, delayed attacks (Future Sight,

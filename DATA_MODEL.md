@@ -161,6 +161,8 @@ back to 5s polling if the socket drops.
 Once a draft completes, the season adds more entities and endpoints (see
 [server/Api/ScheduleApi.cs](server/Api/ScheduleApi.cs)): a **Match** per round-robin
 fixture, per-mon **PokemonStat** aggregates (every game), and stored replay logs.
+Start Turn Average is `StartTurnTotal` (the turn a mon first entered, a lead
+being 1) over `StartTurnGames` (the games it entered), so it sums across seasons.
 A played Match keeps who played it: `HomePlayerId`/`AwayPlayerId` (Discord ids, the
 two coaches unless someone stood in) and `HomePlayerName`/`AwayPlayerName` (the
 Showdown names on the log).
