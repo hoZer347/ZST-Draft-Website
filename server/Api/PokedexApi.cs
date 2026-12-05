@@ -11,12 +11,13 @@ namespace DraftLeague.Web.Api;
 public sealed record PokedexTierRequest(string? Tier);
 
 /// <summary>
-/// The admin tier editor (the current season's pokédex, and edits to one mon's tier) and
-/// the Teambuilder's read of the same tiers.
+/// The admin tier editor (one season's pokédex, and edits to one mon's tier) and the
+/// Teambuilder's read of the current season's tiers. The editor's season is the
+/// <c>season</c> query (omitted means the current season); imported seasons list but never edit.
 /// </summary>
 public static class PokedexApi
 {
-    private const string NotCurrentError = "Only the current season's tiers can be edited";
+    private const string WrongSeasonError = "That mon belongs to a different season";
     private const string DraftedError = "Drafted this season";
 
     public static void MapPokedexApi(this WebApplication app, string? corsPolicy = null)
@@ -35,20 +36,26 @@ public static class PokedexApi
             ClaimsPrincipal me,
             AppDbContext db,
             PokedexSync sync,
+            string? season,
             CancellationToken ct) =>
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
-            var leagueId = await Seasons.CurrentIdAsync(db, ct);
-            if (leagueId is null) return Results.Ok(Array.Empty<object>());
+            var leagueId = await Seasons.LeagueIdAsync(db, season, ct);
+            if (leagueId is null)
+                return string.IsNullOrEmpty(season) ? Results.Ok(Array.Empty<object>()) : Results.NotFound();
 
             if (!await db.Pokedex.AnyAsync(p => p.LeagueId == leagueId, ct))
-                await sync.RefreshAsync(leagueId.Value, ct);
+            {
+                if (leagueId == await Seasons.CurrentIdAsync(db, ct)) await sync.RefreshAsync(leagueId.Value, ct);
+                else await sync.SeedFromPoolAsync(leagueId.Value, ct);
+            }
 
             var entries = await db.Pokedex.AsNoTracking().Where(p => p.LeagueId == leagueId).ToListAsync(ct);
             var held = await HeldNamesAsync(db, leagueId.Value, ct);
+            var frozen = await Seasons.IsImportedAsync(db, leagueId.Value, ct);
             return Results.Ok(entries
                 .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(p => ToRow(p, held.Contains(p.Name)))
+                .Select(p => ToRow(p, held.Contains(p.Name), frozen))
                 .ToList());
         });
 
@@ -59,6 +66,7 @@ public static class PokedexApi
             AppDbContext db,
             PokedexSync sync,
             IHubContext<DraftHub> hub,
+            string? season,
             CancellationToken ct) =>
         {
             if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
@@ -70,8 +78,10 @@ public static class PokedexApi
 
             var entry = await db.Pokedex.FirstOrDefaultAsync(p => p.Id == id, ct);
             if (entry is null) return Results.NotFound();
-            if (entry.LeagueId != await Seasons.CurrentIdAsync(db, ct))
-                return Results.Conflict(new { error = NotCurrentError });
+            var leagueId = await Seasons.LeagueIdAsync(db, season, ct);
+            if (leagueId is null) return Results.NotFound();
+            if (entry.LeagueId != leagueId)
+                return Results.Conflict(new { error = WrongSeasonError });
             if (await Seasons.IsImportedAsync(db, entry.LeagueId, ct))
                 return Results.Conflict(new { error = Seasons.ImportedError });
 
@@ -85,7 +95,7 @@ public static class PokedexApi
             await sync.MaterialisePoolAsync(entry.LeagueId, [entry.Name], ct);
             await sync.RequestTeambuilderRefreshAsync(entry.LeagueId, ct);
             await hub.Clients.All.SendAsync("poolChanged", new { leagueId = entry.LeagueId }, ct);
-            return Results.Ok(ToRow(entry, isHeld));
+            return Results.Ok(ToRow(entry, isHeld, false));
         });
     }
 
@@ -93,7 +103,7 @@ public static class PokedexApi
         (await PokedexSync.ProtectedPool(db, leagueId).Select(p => p.Name).ToListAsync(ct))
             .ToHashSet(StringComparer.Ordinal);
 
-    private static object ToRow(PokedexEntry p, bool drafted) => new
+    private static object ToRow(PokedexEntry p, bool drafted, bool frozen) => new
     {
         id = p.Id,
         name = p.Name,
@@ -101,5 +111,6 @@ public static class PokedexApi
         sprite = p.Sprite,
         dex = p.DexNumber,
         drafted,
+        frozen,
     };
 }

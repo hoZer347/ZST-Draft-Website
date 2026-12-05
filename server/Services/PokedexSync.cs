@@ -71,7 +71,7 @@ public class PokedexSync(
         {
             if (!await db.Pokedex.AnyAsync(p => p.LeagueId == leagueId, ct))
             {
-                var seeded = await BootstrapFromPoolAsync(leagueId, ct);
+                var seeded = await SeedFromPoolAsync(leagueId, ct);
                 if (seeded > 0) await RequestTeambuilderRefreshAsync(leagueId, ct);
             }
             return new Result(false, 0, failure);
@@ -210,7 +210,9 @@ public class PokedexSync(
         if (await Seasons.CurrentIdAsync(db, ct) == leagueId) teambuilderTiers.Request();
     }
 
-    private async Task<int> BootstrapFromPoolAsync(int leagueId, CancellationToken ct)
+    /// <summary>Seeds a league's empty pokédex from its own pool, leaving the pool and the sheet untouched.</summary>
+    /// <returns>How many pokédex rows were added.</returns>
+    public async Task<int> SeedFromPoolAsync(int leagueId, CancellationToken ct)
     {
         var pool = await db.Pokemon.Where(p => p.LeagueId == leagueId).ToListAsync(ct);
         db.Pokedex.AddRange(pool.Select(FromPoolRow));
