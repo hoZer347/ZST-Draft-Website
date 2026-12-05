@@ -166,8 +166,26 @@ class Element {
   }
 }
 
+// A <dialog>: open while shown, and like a browser it fires close a task after close().
+class Dialog extends Element {
+  constructor(tag) {
+    super(tag);
+    this.open = false;
+  }
+
+  showModal() {
+    this.open = true;
+  }
+
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    setImmediate(() => fire(this, 'close'));
+  }
+}
+
 function element(tag) {
-  return new Proxy(new Element(tag), LENIENT);
+  return new Proxy(tag.toLowerCase() === 'dialog' ? new Dialog(tag) : new Element(tag), LENIENT);
 }
 
 // ── markup ───────────────────────────────────────────────────────────────
@@ -218,7 +236,43 @@ function fire(node, type, init = {}) {
   for (const listener of node.listeners[type] ?? []) listener(event);
 }
 
-function loadPage() {
+// The session history of one tab: push and replace move the address like a browser's,
+// and back, forward and go step through the entries and fire popstate on the window.
+function browserHistory(location, dispatch) {
+  const entries = [{ state: null, url: location.href }];
+  let index = 0;
+  const visit = (url) => {
+    const next = new URL(url, location.href);
+    Object.assign(location, { href: next.href, pathname: next.pathname, search: next.search, hash: next.hash });
+  };
+  const go = (delta = 0) => {
+    const target = index + delta;
+    if (delta === 0 || target < 0 || target >= entries.length) return;
+    index = target;
+    visit(entries[index].url);
+    dispatch('popstate', { state: entries[index].state });
+  };
+  return {
+    get state() { return entries[index].state; },
+    get length() { return entries.length; },
+    get index() { return index; },
+    entries: () => entries.map((entry) => entry.url),
+    pushState(state, _, url = location.href) {
+      visit(url);
+      entries.splice(index + 1, Infinity, { state: structuredClone(state), url: location.href });
+      index++;
+    },
+    replaceState(state, _, url = location.href) {
+      visit(url);
+      entries[index] = { state: structuredClone(state), url: location.href };
+    },
+    go,
+    back: () => go(-1),
+    forward: () => go(1),
+  };
+}
+
+function loadPage({ url = `${ORIGIN}/` } = {}) {
   const root = parse(read(PAGE));
   const document = new Proxy({
     documentElement: root.querySelector('html'),
@@ -232,18 +286,26 @@ function loadPage() {
     querySelectorAll: (selector) => root.querySelectorAll(selector),
     addEventListener() {},
   }, LENIENT);
+  const address = new URL(url);
+  const location = {
+    href: address.href, origin: ORIGIN, hostname: 'localhost',
+    pathname: address.pathname, search: address.search, hash: address.hash,
+    reload() {}, replace() {}, assign() {},
+  };
+  const windowListeners = {};
+  const dispatch = (type, init) => {
+    for (const listener of windowListeners[type] ?? []) listener({ type, ...init });
+  };
+  const history = browserHistory(location, dispatch);
   const context = vm.createContext({
-    document, console, URL, URLSearchParams,
-    location: {
-      href: `${ORIGIN}/`, origin: ORIGIN, hostname: 'localhost', pathname: '/', search: '', hash: '',
-      reload() {}, replace() {}, assign() {},
-    },
+    document, console, URL, URLSearchParams, location, history,
     localStorage: storage(), sessionStorage: storage(),
-    history: INERT, navigator: INERT, signalR: INERT,
+    navigator: INERT, signalR: INERT,
     fetch: () => new Promise(() => {}),
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     requestAnimationFrame: () => 0,
-    addEventListener() {}, removeEventListener() {},
+    addEventListener: (type, listener) => { (windowListeners[type] ??= []).push(listener); },
+    removeEventListener() {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     Option: option,
   });
@@ -253,7 +315,7 @@ function loadPage() {
     .filter((src) => src && !/^[a-z]+:/i.test(src))
     .map((src) => src.split('?')[0]);
   for (const script of local) vm.runInContext(read(script), context, { filename: script });
-  return { document, scripts: local, evaluate: (code) => vm.runInContext(code, context), fire };
+  return { document, history, scripts: local, evaluate: (code) => vm.runInContext(code, context), fire, dispatch };
 }
 
 module.exports = { loadPage };

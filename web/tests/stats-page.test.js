@@ -137,7 +137,7 @@ const cells = (page, ...labels) => table(page).rows.map((row) => labels.map((lab
 test('every script index.html lists loads without throwing', () => {
   const page = loadPage();
 
-  assert.deepEqual(page.scripts.slice(-2), ['archive-logic.js', 'app.js']);
+  assert.deepEqual(page.scripts.slice(-2), ['nav-logic.js', 'app.js']);
   assert.equal(typeof page.evaluate('ensureStats'), 'function');
 });
 
