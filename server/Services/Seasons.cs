@@ -50,6 +50,20 @@ public static class Seasons
     public static Task<int?> CurrentIdAsync(AppDbContext db, CancellationToken ct = default) =>
         NewestFirst(db).Select(l => (int?)l.Id).FirstOrDefaultAsync(ct);
 
+    /// <summary>
+    /// The league one season selection names: null or empty for the current season,
+    /// else a league id. Null when it names no season.
+    /// </summary>
+    public static async Task<int?> LeagueIdAsync(
+        AppDbContext db,
+        string? season,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrEmpty(season))
+            return await CurrentIdAsync(db, ct);
+        return int.TryParse(season, out var id) && await db.Leagues.AnyAsync(l => l.Id == id, ct) ? id : null;
+    }
+
     /// <summary>The current season's teams.</summary>
     public static IQueryable<Team> CurrentTeams(AppDbContext db) =>
         db.Teams.Where(t => t.LeagueId == IdsNewestFirst(db).First());

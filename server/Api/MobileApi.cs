@@ -133,11 +133,14 @@ public static class MobileApi
             return Results.Ok();
         });
 
-        // The full draftable pool, for the tier-list browse view. Every mon with
-        // its battle profile and whether it's already been drafted.
-        api.MapGet("/pool", async (AppDbContext db, CancellationToken ct) =>
+        // A season's draftable pool, for the tier-list browse view. Every mon with
+        // its battle profile and whether it's already been drafted. `season` is a
+        // league id; omitted, the current season.
+        api.MapGet("/pool", async (string? season, AppDbContext db, CancellationToken ct) =>
         {
-            var pool = await Seasons.CurrentPool(db)
+            if (await Seasons.LeagueIdAsync(db, season, ct) is not int leagueId)
+                return Results.NotFound();
+            var pool = await db.Pokemon.Where(p => p.LeagueId == leagueId)
                 .OrderBy(p => p.Tier).ThenBy(p => p.Name)
                 .Select(p => new
                 {

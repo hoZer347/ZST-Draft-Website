@@ -371,6 +371,63 @@ public class SeasonsTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task A_past_seasons_pool_keeps_its_own_tiers_and_owners()
+    {
+        int importedId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var (current, imported) = await SeedCurrentThenImportedAsync(db);
+            db.Pokemon.Add(new PokemonEntry { LeagueId = current.LeagueId, Name = "Eevee", Tier = Tier.B });
+            db.Pokemon.Add(new PokemonEntry { LeagueId = imported.LeagueId, Name = "Snorlax", Tier = Tier.A });
+            await db.SaveChangesAsync();
+            importedId = imported.LeagueId;
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var pool = (await client.GetFromJsonAsync<JsonElement>($"/api/pool?season={importedId}")).EnumerateArray().ToList();
+
+        Assert.Equal(["Gengar", "Pikachu", "Snorlax"], pool.Select(p => Str(p, "name")).Order());
+        var pikachu = pool.Single(p => Str(p, "name") == "Pikachu");
+        Assert.Equal("C", Str(pikachu, "tier"));
+        Assert.Equal("Alice", Str(pikachu, "owner"));
+        var snorlax = pool.Single(p => Str(p, "name") == "Snorlax");
+        Assert.Equal("A", Str(snorlax, "tier"));
+        Assert.False(snorlax.GetProperty("drafted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task The_current_seasons_id_names_the_same_pool_as_no_season()
+    {
+        int currentId;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            currentId = (await SeedCurrentThenImportedAsync(db)).Current.LeagueId;
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var byDefault = await client.GetStringAsync("/api/pool");
+        var byId = await client.GetStringAsync($"/api/pool?season={currentId}");
+
+        Assert.Equal(byDefault, byId);
+        Assert.Contains("\"tier\":\"S\"", byId);
+    }
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("999999")]
+    [InlineData("ZST")]
+    public async Task A_pool_for_no_single_season_is_not_found(string season)
+    {
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var res = await client.GetAsync($"/api/pool?season={season}");
+
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+
+    [Fact]
     public async Task Under_every_season_a_past_season_added_later_keeps_its_own_rows_tier_and_team()
     {
         using (var scope = Factory.Services.CreateScope())

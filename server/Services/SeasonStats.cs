@@ -63,13 +63,11 @@ public static class SeasonStats
         string? season,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(season))
-            return await Seasons.CurrentIdAsync(db, ct) is int current ? [current] : [];
         if (string.Equals(season, AllSeasons, StringComparison.OrdinalIgnoreCase))
             return await Seasons.IdsNewestFirst(db).ToListAsync(ct);
-        if (int.TryParse(season, out var id) && await db.Leagues.AnyAsync(l => l.Id == id, ct))
+        if (await Seasons.LeagueIdAsync(db, season, ct) is int id)
             return [id];
-        return null;
+        return string.IsNullOrEmpty(season) ? [] : null;
     }
 
     public static async Task<List<Row>> LoadAsync(
