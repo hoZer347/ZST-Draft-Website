@@ -576,8 +576,20 @@ function load(file) {
   return entry;
 }
 
+// Keeps the teambuilder's league tiers in step with the site (lib/tier-sync.js).
+// TIER_SYNC=off skips it, for a test that must not touch the shared client.
+const tierSync = process.env.TIER_SYNC === 'off' ? null : startTierSync({ apiBase: API_BASE });
+
 http.createServer((req, res) => {
   let url = decodeURIComponent((req.url || '/').split('?')[0]);
+
+  // The site pings this after a tier edit. It carries no data: it only makes the sync
+  // fetch the site's tiers now instead of at the next 30 minute tick.
+  if (url === '/tiers/refresh' && req.method === 'POST') {
+    if (tierSync) tierSync.refresh();
+    res.writeHead(204).end();
+    return;
+  }
 
   // Stand in for the Showdown login server's action.php. We don't run one; the
   // battle server uses `noguestsecurity`, so coaches log in by name via the
@@ -667,7 +679,3 @@ http.createServer((req, res) => {
     res.end(entry.raw);
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`[serve-client] http://127.0.0.1:${PORT} -> ${ROOT} (gzip on)`));
-
-// Keeps the teambuilder's league tiers in step with the pool sheet (lib/tier-sync.js).
-// TIER_SYNC=off skips it, for a test that must not touch the shared client.
-if (process.env.TIER_SYNC !== 'off') startTierSync();

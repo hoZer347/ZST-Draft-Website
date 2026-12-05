@@ -6,33 +6,42 @@ const os = require('os');
 const path = require('path');
 const { test } = require('node:test');
 
-const { tiersFromCsv, formatTiers, syncTiers, startTierSync } = require('../lib/tier-sync');
+const { TIERS_PATH, readTiers, formatTiers, syncTiers, startTierSync } = require('../lib/tier-sync');
 
-const CSV = [
-  'Name,Tier,"Raw (Showdown)",Notes',
-  'Garchomp Mega Z,A,Garchomp-Mega-Z,"new, mega"',
-  'Darkrai Mega,?,Darkrai-Mega,',
-  'Golisopod Mega,s,Golisopod-Mega,',
-  'Magearna Mega,X,Magearna-Mega,',
-  'Blank,,,',
-  'Zeraora Mega,A,Zeraora-Mega,',
-].join('\r\n');
+const API = 'http://site.test';
+const SITE = { zeraoramega: 'A', golisopodmega: 'S', magearnamega: 'X', garchompmegaz: 'A', rattata: 'Z' };
 
-const sheet = (text, ok = true) => async () => ({ ok, status: ok ? 200 : 503, text: async () => text });
+const site = (body, ok = true) => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    return { ok, status: ok ? 200 : 503, json: async () => body };
+  };
+  return Object.assign(fetchImpl, { calls });
+};
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'tier-sync-'));
 }
 
-test('tiersFromCsv keeps valid tiers by species id, sorted, and skips unknown tiers', () => {
-  const { tiers, counts } = tiersFromCsv(CSV);
-  assert.deepStrictEqual(tiers, { garchompmegaz: 'A', golisopodmega: 'S', magearnamega: 'X', zeraoramega: 'A' });
-  assert.deepStrictEqual(Object.keys(tiers), ['garchompmegaz', 'golisopodmega', 'magearnamega', 'zeraoramega']);
-  assert.deepStrictEqual(counts, { A: 2, S: 1, X: 1 });
+function tempFiles(patched = true) {
+  const dir = tempDir();
+  const tablesFile = path.join(dir, 'teambuilder-tables.js');
+  fs.writeFileSync(tablesFile, patched ? 'headers "Banned (X)"' : 'freshly built, no league tiers');
+  return { file: path.join(dir, 'tiers.json'), tablesFile };
+}
+
+test('readTiers sorts the site\'s tiers by id and counts them', () => {
+  const { tiers, counts } = readTiers(SITE);
+  assert.deepStrictEqual(Object.keys(tiers), ['garchompmegaz', 'golisopodmega', 'magearnamega', 'rattata', 'zeraoramega']);
+  assert.deepStrictEqual(counts, { A: 2, S: 1, X: 1, Z: 1 });
 });
 
-test('tiersFromCsv rejects a sheet without the tier columns', () => {
-  assert.throws(() => tiersFromCsv('Name,Tier\nGarchomp,A'), /missing Tier\/Raw \(Showdown\)/);
+test('readTiers refuses an empty, malformed or unknown-tier answer', () => {
+  assert.throws(() => readTiers({}), /no tiers/);
+  assert.throws(() => readTiers(null), /not an object/);
+  assert.throws(() => readTiers([['gengar', 'A']]), /not an object/);
+  assert.throws(() => readTiers({ gengar: 'Untiered' }), /unknown tier "Untiered" for gengar/);
 });
 
 test('formatTiers writes one id per line and round-trips', () => {
@@ -42,29 +51,29 @@ test('formatTiers writes one id per line and round-trips', () => {
   assert.deepStrictEqual(JSON.parse(text), tiers);
 });
 
-test('syncTiers writes the file only when the sheet changed it', async () => {
+test('syncTiers reads the site\'s tiers endpoint and writes the file only when it changed', async () => {
   const file = path.join(tempDir(), 'data', 'tiers.json');
-  const first = await syncTiers({ fetchImpl: sheet(CSV), file });
-  assert.deepStrictEqual([first.changed, first.count], [true, 4]);
+  const fetchImpl = site(SITE);
+  const first = await syncTiers({ apiBase: API, fetchImpl, file });
+  assert.deepStrictEqual(fetchImpl.calls, [`${API}${TIERS_PATH}`]);
+  assert.deepStrictEqual([first.changed, first.count], [true, 5]);
   assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).golisopodmega, 'S');
-  const again = await syncTiers({ fetchImpl: sheet(CSV), file });
+  const again = await syncTiers({ apiBase: API, fetchImpl, file });
   assert.strictEqual(again.changed, false);
 });
 
-test('syncTiers keeps the last tiers when the sheet fetch fails', async () => {
+test('syncTiers keeps the last tiers when the site fails or has none', async () => {
   const file = path.join(tempDir(), 'tiers.json');
   fs.writeFileSync(file, 'old');
-  await assert.rejects(syncTiers({ fetchImpl: sheet('', false), file }), /HTTP 503/);
+  await assert.rejects(syncTiers({ apiBase: API, fetchImpl: site(SITE, false), file }), /HTTP 503/);
+  await assert.rejects(syncTiers({ apiBase: API, fetchImpl: site({}), file }), /no tiers/);
   assert.strictEqual(fs.readFileSync(file, 'utf8'), 'old');
 });
 
 test('startTierSync patches the client when the tiers change, and not when nothing changed', async () => {
-  const dir = tempDir();
-  const file = path.join(dir, 'tiers.json');
-  const tablesFile = path.join(dir, 'teambuilder-tables.js');
-  fs.writeFileSync(tablesFile, 'headers "Banned (X)"');
+  const { file, tablesFile } = tempFiles();
   let patches = 0;
-  const opts = { fetchImpl: sheet(CSV), file, tablesFile, patch: async () => { patches++; }, log: () => {} };
+  const opts = { apiBase: API, fetchImpl: site(SITE), file, tablesFile, patch: async () => { patches++; }, log: () => {} };
 
   const first = startTierSync(opts);
   await first.done;
@@ -78,26 +87,24 @@ test('startTierSync patches the client when the tiers change, and not when nothi
 });
 
 test('startTierSync re-patches tables a client rebuild left unpatched', async () => {
-  const dir = tempDir();
-  const file = path.join(dir, 'tiers.json');
-  const tablesFile = path.join(dir, 'teambuilder-tables.js');
-  fs.writeFileSync(file, formatTiers(tiersFromCsv(CSV).tiers));
-  fs.writeFileSync(tablesFile, 'freshly built, no league tiers');
+  const { file, tablesFile } = tempFiles(false);
+  fs.writeFileSync(file, formatTiers(readTiers(SITE).tiers));
   let patches = 0;
-  const run = startTierSync({ fetchImpl: sheet(CSV), file, tablesFile, patch: async () => { patches++; }, log: () => {} });
+  const run = startTierSync({ apiBase: API, fetchImpl: site(SITE), file, tablesFile, patch: async () => { patches++; }, log: () => {} });
   await run.done;
   run.stop();
   assert.strictEqual(patches, 1);
 });
 
 test('startTierSync logs a failed sync and does not patch', async () => {
-  const dir = tempDir();
+  const { file, tablesFile } = tempFiles(false);
   const logs = [];
   let patches = 0;
   const run = startTierSync({
-    fetchImpl: sheet('', false),
-    file: path.join(dir, 'tiers.json'),
-    tablesFile: path.join(dir, 'teambuilder-tables.js'),
+    apiBase: API,
+    fetchImpl: site(SITE, false),
+    file,
+    tablesFile,
     patch: async () => { patches++; },
     log: (m) => logs.push(m),
   });
@@ -105,4 +112,42 @@ test('startTierSync logs a failed sync and does not patch', async () => {
   run.stop();
   assert.strictEqual(patches, 0);
   assert.match(logs.join('\n'), /sync failed, keeping the last tiers/);
+});
+
+test('refresh picks up an edit made on the site at once', async () => {
+  const { file, tablesFile } = tempFiles();
+  const body = { ...SITE };
+  let patches = 0;
+  const run = startTierSync({ apiBase: API, fetchImpl: site(body), file, tablesFile, patch: async () => { patches++; }, log: () => {} });
+  await run.done;
+
+  body.rattata = 'C';
+  await run.refresh();
+  run.stop();
+  assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rattata, 'C');
+  assert.strictEqual(patches, 2);
+});
+
+test('a refresh during a sync runs one more sync after it, so a mid-sync edit is not lost', async () => {
+  const { file, tablesFile } = tempFiles();
+  const body = { ...SITE };
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let fetches = 0;
+  const fetchImpl = async () => {
+    fetches++;
+    const snapshot = { ...body };
+    if (fetches === 1) await gate;
+    return { ok: true, status: 200, json: async () => snapshot };
+  };
+  const run = startTierSync({ apiBase: API, fetchImpl, file, tablesFile, patch: async () => {}, log: () => {} });
+
+  body.rattata = 'C';
+  run.refresh();
+  run.refresh();
+  release();
+  await run.done;
+  run.stop();
+  assert.strictEqual(fetches, 2);
+  assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rattata, 'C');
 });

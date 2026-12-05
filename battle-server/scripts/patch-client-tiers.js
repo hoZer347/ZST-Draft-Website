@@ -1,7 +1,7 @@
 'use strict';
 
 // Rewrites the built Showdown client's tier data so the teambuilder shows OUR
-// league tiers, Banned (X) / S / A / B / C / Bad (Z), from data/tiers.json,
+// league tiers, Banned (X) / S / A / B / C / Bad (Z), from data/tiers.json (synced from the site),
 // instead of Showdown's OU/Uber/etc.
 //
 // The teambuilder reads a mon's tier from BattleTeambuilderTable.overrideTier
@@ -21,7 +21,13 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const tiers = require(path.join(ROOT, 'data', 'tiers.json')); // { speciesid: "S"|"A"|"B"|"C"|"X"|"Z" }
+const tiersPath = path.join(ROOT, 'data', 'tiers.json');
+// lib/tier-sync.js writes it from the site's tiers; until its first sync there is nothing to patch.
+if (!fs.existsSync(tiersPath)) {
+  console.log('patch-client-tiers: data/tiers.json does not exist yet (serve-client.js syncs it from the site); nothing patched.');
+  process.exit(0);
+}
+const tiers = require(tiersPath); // { speciesid: "S"|"A"|"B"|"C"|"X"|"Z" }
 const tablePath = path.join(ROOT, 'client', 'play.pokemonshowdown.com', 'data', 'teambuilder-tables.js');
 const { BattleTeambuilderTable: T } = require(tablePath);
 
