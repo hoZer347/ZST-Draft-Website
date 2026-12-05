@@ -80,9 +80,10 @@ function originLabel(origin) {
   const trainer = origin && String(origin.trainer || '').trim();
   const season = origin && Number(origin.season);
   const week = origin && Number(origin.week);
-  if (!trainer || !(season > 0) || !(week > 0))
+  const round = origin && typeof origin.round === 'string' ? origin.round.trim() : '';
+  if (!trainer || !(season > 0) || !(round || week > 0))
     return null;
-  return `${trainer} S${season} W${week}`;
+  return round ? `${trainer} S${season} ${round}` : `${trainer} S${season} W${week}`;
 }
 
 function pasteParts(paste) {

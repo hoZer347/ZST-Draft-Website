@@ -6,11 +6,11 @@ namespace DraftLeague.Web.Services;
 /// <summary>
 /// The stored team pastes Random ZST deals sets from, each once, newest season first, with
 /// every game it was brought to: who brought it (their current name), the season's number
-/// and the week. A paste tied to no game has no origins.
+/// and the week, or the round name for a playoff game. A paste tied to no game has no origins.
 /// </summary>
 public static class RandomPoolPastes
 {
-    public sealed record Origin(string Trainer, int Season, int Week);
+    public sealed record Origin(string Trainer, int Season, int Week, string? Round);
 
     public sealed record Paste(string Export, IReadOnlyList<Origin> Origins);
 
@@ -26,11 +26,16 @@ public static class RandomPoolPastes
                 p.LeagueId,
                 p.CoachId,
                 p.CoachName,
-                Weeks = p.Games.Select(g => g.Match.Week).ToList(),
+                Games = p.Games.Select(g => new { g.Match.Week, g.Match.PlayoffRound }).ToList(),
             })
             .ToListAsync(ct);
         var seasons = await Seasons.NumbersAsync(db, ct);
         var trainers = await CurrentCoachNamesAsync(db, ct);
+        var seeded = await db.Teams
+            .Where(t => t.PlayoffSeed != null)
+            .GroupBy(t => t.LeagueId)
+            .Select(g => new { LeagueId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.LeagueId, g => g.Count, ct);
 
         var pastes = new List<Paste>();
         var byExport = new Dictionary<string, List<Origin>>();
@@ -43,9 +48,11 @@ public static class RandomPoolPastes
                 pastes.Add(new Paste(row.Export, origins));
             }
             var trainer = trainers.GetValueOrDefault(row.CoachId, row.CoachName);
-            foreach (var week in row.Weeks)
+            var rounds = Playoffs.RoundCount(seeded.GetValueOrDefault(row.LeagueId));
+            foreach (var game in row.Games)
             {
-                var origin = new Origin(trainer, seasons[row.LeagueId], week);
+                var round = game.PlayoffRound is int r ? Playoffs.RoundName(r, rounds) : null;
+                var origin = new Origin(trainer, seasons[row.LeagueId], game.Week, round);
                 if (!origins.Contains(origin))
                     origins.Add(origin);
             }
