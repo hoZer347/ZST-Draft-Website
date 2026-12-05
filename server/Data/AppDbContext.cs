@@ -32,6 +32,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<OfferedOption> OfferedOptions => Set<OfferedOption>();
     public DbSet<Pick> Picks => Set<Pick>();
     public DbSet<DraftSkip> DraftSkips => Set<DraftSkip>();
+    public DbSet<PassedOption> PassedOptions => Set<PassedOption>();
     public DbSet<PokemonStat> PokemonStats => Set<PokemonStat>();
     public DbSet<PlayoffStat> PlayoffStats => Set<PlayoffStat>();
     public DbSet<Match> Matches => Set<Match>();
@@ -103,6 +104,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<Pick>()
             .HasIndex(p => new { p.DraftId, p.PickNumber })
             .IsUnique();
+
+        // A rolled-back pick takes the passes recorded with it, so they come back into play.
+        b.Entity<PassedOption>()
+            .HasOne(o => o.Pick)
+            .WithMany()
+            .HasForeignKey(o => o.PickId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<PassedOption>()
+            .HasIndex(o => new { o.DraftId, o.TeamId });
 
         // One stat row per pick; deleting the pick removes it (DB-level cascade,
         // so the sim's bulk pick delete clears stats too).

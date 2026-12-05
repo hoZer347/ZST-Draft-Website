@@ -225,6 +225,9 @@ public class Draft
 
     /// <summary>Turns passed rather than picked, for the pick feed.</summary>
     public List<DraftSkip> Skips { get; set; } = [];
+
+    /// <summary>Options each coach passed over in a roll, kept out of their later rolls.</summary>
+    public List<PassedOption> Passed { get; set; } = [];
 }
 
 /// <summary>
@@ -430,6 +433,29 @@ public class DraftSkip
 
     /// <summary>When the coach went on the clock for this turn, as on <see cref="Pick.TurnStartedAt"/>.</summary>
     public DateTimeOffset? TurnStartedAt { get; set; }
+}
+
+/// <summary>
+/// A pool entry a coach was offered in a roll and did not take. That exact entry
+/// stays out of the same coach's later rolls in this draft; other coaches, and
+/// other entries sharing its dex number (Latias and Mega Latias), are unaffected.
+/// </summary>
+public class PassedOption
+{
+    public int Id { get; set; }
+    public int DraftId { get; set; }
+    public Draft Draft { get; set; } = null!;
+
+    public int TeamId { get; set; }
+    public Team Team { get; set; } = null!;
+
+    public int PokemonEntryId { get; set; }
+    public PokemonEntry PokemonEntry { get; set; } = null!;
+
+    /// <summary>The pick made over it, so rolling that pick back offers it again.
+    /// Null when the turn was skipped instead.</summary>
+    public int? PickId { get; set; }
+    public Pick? Pick { get; set; }
 }
 
 /// <summary>
