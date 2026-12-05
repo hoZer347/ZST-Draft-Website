@@ -91,7 +91,7 @@ test('a divider splits the seasonal tabs and the Teambuilder from the informatio
   const views = (group) => group.children.map((t) => t.dataset.view);
 
   assert.ok(season.classList.contains('tab-group--season'));
-  assert.deepEqual(views(season), ['scoreboard', 'draft', 'teams', 'schedule', 'playoffs', 'reroll', 'teambuilder']);
+  assert.deepEqual(views(season), ['scoreboard', 'draft', 'teams', 'schedule', 'playoffs', 'reroll', 'ruleset', 'teambuilder']);
   assert.ok(divider.classList.contains('tab-divider'));
   assert.deepEqual(views(info), ['power', 'stats', 'draftstats', 'tierlist', 'tiershifts', 'tiers']);
 });

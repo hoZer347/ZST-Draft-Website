@@ -32,7 +32,7 @@ async function tiersPage({ admin = true, impersonating = false, visitor = false,
     }
     return { ok: true, status: 200, json: async () => [] };
   };
-  page.evaluate('syncTiersTab()');
+  page.evaluate('syncAdminTabs()');
   page.evaluate("showView('tiers')");
   await settled();
   const $ = (id) => page.document.getElementById(id);
@@ -269,7 +269,7 @@ test('a tier picked before the list loads applies once it does', async () => {
   const view = { page, $ };
   toggleTier(view, 'B');
 
-  page.evaluate('syncTiersTab()');
+  page.evaluate('syncAdminTabs()');
   page.evaluate("showView('tiers')");
   await settled();
 

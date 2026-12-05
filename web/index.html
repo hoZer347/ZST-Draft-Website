@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>hoZer's Showdown Throwdown</title>
-  <link rel="icon" href="favicon.ico?v=386">
-  <link rel="stylesheet" href="style.css?v=386">
+  <link rel="icon" href="favicon.ico?v=387">
+  <link rel="stylesheet" href="style.css?v=387">
 </head>
 <body>
   <header>
@@ -25,6 +25,7 @@
         <button class="tab" data-view="schedule">Schedule</button>
         <button class="tab" data-view="playoffs">Playoffs</button>
         <button class="tab" data-view="reroll">Reroll</button>
+        <button class="tab" data-view="ruleset" data-admin hidden>Ruleset</button>
         <button class="tab" data-view="teambuilder">Teambuilder</button>
       </div>
       <span class="tab-divider" aria-hidden="true"></span>
@@ -34,7 +35,7 @@
         <button class="tab" data-view="draftstats">Draft Stats</button>
         <button class="tab" data-view="tierlist">Tier list</button>
         <button class="tab" data-view="tiershifts">Tier Shifts</button>
-        <button class="tab" data-view="tiers" hidden>Tiering</button>
+        <button class="tab" data-view="tiers" data-admin hidden>Tiering</button>
       </div>
     </nav>
     <div class="header-left">
@@ -375,6 +376,12 @@
         </section>
       </div>
 
+      <section id="view-ruleset" class="view" hidden>
+        <div class="card">
+          <h2>Ruleset</h2>
+        </div>
+      </section>
+
       <div id="view-teambuilder" class="view" hidden>
         <div class="card tb-launch">
           <h2>Teambuilder</h2>
@@ -400,22 +407,22 @@
     </div>
   </main>
 
-  <script src="config.js?v=386"></script>
-  <script src="auth-logic.js?v=386"></script>
-  <script src="auth.js?v=386"></script>
+  <script src="config.js?v=387"></script>
+  <script src="auth-logic.js?v=387"></script>
+  <script src="auth.js?v=387"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <script src="pool-logic.js?v=386"></script>
-  <script src="sprite.js?v=386"></script>
-  <script src="teambuilder.js?v=386"></script>
-  <script src="landing.js?v=386"></script>
-  <script src="reroll.js?v=386"></script>
-  <script src="playoff-logic.js?v=386"></script>
-  <script src="season-logic.js?v=386"></script>
-  <script src="draft-speed-logic.js?v=386"></script>
-  <script src="column-order.js?v=386"></script>
-  <script src="tab-layout.js?v=386"></script>
-  <script src="tiers-logic.js?v=386"></script>
-  <script src="archive-logic.js?v=386"></script>
-  <script src="app.js?v=386"></script>
+  <script src="pool-logic.js?v=387"></script>
+  <script src="sprite.js?v=387"></script>
+  <script src="teambuilder.js?v=387"></script>
+  <script src="landing.js?v=387"></script>
+  <script src="reroll.js?v=387"></script>
+  <script src="playoff-logic.js?v=387"></script>
+  <script src="season-logic.js?v=387"></script>
+  <script src="draft-speed-logic.js?v=387"></script>
+  <script src="column-order.js?v=387"></script>
+  <script src="tab-layout.js?v=387"></script>
+  <script src="tiers-logic.js?v=387"></script>
+  <script src="archive-logic.js?v=387"></script>
+  <script src="app.js?v=387"></script>
 </body>
 </html>

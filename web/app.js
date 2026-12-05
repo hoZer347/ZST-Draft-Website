@@ -95,7 +95,7 @@ async function signedIn() {
   else { el.avatar.hidden = true; el.avatar.removeAttribute('src'); }
 
   renderImpersonation(user);
-  syncTiersTab();
+  syncAdminTabs();
   loadPlayers();
 
   // Land on the tab you were last on (persisted by showView). landOnSavedTab awaits
@@ -137,7 +137,7 @@ function setActiveTab(name) {
 async function renderImpersonation(user) {
   // Defensive: a cached HTML/JS mismatch (missing #view-as) must not throw and
   // break sign-in, the impersonation controls are simply absent then.
-  syncTiersTab();
+  syncAdminTabs();
   if (!user || !el.viewAs || !el.stopViewAs) return;
   if (Auth.isVisitor()) { el.viewAs.hidden = true; el.stopViewAs.hidden = true; return; }
   const impersonating = !!Auth.impersonator();
@@ -2424,8 +2424,23 @@ function playoffSide(e, placeholder, wins, winnerTeamId, myTeamId) {
   return row;
 }
 
+// Tabs marked data-admin show only to a real admin, never while viewing as
+// someone else or as a visitor.
+function isRealAdmin() {
+  return !!Auth.user()?.isAdmin && !Auth.impersonator() && !Auth.isVisitor();
+}
+
+function isAdminView(name) {
+  return !!document.querySelector(`.tab[data-admin][data-view="${name}"]`);
+}
+
+function syncAdminTabs() {
+  const hidden = !isRealAdmin();
+  for (const tab of document.querySelectorAll('.tab[data-admin]')) tab.hidden = hidden;
+}
+
 function showView(name) {
-  if (name === 'tiers' && !canEditTiers()) name = 'draft'; // a saved 'tiers' tab for a non-admin
+  if (isAdminView(name) && !isRealAdmin()) name = 'draft'; // a saved admin tab for anyone else
   closeTeam(); // a view switch drops the team overlay
   closeTierFilters(); // and the mobile filter panel, so it doesn't linger open
   syncHeaderHeight(); // keep the sticky Filters button's offset correct
@@ -2455,15 +2470,6 @@ function showView(name) {
 
 let tiersRows = null; // Map of pokedex id → { li, mon, key, buttons, busy }
 const tiersPicked = new Set();
-
-function canEditTiers() {
-  return !!Auth.user()?.isAdmin && !Auth.impersonator() && !Auth.isVisitor();
-}
-
-function syncTiersTab() {
-  const tab = document.querySelector('.tab[data-view="tiers"]');
-  if (tab) tab.hidden = !canEditTiers();
-}
 
 function resetTiers() {
   tiersRows = null;
