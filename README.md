@@ -237,7 +237,10 @@ opens every hidden one at once.
 began) is the current one the whole site runs. An admin's "New season" button starts
 the next one ([Seasons](server/Services/Seasons.cs)): a new league with the current
 one's tier rules, settings and pool (none of it drafted) and a fresh draft, refused
-while a draft is under way. The Stats tab's season filter shows the current season,
+while a draft is under way. "Delete season" deletes the season the Draft tab's
+dropdown shows, past ones included, once its name is typed back: the database is first
+copied to `%LOCALAPPDATA%\DraftLeague\backups`, and it's refused for the only season
+or a draft under way. The Stats tab's season filter shows the current season,
 any past one, or all of them, each row naming its season; under All, a mon's rows are
 added together across coaches and seasons unless the Combine box is unticked. Its
 Regular Season and Playoffs boxes choose the games (playoffs start unticked):

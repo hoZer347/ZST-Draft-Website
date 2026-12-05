@@ -65,16 +65,18 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 async function draftPage() {
   const page = loadPage();
   const fetched = [];
+  const requests = [];
   const auth = page.evaluate('Auth');
   auth.user = () => null;
-  auth.authFetch = async (path) => {
+  auth.authFetch = async (path, init = {}) => {
     fetched.push(new URL(path, 'http://localhost').pathname);
+    requests.push(`${init.method ?? 'GET'} ${path}`);
     return { ok: true, status: 200, json: async () => answer(path) };
   };
   await page.evaluate('resolveLeague()');
   await page.evaluate('hydrateDraft()');
   await settled();
-  return { page, fetched, $: (id) => page.document.getElementById(id) };
+  return { page, fetched, requests, $: (id) => page.document.getElementById(id) };
 }
 
 async function chooseSeason({ page, $ }, value) {
@@ -121,7 +123,7 @@ test('a past season is read-only', async () => {
 
   await chooseSeason(view, String(PAST_LEAGUE));
 
-  for (const id of ['turn', 'skip', 'ready', 'play', 'rollback', 'abort', 'new-season', 'restore-season',
+  for (const id of ['turn', 'skip', 'ready', 'play', 'rollback', 'abort', 'restore-season',
     'snapshot-season', 'sync-pokedex', 'copy-invite', 'add-dummy', 'draft-settings', 'on-clock-box'])
     assert.equal(view.$(id).hidden, true, id);
   assert.equal(view.$('timer').textContent, '–');
@@ -150,4 +152,32 @@ test('going back to the current season restores the live draft', async () => {
   assert.equal(view.$('rollback').hidden, false);
   assert.equal(view.$('turn').hidden, false);
   assert.deepEqual(roster(view), ['live player']);
+});
+
+test('an admin can make or delete any season, past ones included', async () => {
+  const view = await draftPage();
+  await chooseSeason(view, String(PAST_LEAGUE));
+
+  assert.equal(view.$('new-season').hidden, false);
+  assert.equal(view.$('delete-season').hidden, false);
+});
+
+async function deleteSeason(view, typed) {
+  await chooseSeason(view, String(PAST_LEAGUE));
+  view.page.evaluate(`globalThis.prompt = () => ${JSON.stringify(typed)}`);
+  view.page.fire(view.$('delete-season'), 'click');
+  await settled();
+  return view.requests.filter((r) => r.startsWith('DELETE'));
+}
+
+test('Delete season deletes the chosen season once its name is typed', async () => {
+  const deletes = await deleteSeason(await draftPage(), ' ZST 4 ');
+
+  assert.deepEqual(deletes, [`DELETE /api/admin/seasons/${PAST_LEAGUE}?confirm=ZST%204`]);
+});
+
+test('Delete season does nothing when the typed name is wrong', async () => {
+  const deletes = await deleteSeason(await draftPage(), 'ZST 5');
+
+  assert.deepEqual(deletes, []);
 });

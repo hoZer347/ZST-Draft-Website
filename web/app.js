@@ -17,7 +17,7 @@ const el = {
   turnCountdown: $('turn-countdown'),
   play: $('play'), rollback: $('rollback'), abort: $('abort'), simSeason: $('sim-season'),
   syncPokedex: $('sync-pokedex'), syncPokedexMsg: $('sync-pokedex-msg'),
-  snapshotSeason: $('snapshot-season'), newSeason: $('new-season'), restoreSeason: $('restore-season'), restoreFile: $('restore-file'),
+  snapshotSeason: $('snapshot-season'), newSeason: $('new-season'), deleteSeason: $('delete-season'), restoreSeason: $('restore-season'), restoreFile: $('restore-file'),
   simRandomSeason: $('sim-random-season'), simRandom16: $('sim-random-16'),
   simBattles: $('sim-battles'), simBattlesLabel: $('sim-battles-label'),
   demoTeams: $('demo-teams'), demoTeamsLabel: $('demo-teams-label'),
@@ -899,7 +899,8 @@ function render(s) {
   el.simRandom16.hidden = !(isAdmin && s.state === 'NotStarted');
   // Snapshot is useful once there's a season to capture (drafting or done).
   el.snapshotSeason.hidden = !(isAdmin && s.state !== 'NotStarted');
-  el.newSeason.hidden = !isAdmin;
+  el.newSeason.hidden = !s.isAdmin;
+  el.deleteSeason.hidden = !s.isAdmin;
   el.restoreSeason.hidden = !isAdmin; // restore into any state (it wipes first)
   el.simBattlesLabel.hidden = !(isAdmin && s.state === 'NotStarted'); // the random-sim battles toggle
   el.demoTeamsLabel.hidden = !(isAdmin && s.state === 'NotStarted'); // build demo teams for every player
@@ -3464,6 +3465,25 @@ on('new-season', async () => {
   } catch (e) {
     showDraftError(`New season failed: ${e.message}`);
     el.newSeason.disabled = false;
+  }
+});
+
+on('delete-season', async () => {
+  const target = draftForSeason(seasonDrafts, draftSeason);
+  if (!target) return;
+  const typed = prompt(`Type "${target.league}" to delete it`, '');
+  if (typed?.trim() !== target.league) return;
+  el.deleteSeason.disabled = true;
+  try {
+    const res = await Auth.authFetch(
+      `/api/admin/seasons/${target.leagueId}?confirm=${encodeURIComponent(target.league)}`,
+      { method: 'DELETE' },
+    );
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Failed (${res.status})`);
+    location.reload();
+  } catch (e) {
+    showDraftError(`Delete season failed: ${e.message}`);
+    el.deleteSeason.disabled = false;
   }
 });
 

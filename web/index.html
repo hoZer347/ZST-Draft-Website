@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>hoZer's Showdown Throwdown</title>
-  <link rel="icon" href="favicon.ico?v=371">
-  <link rel="stylesheet" href="style.css?v=371">
+  <link rel="icon" href="favicon.ico?v=372">
+  <link rel="stylesheet" href="style.css?v=372">
 </head>
 <body>
   <header>
@@ -111,39 +111,42 @@
               <div class="label">Time left</div>
               <div id="timer" class="big timer">–</div>
             </div>
-            <div class="draft-actions">
-              <button id="play" class="play-btn" hidden>▶ Start draft</button>
-              <!-- Admin-only, any draft state: re-pull the pool from the source sheet. -->
-              <button id="sync-pokedex" class="linkish" hidden>⟳ Refresh Pokédex</button>
-              <!-- Its own result line: the shared draft error lives in the turn card, which is hidden pre-start. -->
-              <span id="sync-pokedex-msg" class="setting-hint muted" hidden></span>
-              <div class="sim-group">
-                <div class="sim-row">
-                  <button id="sim-season" class="linkish" hidden>Load ZST 3</button>
-                </div>
-                <div class="sim-row">
-                  <button id="sim-random-season" class="linkish" hidden>Simulate random</button>
-                  <button id="sim-random-16" class="linkish" hidden>Simulate 16 players</button>
-                  <label id="sim-battles-label" class="setting sim-battles" hidden>
-                    <input type="checkbox" id="sim-battles" checked> Simulate battles
-                  </label>
-                  <label id="demo-teams-label" class="setting sim-battles" hidden>
-                    <input type="checkbox" id="demo-teams"> Build demo teams
-                  </label>
-                </div>
+          </div>
+          <div class="draft-actions">
+            <button id="play" class="play-btn" hidden>▶ Start draft</button>
+            <!-- Admin-only, any draft state: re-pull the pool from the source sheet. -->
+            <button id="sync-pokedex" class="linkish" hidden>⟳ Refresh Pokédex</button>
+            <!-- Its own result line: the shared draft error lives in the turn card, which is hidden pre-start. -->
+            <span id="sync-pokedex-msg" class="setting-hint muted" hidden></span>
+            <div class="sim-group">
+              <div class="sim-row">
+                <button id="sim-season" class="linkish" hidden>Load ZST 3</button>
               </div>
-              <button id="rollback" class="linkish" hidden>Undo last pick</button>
-              <!-- Admin-only: copy a player invite link. Handing it to someone is
-                   what lets them sign in as a coach instead of a visitor. -->
-              <button id="copy-invite" class="linkish" hidden>⧉ Copy player invite</button>
-              <span id="copy-invite-msg" class="setting-hint muted" hidden></span>
-              <!-- Admin-only: download a JSON snapshot of the season so far (picks + replays + team builds). -->
-              <button id="snapshot-season" class="linkish" hidden>Snapshot season</button>
+              <div class="sim-row">
+                <button id="sim-random-season" class="linkish" hidden>Simulate random</button>
+                <button id="sim-random-16" class="linkish" hidden>Simulate 16 players</button>
+                <label id="sim-battles-label" class="setting sim-battles" hidden>
+                  <input type="checkbox" id="sim-battles" checked> Simulate battles
+                </label>
+                <label id="demo-teams-label" class="setting sim-battles" hidden>
+                  <input type="checkbox" id="demo-teams"> Build demo teams
+                </label>
+              </div>
+            </div>
+            <button id="rollback" class="linkish" hidden>Undo last pick</button>
+            <!-- Admin-only: copy a player invite link. Handing it to someone is
+                 what lets them sign in as a coach instead of a visitor. -->
+            <button id="copy-invite" class="linkish" hidden>⧉ Copy player invite</button>
+            <span id="copy-invite-msg" class="setting-hint muted" hidden></span>
+            <!-- Admin-only: download a JSON snapshot of the season so far (picks + replays + team builds). -->
+            <button id="snapshot-season" class="linkish" hidden>Snapshot season</button>
+            <!-- Admin-only: restore a whole season from a snapshot JSON file (wipes + rebuilds). -->
+            <button id="restore-season" class="linkish" hidden>Restore snapshot</button>
+            <input id="restore-file" type="file" accept="application/json,.json" hidden>
+            <div class="season-actions">
               <!-- Admin-only: start the next season, a new league carrying this one's rules and pool. -->
-              <button id="new-season" class="linkish" hidden>New season</button>
-              <!-- Admin-only: restore a whole season from a snapshot JSON file (wipes + rebuilds). -->
-              <button id="restore-season" class="linkish" hidden>Restore snapshot</button>
-              <input id="restore-file" type="file" accept="application/json,.json" hidden>
+              <button id="new-season" class="skip-btn" hidden>New season</button>
+              <button id="delete-season" class="abort-btn" hidden>Delete season</button>
               <button id="abort" class="abort-btn" hidden>Abort draft</button>
             </div>
           </div>
@@ -366,19 +369,19 @@
     </div>
   </main>
 
-  <script src="config.js?v=371"></script>
-  <script src="auth-logic.js?v=371"></script>
-  <script src="auth.js?v=371"></script>
+  <script src="config.js?v=372"></script>
+  <script src="auth-logic.js?v=372"></script>
+  <script src="auth.js?v=372"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <script src="pool-logic.js?v=371"></script>
-  <script src="sprite.js?v=371"></script>
-  <script src="teambuilder.js?v=371"></script>
-  <script src="landing.js?v=371"></script>
-  <script src="reroll.js?v=371"></script>
-  <script src="playoff-logic.js?v=371"></script>
-  <script src="season-logic.js?v=371"></script>
-  <script src="column-order.js?v=371"></script>
-  <script src="archive-logic.js?v=371"></script>
-  <script src="app.js?v=371"></script>
+  <script src="pool-logic.js?v=372"></script>
+  <script src="sprite.js?v=372"></script>
+  <script src="teambuilder.js?v=372"></script>
+  <script src="landing.js?v=372"></script>
+  <script src="reroll.js?v=372"></script>
+  <script src="playoff-logic.js?v=372"></script>
+  <script src="season-logic.js?v=372"></script>
+  <script src="column-order.js?v=372"></script>
+  <script src="archive-logic.js?v=372"></script>
+  <script src="app.js?v=372"></script>
 </body>
 </html>

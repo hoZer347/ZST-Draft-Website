@@ -625,11 +625,14 @@ main {
 
 .draft-status-row {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: 1fr auto auto;
   gap: 20px;
   align-items: center;
 }
-.draft-actions { display: flex; align-items: center; gap: 12px; }
+.draft-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.draft-actions:not(:has(button:not([hidden]))) { display: none; }
+.season-actions { display: inline-flex; flex-direction: column; align-items: stretch; gap: 6px; margin-left: auto; }
+.season-actions > button { padding: 6px 12px; }
 /* The sim buttons stack vertically (Load ZST 3 over Simulate random); each row
    keeps its button and its option checkboxes on one line. */
 .sim-group { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
