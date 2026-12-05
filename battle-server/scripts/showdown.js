@@ -91,7 +91,8 @@ console.log(installCustomFormats(psDir)
 // showdown-config/chat-plugins/ in on every start, keeping this repo the source of
 // truth. Currently:
 //   draft-report.js - POSTs each finished battle's log to the .NET league server,
-//                     which records the scheduled match.
+//                     which records the scheduled match, with the mon behind each
+//                     Illusion marked for the stats scraper.
 //   draft-chat.js   - lets any named coach chat in battle rooms and PMs without a
 //                     registered account (we run no login server).
 //   live-battles.js - answers /livebattles for server/deploy-live.ps1.
