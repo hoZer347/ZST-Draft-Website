@@ -371,6 +371,48 @@ public class SeasonsTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task A_past_seasons_team_and_coaches_are_its_own()
+    {
+        Seeded current, imported;
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (current, imported) = await SeedCurrentThenImportedAsync(db);
+            db.Teams.Add(new Team { LeagueId = imported.LeagueId, Name = "Carol", CoachName = "carol", CoachId = "carol" });
+            await db.SaveChangesAsync();
+        }
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var then = await client.GetFromJsonAsync<JsonElement>($"/api/players/{Coach}/team?season={imported.LeagueId}");
+        var now = await client.GetFromJsonAsync<JsonElement>($"/api/players/{Coach}/team");
+        Assert.Equal((imported.Home.Id, current.Home.Id), (Int(then, "teamId"), Int(now, "teamId")));
+
+        var past = (await client.GetFromJsonAsync<JsonElement>($"/api/teams?season={imported.LeagueId}")).EnumerateArray()
+            .Select(t => (Str(t, "discordId"), Str(t, "username"))).ToList();
+        Assert.Equal([(Coach, "Alice"), (Rival, "Bob"), ("carol", "carol")], past);
+        var live = (await client.GetFromJsonAsync<JsonElement>("/api/teams")).EnumerateArray()
+            .Select(t => Str(t, "discordId")).ToList();
+        Assert.Equal([Coach, Rival], live);
+    }
+
+    [Fact]
+    public async Task An_unknown_season_has_no_team_or_coaches()
+    {
+        using (var scope = Factory.Services.CreateScope())
+            await SeedLeagueAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), NewSeason);
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/players/{Coach}/team?season=999")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/teams?season=999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_coach_list_needs_a_sign_in()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Factory.CreateClient().GetAsync("/api/teams")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_past_seasons_pool_keeps_its_own_tiers_and_owners()
     {
         int importedId;

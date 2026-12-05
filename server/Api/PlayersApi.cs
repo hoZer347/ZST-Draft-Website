@@ -87,10 +87,14 @@ public static class PlayersApi
         // A player's full drafted team, with each mon's battle profile, the
         // team page opens this when you click a name in the roster. Empty until
         // that player has a team (created at Start) and has drafted.
-        g.MapGet("/{discordId}/team", async (string discordId, AppDbContext db, CancellationToken ct) =>
+        // `season` is a league id; omitted, the current season.
+        g.MapGet("/{discordId}/team", async (string discordId, string? season, AppDbContext db, CancellationToken ct) =>
         {
+            var leagueId = await Seasons.LeagueIdAsync(db, season, ct);
+            if (leagueId is null && !string.IsNullOrEmpty(season))
+                return Results.NotFound();
             var user = await db.Users.FirstOrDefaultAsync(u => u.DiscordId == discordId, ct);
-            var team = await Seasons.CurrentTeams(db).FirstOrDefaultAsync(t => t.CoachId == discordId, ct);
+            var team = await db.Teams.FirstOrDefaultAsync(t => t.LeagueId == leagueId && t.CoachId == discordId, ct);
 
             if (team is null)
                 return Results.Ok(new
@@ -161,6 +165,21 @@ public static class PlayersApi
                 replaced = picks.Where(p => p.replaced),
             });
         });
+
+        // A season's coaches, for the Teams page tabs. Past seasons' coaches may have
+        // no User row, so the names come from the teams. `season` as above.
+        var seasonTeams = app.MapGet("/api/teams", async (string? season, AppDbContext db, CancellationToken ct) =>
+        {
+            var leagueId = await Seasons.LeagueIdAsync(db, season, ct);
+            if (leagueId is null && !string.IsNullOrEmpty(season))
+                return Results.NotFound();
+            var teams = await db.Teams
+                .Where(t => t.LeagueId == leagueId)
+                .Select(t => new { discordId = t.CoachId, username = t.CoachName })
+                .ToListAsync(ct);
+            return Results.Ok(teams.OrderBy(t => t.username, StringComparer.OrdinalIgnoreCase));
+        }).RequireAuthorization();
+        if (corsPolicy is not null) seasonTeams.RequireCors(corsPolicy);
 
         // Server-to-server: the Showdown battle server's team validator calls this at
         // validation time to enforce that a coach only battles with their drafted
