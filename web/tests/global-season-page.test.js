@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadPage } = require('./page.js');
@@ -85,13 +87,57 @@ test('the season sits in the header, left of the title', () => {
 
 test('a divider splits the seasonal tabs and the Teambuilder from the informational ones', () => {
   const page = loadPage();
-  const items = page.document.getElementById('tabs').children
-    .map((c) => (c.classList.contains('tab-divider') ? '|' : c.dataset.view ?? c.id));
+  const [season, divider, info] = page.document.getElementById('tabs').children;
+  const views = (group) => group.children.map((t) => t.dataset.view);
 
-  assert.deepEqual(items.slice(0, items.indexOf('|') + 1),
-    ['scoreboard', 'draft', 'teams', 'schedule', 'playoffs', 'reroll', 'teambuilder', '|']);
-  for (const view of ['power', 'stats', 'draftstats', 'tierlist', 'tiershifts'])
-    assert.ok(items.indexOf(view) > items.indexOf('|'), view);
+  assert.ok(season.classList.contains('tab-group--season'));
+  assert.deepEqual(views(season), ['scoreboard', 'draft', 'teams', 'schedule', 'playoffs', 'reroll', 'teambuilder']);
+  assert.ok(divider.classList.contains('tab-divider'));
+  assert.deepEqual(views(info), ['power', 'stats', 'draftstats', 'tierlist', 'tiershifts', 'tiers']);
+});
+
+test('the divider sits at the centre of the page', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  const tabs = css.match(/^\.tabs \{([^}]*)\}/m)[1];
+
+  assert.match(tabs, /grid-template-columns: 1fr auto 1fr;/);
+  assert.match(css, /^\.tab-group--season \{ justify-content: flex-end; \}/m);
+});
+
+function mediaBlocks(css, width) {
+  const opener = `@media (max-width: ${width}px) {`;
+  const blocks = [];
+  for (let start = css.indexOf(opener); start >= 0; start = css.indexOf(opener, start + 1)) {
+    let depth = 0;
+    for (let i = css.indexOf('{', start); i < css.length; i++) {
+      if (css[i] === '{') depth++;
+      else if (css[i] === '}' && --depth === 0) {
+        blocks.push(css.slice(start, i));
+        break;
+      }
+    }
+  }
+  return blocks;
+}
+
+const mediaBlock = (css, width, rule) => mediaBlocks(css, width).find((block) => block.includes(rule)) ?? '';
+
+test('a narrow page stacks the title above the season, ready up and sign in row', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  const narrow = mediaBlock(css, 920, 'header {');
+
+  assert.match(narrow, /header \{[^}]*flex-wrap: wrap;/);
+  assert.match(narrow, /h1 \{ flex: 1 1 100%; \}/);
+  assert.match(narrow, /\.header-left, \.header-right, \.account \{ display: contents; \}/);
+  assert.match(narrow, /\.tabs \{ order: 1; flex-basis: 100%; \}/);
+});
+
+test('on a phone the title shares its row with the hamburger', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  const phone = mediaBlock(css, 620, 'header {');
+
+  assert.match(phone, /h1 \{ flex-basis: calc\(100% - 46px\);/);
+  assert.match(phone, /\.tab-group \{ display: contents; \}/);
 });
 
 test('the season defaults to the current one', async () => {
