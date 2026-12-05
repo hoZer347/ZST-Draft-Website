@@ -157,6 +157,16 @@ public static class MobileApi
             return Results.Ok(pool);
         });
 
+        // How a season's pool tiers moved against the season before it. `season` is
+        // a league id; omitted, the current season.
+        api.MapGet("/tier-shifts", async (string? season, AppDbContext db, CancellationToken ct) =>
+        {
+            if (await Seasons.LeagueIdAsync(db, season, ct) is not int leagueId
+                || await TierShifts.ForSeasonAsync(db, leagueId, ct) is not { } shifts)
+                return Results.NotFound();
+            return Results.Ok(shifts);
+        });
+
         // Pre-built random teams from the signed-in coach's own drafted roster,
         // the teambuilder's "pre-build my teams" seed (a ready starter team per
         // week the coach can then edit). Best-effort: empty if the roster or the
