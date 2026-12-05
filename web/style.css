@@ -205,26 +205,27 @@ main {
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
 }
-.tab-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.tab-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .tab-group--season { justify-content: flex-end; }
 .tab {
   background: none;
   border: 0;
-  padding: 6px 14px;
+  padding: 5px 10px;
   border-radius: 999px;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--muted);
   cursor: pointer;
 }
 .tab:hover { color: var(--text); background: var(--bg); }
 .tab.active { color: #fff; background: var(--accent); }
 /* Splits the season's tabs from the informational ones. */
-.tab-divider { align-self: stretch; width: 1px; margin: 4px 8px; background: var(--line); }
+.tab-divider { align-self: stretch; width: 1px; margin: 3px 6px; background: var(--line); }
 /* Too narrow for both groups on one row: the info tabs go below the season's, without the divider. */
 @media (min-width: 621px) {
-  .tabs--split { grid-template-columns: 1fr; row-gap: 4px; }
+  .tabs--split { grid-template-columns: 1fr; row-gap: 2px; }
   .tabs--split .tab-divider { display: none; }
   .tabs--split .tab-group { justify-content: center; }
 }
