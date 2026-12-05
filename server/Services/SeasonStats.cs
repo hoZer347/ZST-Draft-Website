@@ -116,7 +116,7 @@ public static class SeasonStats
             s.Pick.PokemonEntry.Name,
             s.Pick.PokemonEntry.DexNumber,
             s.Pick.PokemonEntry.Sprite,
-            s.Pick.Tier.ToString(),
+            s.Pick.PokemonEntry.Tier.ToString(),
             s.Pick.TeraType,
             s.Pick.TeamId,
             myDiscordId != null && s.Pick.Team.CoachId == myDiscordId,

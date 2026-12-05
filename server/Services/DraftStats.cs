@@ -56,7 +56,7 @@ public static class DraftStats
                     p.PokemonEntry.Name,
                     p.PokemonEntry.Sprite,
                     p.PokemonEntry.DexNumber,
-                    Tier = p.Tier.ToString(),
+                    Tier = p.PokemonEntry.Tier.ToString(),
                     p.TeraType,
                     p.OtherOptions,
                     Trainer = p.Team.CoachName,
@@ -76,10 +76,15 @@ public static class DraftStats
 
         var cmp = StringComparer.OrdinalIgnoreCase;
 
-        // Across seasons a mon shows its most recent tier; one season keeps that season's tier.
+        // Across seasons a mon shows its most recent tier; one season shows that season's tier
+        // (the slot a pick was drafted into can differ from it after a retier).
         var recentTiers = leagueIds.Count > 1
             ? await PokemonTiers.MostRecentAsync(db, ct)
-            : new Dictionary<string, Tier>(cmp);
+            : (await db.Pokemon
+                    .Where(p => leagueIds.Contains(p.LeagueId))
+                    .Select(p => new { p.Name, p.Tier })
+                    .ToListAsync(ct))
+                .ToDictionary(p => p.Name, p => p.Tier, cmp);
         string? TierShown(string name, string? seasonTier) =>
             recentTiers.TryGetValue(name, out var recent) ? recent.ToString() : seasonTier;
 

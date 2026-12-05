@@ -105,13 +105,14 @@ public static class PlayersApi
             // Mons rerolled out stay listed apart, with the stats they earned for the team.
             var picks = await db.Picks
                 .Where(p => p.TeamId == team.Id)
-                .OrderBy(p => p.Tier).ThenBy(p => p.PickNumber)
+                .OrderBy(p => p.PokemonEntry.Tier).ThenBy(p => p.PickNumber)
                 .Select(p => new
                 {
                     p.PickNumber,
                     p.WasReroll,
                     replaced = p.ReplacedAt != null,
-                    tier = p.Tier.ToString(),
+                    tier = p.PokemonEntry.Tier.ToString(),
+                    slot = p.Tier.ToString(),
                     p.TeraType,
                     p.PokemonEntry.Name,
                     p.PokemonEntry.DexNumber,

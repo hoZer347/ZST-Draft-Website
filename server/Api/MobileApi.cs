@@ -435,7 +435,7 @@ public static class MobileApi
                     {
                         p.PickNumber, p.TeamId, p.PokemonEntryId,
                         p.PokemonEntry.Name, p.PokemonEntry.DexNumber, p.PokemonEntry.Sprite,
-                        tier = p.Tier.ToString(), p.WasAutoPick, p.TeraType,
+                        tier = p.PokemonEntry.Tier.ToString(), slot = p.Tier.ToString(), p.WasAutoPick, p.TeraType,
                         p.WasReroll, replaced = p.ReplacedAt != null,
                         // JSON snapshot of the options passed on this turn (client parses it).
                         p.OtherOptions,

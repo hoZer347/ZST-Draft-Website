@@ -675,7 +675,7 @@ public static class ScheduleApi
                 // Home team first, then by tier (S -> C), then participants before
                 // benched, starters, KOs and finally name.
                 .OrderBy(kv => kv.Key.TeamId == lm.HomeTeamId ? 0 : 1)
-                .ThenBy(kv => (int)kv.Key.Tier)
+                .ThenBy(kv => (int)kv.Key.PokemonEntry.Tier)
                 .ThenByDescending(kv => kv.Value.Started || kv.Value.ActiveTurns > 0 || kv.Value.Kills > 0 || kv.Value.Deaths > 0)
                 .ThenByDescending(kv => kv.Value.Started)
                 .ThenByDescending(kv => kv.Value.Kills)
@@ -690,7 +690,7 @@ public static class ScheduleApi
                         name = kv.Key.PokemonEntry.Name,
                         sprite = kv.Key.PokemonEntry.Sprite,
                         dex = kv.Key.PokemonEntry.DexNumber, // lets applySprite fall back to Serebii/PokeAPI art for custom megas with no gen-5 sprite (e.g. M-Barbaracle)
-                        tier = kv.Key.Tier.ToString(),
+                        tier = kv.Key.PokemonEntry.Tier.ToString(),
                         tera = kv.Key.TeraType,
                         teraUsed = g.Terastallized, // false -> the client greys the Tera icon
                         played,
