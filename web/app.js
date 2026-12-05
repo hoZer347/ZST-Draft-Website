@@ -102,19 +102,29 @@ async function signedIn() {
   // draft-stats tabs need, so a refresh on those tabs loads instead of failing.
   // resolveLeague is only a single quick fetch, so we land directly on the cached tab
   // with no draft-tab flash. No redirects: the draft tab is just the default until
-  // you've navigated somewhere the first time.
+  // you've navigated somewhere the first time. A link (or a reload) naming a tab,
+  // season, team or series opens that instead, without adding a history entry.
+  const linked = navFromUrl(location.href);
   await landOnSavedTab({
-    init: resolveLeague,
+    init: async () => {
+      await resolveLeague();
+      if (linked.season !== viewSeason) showSeason(linked.season);
+    },
     show: showView,
-    saved: readActiveTab,
-    viewExists: (name) => !!document.getElementById(`view-${name}`),
+    saved: () => pickSavedTab(linked.view, viewExists, pickSavedTab(readActiveTab(), viewExists)),
+    viewExists,
   });
+  await restoreNav(linked);
 
   // Now that we've landed, hydrate the draft tab (state + roster + realtime) in the
   // background. It only fills the draft view, so it never delays the tab we're on.
   hydrateDraft();
   // Reveal the "Next matchup" header button if you have an upcoming game.
   refreshNextMatchup();
+}
+
+function viewExists(name) {
+  return !!document.getElementById(`view-${name}`);
 }
 
 // The tab name persisted by showView (or null in private mode / first visit).
@@ -130,6 +140,68 @@ let currentView = readActiveTab() || 'draft';
 function setActiveTab(name) {
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.view === name);
 }
+
+// ── history ────────────────────────────────────────────────────────────────
+// Each view the user opens (a tab, a team, a playoff series) is a browser history
+// entry, so Back and Forward step through them instead of leaving the site.
+// recordNav runs only where the user navigates; restoreNav replays an entry
+// through the same functions without recording one.
+
+function currentNav() {
+  const teamOpen = !el.teamPage.hidden;
+  return {
+    view: teamOpen ? 'teams' : currentView,
+    season: viewSeason,
+    team: teamOpen ? teamPageId : null,
+    series: !teamOpen && currentView === 'playoffs' && el.poSeries.open ? playoffsOpen : null,
+  };
+}
+
+// A new entry for what is now on screen, unless it already is the current one.
+// `replace` rewrites the current entry instead: a season pick, a corrected link.
+let restoringNav = 0;
+function recordNav({ replace = false } = {}) {
+  if (el.app.hidden || (restoringNav && !replace)) return;
+  const nav = currentNav();
+  if (!replace && sameNav(history.state?.nav, nav)) return;
+  const url = navUrl(nav, location.href);
+  if (replace) history.replaceState({ nav }, '', url);
+  else history.pushState({ nav }, '', url);
+}
+
+// Shows an entry's view. Its season goes first, as the team and series it names
+// belong to that season. A view that no longer resolves (an admin tab for a
+// non-admin, a team page with no teams) is written back as what is shown.
+async function restoreNav(nav) {
+  restoringNav++;
+  try {
+    await showNav(nav);
+  } finally {
+    restoringNav--;
+  }
+  recordNav({ replace: true });
+}
+
+async function showNav(nav) {
+  if (el.poSeries.open && !nav.series) el.poSeries.close();
+  if (nav.season !== viewSeason) {
+    if (!el.teamPage.hidden) closeTeam();
+    showSeason(nav.season);
+  }
+  const view = nav.view === 'teams' || viewExists(nav.view) ? nav.view : currentView;
+  if (view === 'teams') {
+    if (!nav.team) await openTeamsTab();
+    else if (nav.team !== teamPageId || el.teamPage.hidden) openTeam(nav.team);
+  } else if (view !== currentView || !el.teamPage.hidden) {
+    showView(view);
+  }
+  if (nav.series && currentView === 'playoffs' && el.teamPage.hidden) openSeriesWhenShown(nav.series);
+}
+
+window.addEventListener('popstate', (e) => {
+  if (el.app.hidden || archiveFor(location.hash, window.DRAFT_CONFIG.archives)) return;
+  restoreNav(e.state?.nav ?? navFromUrl(location.href));
+});
 
 // Admin-only "view as a dummy coach" control. Shows the picker for a real admin;
 // once viewing as someone, swaps to a "back to admin" button instead.
@@ -349,7 +421,10 @@ async function renderTeamTabs(activeId) {
     nb.className = 'team-tab team-tab--next' + (nextMatchupOpp.coachId === activeId ? ' active' : '');
     nb.textContent = '⚔ Next matchup';
     nb.title = `Scout ${nextMatchupOpp.name}'s team (${nextMatchupOpp.when})`;
-    nb.onclick = () => openTeam(nextMatchupOpp.coachId);
+    nb.onclick = () => {
+      openTeam(nextMatchupOpp.coachId);
+      recordNav();
+    };
     tabs.push(nb);
   }
   for (const p of teams) {
@@ -359,7 +434,10 @@ async function renderTeamTabs(activeId) {
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', p.discordId === activeId ? 'true' : 'false');
     b.textContent = p.username;
-    b.onclick = () => openTeam(p.discordId);
+    b.onclick = () => {
+      openTeam(p.discordId);
+      recordNav();
+    };
     tabs.push(b);
   }
   bar.replaceChildren(...tabs);
@@ -428,15 +506,19 @@ function openCoachTeam(coachId, season) {
 // Opens a coach's team in a season when the element is clicked or Entered.
 function opensCoachTeam(node, coachId, season) {
   node.tabIndex = 0;
+  const open = () => {
+    openCoachTeam(coachId, season);
+    recordNav();
+  };
   node.onclick = (e) => {
     e.stopPropagation();
-    openCoachTeam(coachId, season);
+    open();
   };
   node.onkeydown = (e) => {
     if (e.key !== 'Enter') return;
     e.stopPropagation();
     e.preventDefault();
-    openCoachTeam(coachId, season);
+    open();
   };
   return node;
 }
@@ -794,7 +876,7 @@ async function hydrateDraft() {
     if (leagueId != null) warmMatchups().catch(() => {});
     if (leagueId != null && Auth.user()) warmRosterKey();
 
-    wireSeasonSelect('season-select', showSeason);
+    wireSeasonSelect('season-select', chooseSeason);
     await refreshDraft();
     // Now that draft state (incl. the ready set) is loaded, re-render the roster
     // so ready markers show on first paint.
@@ -865,7 +947,8 @@ function showSeason(season) {
   scheduleData = null;
   playoffsData = null;
   scoreboardData = null;
-  if (!el.teamPage.hidden) openTeamsTab();
+  let teams = null;
+  if (!el.teamPage.hidden) teams = openTeamsTab();
   else if (currentView === 'schedule') ensureSchedule();
   else if (currentView === 'playoffs') ensurePlayoffs();
   else if (currentView === 'scoreboard') ensureScoreboard();
@@ -873,7 +956,14 @@ function showSeason(season) {
   else if (currentView === 'tiershifts') ensureTierShifts();
   resetTiers();
   if (currentView === 'tiers') ensureTiers();
-  return showDraftSeason(season);
+  return Promise.all([teams, showDraftSeason(season)]);
+}
+
+// A season picked in the header filters what is shown rather than leaving it, so it
+// rewrites the current history entry instead of adding one.
+async function chooseSeason(season) {
+  await showSeason(season);
+  recordNav({ replace: true });
 }
 
 // Live updates only ever refresh the current season (refreshDraft).
@@ -2343,7 +2433,12 @@ let playoffsGame = null;
 
 const schedIsOpen = (id) => schedOpenSet().has(id);
 
-el.poSeries.onclose = () => { playoffsOpen = null; };
+// However the dialog closes (its button, the backdrop, Escape), the bracket alone is
+// a new history entry; closes that come with a navigation record nothing new.
+el.poSeries.onclose = () => {
+  playoffsOpen = null;
+  recordNav();
+};
 el.poRevealAll.onclick = () => {
   const open = schedOpenSet();
   for (const id of hiddenGames(playoffsData?.rounds, schedIsOpen)) open.add(id);
@@ -2390,6 +2485,7 @@ function renderPlayoffs() {
   }
 
   playoffsView = visibleBracket(data.rounds, schedIsOpen);
+  openPendingSeries();
   const frag = document.createDocumentFragment();
   for (const r of data.rounds) {
     const col = document.createElement('div');
@@ -2407,6 +2503,22 @@ function renderPlayoffs() {
   }
   el.poBracket.replaceChildren(frag);
   renderSeries();
+}
+
+// A series named by a history entry, opened once the bracket that holds it is shown.
+let playoffsPending = null;
+function openSeriesWhenShown(key) {
+  playoffsPending = key;
+  openPendingSeries();
+}
+
+function openPendingSeries() {
+  if (!playoffsPending || !playoffsData || !playoffsView || currentView !== 'playoffs') return;
+  if (playoffsView.get(playoffsPending)?.games.length) {
+    openSeries(playoffsPending);
+    recordNav({ replace: true });
+  }
+  playoffsPending = null;
 }
 
 function openSeries(key) {
@@ -2482,7 +2594,10 @@ function playoffNode(v, myTeamId) {
   );
   node.append(sides);
   if (v.games.length) {
-    const open = () => openSeries(seriesKey(v.round.round, v.index));
+    const open = () => {
+      openSeries(seriesKey(v.round.round, v.index));
+      recordNav();
+    };
     sides.setAttribute('role', 'button');
     sides.tabIndex = 0;
     sides.onclick = open;
@@ -2549,6 +2664,7 @@ function syncAdminTabs() {
 function showView(name) {
   if (isAdminView(name) && !isRealAdmin()) name = 'draft'; // a saved admin tab for anyone else
   closeTeam(); // a view switch drops the team overlay
+  playoffsPending = null; // and a series a history entry was waiting to open
   closeTierFilters(); // and the mobile filter panel, so it doesn't linger open
   syncHeaderHeight(); // keep the sticky Filters button's offset correct
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== `view-${name}`;
@@ -2823,7 +2939,7 @@ async function loadSeasons() {
   for (const id of ['stats-filter-season', 'draftstats-filter-season'])
     $(id).replaceChildren(...options.map((o) => new Option(o.label, o.value)));
   const oneSeasonSelects = [
-    { id: 'season-select', season: viewSeason, show: showSeason },
+    { id: 'season-select', season: viewSeason, show: chooseSeason },
     { id: 'tierlist-filter-season', season: tierListSeason, show: showTierListSeason },
   ];
   for (const { id, season, show } of oneSeasonSelects) {
@@ -3235,8 +3351,9 @@ document.querySelectorAll('.tab').forEach((t) => {
     if (t.dataset.view === 'teambuilder') { openTeambuilder(); return; }
     // My team isn't a view either, it opens the same team-page overlay you get
     // by clicking your own icon in the roster, for the signed-in user.
-    if (t.dataset.view === 'teams') { openTeamsTab(); return; }
+    if (t.dataset.view === 'teams') { openTeamsTab().then(() => recordNav()); return; }
     showView(t.dataset.view);
+    recordNav();
   };
 });
 
@@ -4112,7 +4229,9 @@ on('ready-all-dummies', async () => {
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (el.tabs.classList.contains('open')) { setNav(false); return; }
-  if (el.teamPage && !el.teamPage.hidden) closeTeam();
+  if (!el.teamPage || el.teamPage.hidden) return;
+  closeTeam();
+  recordNav();
 });
 
 on('login', async () => {
@@ -4282,7 +4401,10 @@ function watchArchiveFragment(shown) {
 
   if (Auth.isLoggedIn()) {
     await signedIn();
-    if (openAsTeam) openTeam(signInAs);
+    if (openAsTeam) {
+      openTeam(signInAs);
+      recordNav({ replace: true });
+    }
     return;
   }
 
