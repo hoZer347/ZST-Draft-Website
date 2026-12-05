@@ -857,8 +857,8 @@ function wireSeasonSelect(id, show) {
   $(id).addEventListener('change', (e) => show(e.target.value));
 }
 
-// The header's season: the Draft, Teams, Schedule, Playoffs, Standings and Reroll
-// tabs follow it. Their caches drop and whichever of them is open reloads.
+// The header's season: the Draft, Teams, Schedule, Playoffs, Standings, Reroll and
+// Tier Shifts tabs follow it. Their caches drop and whichever of them is open reloads.
 function showSeason(season) {
   viewSeason = season;
   $('season-select').value = season;
@@ -870,6 +870,7 @@ function showSeason(season) {
   else if (currentView === 'playoffs') ensurePlayoffs();
   else if (currentView === 'scoreboard') ensureScoreboard();
   else if (currentView === 'reroll') ensureReroll();
+  else if (currentView === 'tiershifts') ensureTierShifts();
   return showDraftSeason(season);
 }
 
@@ -1505,7 +1506,6 @@ async function showTierListSeason(season) {
   renderTierList();
 }
 
-let tierShiftsSeason = CURRENT_SEASON;
 let tierShiftsRequest = 0;
 
 const SHIFT_GROUPS = [
@@ -1517,24 +1517,15 @@ const SHIFT_GROUPS = [
 const SHIFT_ARROWS = { up: '▲', down: '▼' };
 
 function resetTierShifts() {
-  tierShiftsSeason = CURRENT_SEASON;
   tierShiftsRequest++;
-  $('tiershifts-filter-season').value = CURRENT_SEASON;
 }
 
 async function ensureTierShifts() {
-  wireSeasonSelect('tiershifts-filter-season', showTierShiftsSeason);
-  await showTierShiftsSeason(tierShiftsSeason);
-}
-
-async function showTierShiftsSeason(season) {
-  tierShiftsSeason = season;
-  $('tiershifts-filter-season').value = season;
   const request = ++tierShiftsRequest;
   const body = $('tiershifts-body');
   body.replaceChildren(muted('Loading…'));
   try {
-    const res = await Auth.authFetch(tierShiftsPath(season));
+    const res = await Auth.authFetch(tierShiftsPath(viewSeason));
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const data = await res.json();
     if (request === tierShiftsRequest) renderTierShifts(data);
@@ -2819,7 +2810,6 @@ async function loadSeasons() {
   const oneSeasonSelects = [
     { id: 'season-select', season: viewSeason, show: showSeason },
     { id: 'tierlist-filter-season', season: tierListSeason, show: showTierListSeason },
-    { id: 'tiershifts-filter-season', season: tierShiftsSeason, show: showTierShiftsSeason },
   ];
   for (const { id, season, show } of oneSeasonSelects) {
     $(id).replaceChildren(...oneSeasonOptions.map((o) => new Option(o.label, o.value)));
