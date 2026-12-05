@@ -93,7 +93,7 @@ test('a divider splits the seasonal tabs and the Teambuilder from the informatio
   assert.ok(season.classList.contains('tab-group--season'));
   assert.deepEqual(views(season), ['scoreboard', 'draft', 'teams', 'schedule', 'playoffs', 'reroll', 'ruleset', 'teambuilder']);
   assert.ok(divider.classList.contains('tab-divider'));
-  assert.deepEqual(views(info), ['power', 'stats', 'draftstats', 'tierlist', 'tiershifts', 'tiers']);
+  assert.deepEqual(views(info), ['power', 'stats', 'draftstats', 'tierlist', 'tiershifts', 'tiers', 'advanced']);
 });
 
 test('the divider sits at the centre of the page', () => {
