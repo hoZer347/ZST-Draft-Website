@@ -33,6 +33,10 @@ public static class ReplayStatsScraper
         // the game keeps its starter flag; the mega occupies the same slot and
         // resolves to the same Pick, so it is never re-counted as a fresh switch-in.
         public bool Started;
+        // The first turn this mon was on the field: 1 for a lead, N for a mon sent in
+        // during turn N or as a replacement at the end of turn N - 1. 0 when it was
+        // brought but never entered.
+        public int StartTurn;
         // Terastallized at some point this game. Lets the UI grey a mon's Tera type
         // when it was never actually used.
         public bool Terastallized;
@@ -71,7 +75,14 @@ public static class ReplayStatsScraper
     /// (an audit aid: a healthy game leaves this empty).</summary>
     public sealed record Result(Dictionary<Pick, GameStat> Stats, int Turns, Dictionary<string, double> Uncredited);
 
-    private sealed class SlotState { public Pick? Pick; public double Hp = 1; }
+    private sealed class SlotState
+    {
+        public Pick? Pick;
+        public double Hp = 1;
+        public int EntryTurn;
+        public bool EntrySetStartTurn;
+        public bool EntrySetStarted;
+    }
 
     // The four active battle slots in doubles (singles just never fill p1b/p2b).
     private static readonly string[] ActiveSlots = ["p1a", "p1b", "p2a", "p2b"];
@@ -120,6 +131,26 @@ public static class ReplayStatsScraper
         var futureOwner = new Dictionary<string, (Pick? pick, string side)>(); // slot a Future Sight / Doom Desire is aimed at → its user (and side). Showdown keeps it as a slot condition, so it survives switches
         (string slot, Pick? pick, string side)? futureHit = null; // a future attack landing now: its bare -damage/-crit on that slot belong to its user, not the stale mover
         var turns = 0;
+        // The turn a mon entering now is first on the field for: a lead or a switch
+        // during turn N is there for N, a replacement after the |upkeep| that ends
+        // turn N is first there for N + 1.
+        var entryTurn = 1;
+
+        // An Illusion mon entered disguised, so its entry was credited to the disguise.
+        // Hand the lead flag and first turn that entry set over to the revealed mon.
+        void RevealIllusion(SlotState slot, Pick? disguise)
+        {
+            if (slot.Pick is null || slot.Pick == disguise) return;
+            var revealed = Stat(slot.Pick);
+            if (disguise is not null && stats.TryGetValue(disguise, out var fake))
+            {
+                if (slot.EntrySetStarted) fake.Started = false;
+                if (slot.EntrySetStartTurn) fake.StartTurn = 0;
+            }
+            if (slot.EntrySetStarted) revealed.Started = true;
+            slot.EntrySetStartTurn = revealed.StartTurn == 0;
+            if (slot.EntrySetStartTurn) revealed.StartTurn = slot.EntryTurn;
+        }
 
         foreach (var rawLine in log.Split('\n'))
         {
@@ -137,15 +168,32 @@ public static class ReplayStatsScraper
                     if (parts.Length < 4) break;
                     var sid = SlotId(parts[2]);
                     var slot = Slot(sid);
+                    var disguise = slot.Pick;
                     slot.Pick = resolve(sid[..2], parts[3].Split(',')[0].Trim());
                     slot.Hp = parts.Length > 4 ? ParseHp(parts[4]) : 1;
-                    if (slot.Pick is not null)
+                    if (cmd == "replace")
+                        RevealIllusion(slot, disguise);
+                    else
                     {
-                        Stat(slot.Pick); // switching in counts as "brought" (GP)
-                        // The leads switch in before turn 1; mark them as starters.
-                        // (A forced switch (drag) or an Illusion reveal (replace)
-                        // only happens mid-game, so turns is already > 0 there.)
-                        if (cmd == "switch" && turns == 0) Stat(slot.Pick).Started = true;
+                        slot.EntryTurn = entryTurn;
+                        slot.EntrySetStartTurn = false;
+                        slot.EntrySetStarted = false;
+                        if (slot.Pick is not null)
+                        {
+                            var entrant = Stat(slot.Pick); // switching in counts as "brought" (GP)
+                            // The leads switch in before turn 1; mark them as starters.
+                            // A forced switch (drag) only happens mid-game.
+                            if (cmd == "switch" && turns == 0)
+                            {
+                                slot.EntrySetStarted = !entrant.Started;
+                                entrant.Started = true;
+                            }
+                            if (entrant.StartTurn == 0)
+                            {
+                                entrant.StartTurn = entryTurn;
+                                slot.EntrySetStartTurn = true;
+                            }
+                        }
                     }
                     lastKiller.Remove(sid);
                     enteredThisTurn.Add(sid); // a bare tox on this mon before it acts is Toxic Spikes, not a move
@@ -192,10 +240,15 @@ public static class ReplayStatsScraper
                     // whose slot has no replacement (Hp 0) is NOT present: without the
                     // Hp guard it would keep counting to the end of the game.
                     turns++;
+                    entryTurn = turns;
                     enteredThisTurn.Clear(); // switch-in state only spans a switch → its immediate hazard chip
                     foreach (var sid in ActiveSlots)
                         if (slots.TryGetValue(sid, out var occ) && occ.Pick is not null && occ.Hp > 0)
                             Stat(occ.Pick).ActiveTurns++;
+                    break;
+
+                case "upkeep":
+                    entryTurn = turns + 1;
                     break;
 
                 case "move":
