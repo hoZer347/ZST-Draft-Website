@@ -53,7 +53,7 @@ erDiagram
   coach is shown). Seeded format below.
 - **PokedexEntry**: one mon of a season's Pokedex, whatever its tier, unique per
   `(LeagueId, Name)`. `Tier` is `S/A/B/C/X/Z/Untiered` (X banned, Z bad); the admin Tiering
-  tab edits it for the current season only. The sheet supplies the profile and the mon
+  tab edits it for the header season, never an imported one. The sheet supplies the profile and the mon
   list, never the tier after the first sync. The pool is materialised from the S/A/B/C rows.
   A new season copies the Pokedex, tiers included. Profile fields live on `PokemonProfile`,
   shared with `PokemonEntry`.

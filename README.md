@@ -286,10 +286,11 @@ rerolls and Tera rules use).
 
 **Tiers.** The site owns every mon's tier. The source sheet supplies the mon list and
 profiles; its Tier column only seeds a season that has no Pokedex yet. An admin's Tiering
-tab edits the current season's tiers (S A B C, X banned, Z bad, ? untiered), applying at
+tab edits the header season's tiers (S A B C, X banned, Z bad, ? untiered), applying at
 once to the pool; a mon drafted, picked or on offer this season can't leave S/A/B/C.
-Past and imported seasons are never edited. The same tiers feed the Teambuilder
-(below).
+A past season is seeded from its own pool if it has no Pokedex and edits like the
+current one, but an imported season is never edited. The Teambuilder gets the current
+season's tiers (below).
 The Standings tab counts regular-season games only.
 
 **Past seasons.** A season played before the site existed is imported from a folder
