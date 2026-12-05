@@ -12,7 +12,7 @@ server/         ASP.NET Core 9 (net9.0). REST API + SignalR hub + the draft
                 the site and the API are same-origin in production. EF Core over
                 SQLite (draftleague.db).
 web/            Static frontend (plain HTML/CSS/JS, no build step): the draft,
-                schedule, playoffs, scoreboard, power rankings, stats, and teambuilder tabs. Loaded by the
+                schedule, playoffs, standings, power rankings, stats, and teambuilder tabs. Loaded by the
                 .NET server above.
 battle-server/  Node service wrapping a real Pokemon Showdown build (the
                 Champions-capable checkout under client/caches, see lib/engine.js):
@@ -248,7 +248,7 @@ Regular Season and Playoffs boxes choose the games (playoffs start unticked):
 per pick. Its headers after Trainer drag to reorder, and Reset restores every setting. The
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
 The header's season dropdown (one season, no All, the current one by default) drives the
-Scoreboard, Draft, Teams, Schedule, Playoffs and Reroll tabs: a past season's draft shows
+Standings, Draft, Teams, Schedule, Playoffs and Reroll tabs: a past season's draft shows
 read-only, and its teams come from `GET /api/teams?season=<id>` and
 `GET /api/players/<discordId>/team?season=<id>`. The Tier list picks its own season and
 shows that season's pool and tiers (`GET /api/pool?season=<id>`).
@@ -267,7 +267,7 @@ tab edits the current season's tiers (S A B C, X banned, Z bad, ? untiered), app
 once to the pool; a mon drafted, picked or on offer this season can't leave S/A/B/C.
 Past and imported seasons are never edited. The same tiers feed the Teambuilder
 (below).
-The Scoreboard counts regular-season games only.
+The Standings tab counts regular-season games only.
 
 **Past seasons.** A season played before the site existed is imported from a folder
 of its collected history ([SeasonHistoryImporter](server/Services/SeasonHistoryImporter.cs)):
@@ -374,7 +374,7 @@ unbanlist, National Dex hooks and restored Terastallization and drops only the d
 check a headless run has no coach for, so a simulated season plays by the rules real
 games do. It then plays a
 whole season of real Showdown battles headlessly, playoffs included, and scrapes the
-results, so the schedule/scoreboard/stats/playoffs tabs can be exercised without
+results, so the schedule/standings/stats/playoffs tabs can be exercised without
 waiting on live games.
 
 ## Auth

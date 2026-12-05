@@ -54,7 +54,7 @@ ASPNETCORE_ENVIRONMENT=Development ConnectionStrings__Default="Data Source=verif
 
 ## Tier-coloured Pokemon entries (`.tier-fill` / `.tier-entry`)
 
-Every drafted-mon element (Scoreboard, Draft Stats, the draft pick feed, the schedule's battle-stats rows) reuses one standard in `web/style.css`:
+Every drafted-mon element (Standings, Draft Stats, the draft pick feed, the schedule's battle-stats rows) reuses one standard in `web/style.css`:
 
 - `.tier-fill`: the colouring only, display-agnostic (a tier lip and a 90deg wash). Compose `tier-fill tier--X [tier-fill--mine]`.
 - `.tier-entry`: `.tier-fill` plus a flex sprite/name/value row for simple lists. Compose `tier-entry tier--X [tier-entry--mine]`. It reads `--entry-sprite` (default 34px): set it on the caller and row and sprite scale together.

@@ -808,7 +808,7 @@ function wireSeasonSelect(id, show) {
   $(id).addEventListener('change', (e) => show(e.target.value));
 }
 
-// The header's season: the Draft, Teams, Schedule, Playoffs, Scoreboard and Reroll
+// The header's season: the Draft, Teams, Schedule, Playoffs, Standings and Reroll
 // tabs follow it. Their caches drop and whichever of them is open reloads.
 function showSeason(season) {
   viewSeason = season;
@@ -3105,7 +3105,7 @@ async function ensureScoreboard() {
     scoreboardData = data;
     renderScoreboard();
   } catch (e) {
-    body.replaceChildren(muted(`Couldn't load the scoreboard, ${e.message}`));
+    body.replaceChildren(muted(`Couldn't load the standings, ${e.message}`));
   }
 }
 
