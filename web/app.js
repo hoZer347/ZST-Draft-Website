@@ -62,6 +62,7 @@ function signedOut() {
   scoreboardData = null; // and the scoreboard cache
   powerData = null;
   resetDraftStats(); // and the draft-analytics cache
+  resetTierList();
   loadDevSignin(); // (localhost) repopulate the dev "Sign in as" picker
 }
 
@@ -637,7 +638,6 @@ let conn = null;
 let seasonDrafts = [];              // /api/drafts, the current season's first
 let draftSeason = CURRENT_SEASON;   // the Draft tab's season selection
 let draftSeasonRequest = 0;
-let draftSeasonWired = false;
 const viewingPastDraft = () => draftSeason !== CURRENT_SEASON;
 
 // Teams are identified by their coach, not a separate team name.
@@ -731,7 +731,7 @@ async function hydrateDraft() {
     if (leagueId != null) warmMatchups().catch(() => {});
     if (leagueId != null && Auth.user()) warmRosterKey();
 
-    wireDraftSeason();
+    wireSeasonSelect('draft-filter-season', showDraftSeason);
     await refreshDraft();
     // Now that draft state (incl. the ready set) is loaded, re-render the roster
     // so ready markers show on first paint.
@@ -782,15 +782,18 @@ function refreshDraft() {
   return refreshInFlight;
 }
 
-// The Draft tab's season selector: the season list the stats tabs share, no All.
-// Live updates only ever refresh the current season (refreshDraft).
-function wireDraftSeason() {
+// A one-season selector (no All) on the Draft and Tier list tabs: filled from the
+// season list the stats tabs share, it calls show with each choice. Each tab keeps
+// its own choice, as the stats tabs do.
+const wiredSeasonSelects = new Set();
+function wireSeasonSelect(id, show) {
   if (!statsSeasons) loadSeasons().catch(() => {});
-  if (draftSeasonWired) return;
-  draftSeasonWired = true;
-  $('draft-filter-season').addEventListener('change', (e) => showDraftSeason(e.target.value));
+  if (wiredSeasonSelects.has(id)) return;
+  wiredSeasonSelects.add(id);
+  $(id).addEventListener('change', (e) => show(e.target.value));
 }
 
+// Live updates only ever refresh the current season (refreshDraft).
 async function showDraftSeason(season) {
   draftSeason = season;
   $('draft-filter-season').value = season;
@@ -1319,19 +1322,43 @@ async function connect() {
 // ALL_TYPES, ROLES and rolesOf live in pool-logic.js (loaded first) as globals,
 // so the filter logic can be unit-tested and benchmarked headlessly.
 
-let poolCache = null;
+const poolBySeason = new Map(); // season selection → its pool; past seasons are frozen
+let poolCache = null;            // the pool the tier list shows
+let tierListSeason = CURRENT_SEASON;
+let tierListRequest = 0;
 let tlBuilt = false;
+
+function resetTierList() {
+  poolBySeason.clear();
+  poolCache = null;
+  tierListSeason = CURRENT_SEASON;
+  tierListRequest++;
+  $('tierlist-filter-season').value = CURRENT_SEASON;
+}
 
 async function ensureTierList() {
   if (!tlBuilt) buildTierFilters();
+  wireSeasonSelect('tierlist-filter-season', showTierListSeason);
+  await showTierListSeason(tierListSeason);
+}
+
+async function showTierListSeason(season) {
+  tierListSeason = season;
+  $('tierlist-filter-season').value = season;
+  const request = ++tierListRequest;
+  poolCache = poolBySeason.get(season) ?? null;
   if (poolCache == null) {
-    el.tlBody.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Loading…' }));
+    el.tlCount.textContent = '';
+    el.tlBody.replaceChildren(muted('Loading…'));
     try {
-      const res = await Auth.authFetch('/api/pool');
+      const res = await Auth.authFetch(poolPath(season));
       if (!res.ok) throw new Error(`Failed (${res.status})`);
-      poolCache = await res.json();
+      const pool = await res.json();
+      poolBySeason.set(season, pool);
+      if (request !== tierListRequest) return; // a newer selection owns the tab
+      poolCache = pool;
     } catch (e) {
-      el.tlBody.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: `Couldn't load the pool, ${e.message}` }));
+      if (request === tierListRequest) el.tlBody.replaceChildren(muted(`Couldn't load the pool, ${e.message}`));
       return;
     }
   }
@@ -1442,6 +1469,11 @@ function tlRefreshFacets() {
 
 function renderTierList() {
   if (poolCache == null) return;
+  if (!poolCache.length) {
+    el.tlCount.textContent = '';
+    el.tlBody.replaceChildren(muted('This season has no tier list.'));
+    return;
+  }
   tlRefreshFacets(); // narrow the dropdowns/checkboxes before filtering
   const filtered = poolCache.filter((m) => tlPasses(m, null));
   el.tlCount.textContent = `${filtered.length} of ${poolCache.length} shown`;
@@ -2387,21 +2419,27 @@ async function ensureStats() {
 }
 
 // Fills the Season dropdowns: the current season, each past one, then All (not on
-// the Draft tab). Shared by the Stats, Draft Stats and Draft pages: one fetch fills all three.
+// the Draft and Tier list tabs). One fetch fills every page's.
 async function loadSeasons() {
   const res = await Auth.authFetch('/api/seasons');
   if (!res.ok) throw new Error(`Failed (${res.status})`);
   statsSeasons = await res.json();
   const options = seasonOptions(statsSeasons);
-  const draftOptions = seasonOptions(statsSeasons, { withAll: false });
+  const oneSeasonOptions = seasonOptions(statsSeasons, { withAll: false });
   const known = (choices, season) => choices.some((o) => o.value === season);
   if (!known(options, statsFilter.season)) statsFilter.season = CURRENT_SEASON;
   if (!known(options, draftStatsSeason)) draftStatsSeason = CURRENT_SEASON;
   for (const id of ['stats-filter-season', 'draftstats-filter-season'])
     $(id).replaceChildren(...options.map((o) => new Option(o.label, o.value)));
-  $('draft-filter-season').replaceChildren(...draftOptions.map((o) => new Option(o.label, o.value)));
-  if (known(draftOptions, draftSeason)) $('draft-filter-season').value = draftSeason;
-  else if (viewingPastDraft()) showDraftSeason(CURRENT_SEASON);
+  const oneSeasonSelects = [
+    { id: 'draft-filter-season', season: draftSeason, show: showDraftSeason },
+    { id: 'tierlist-filter-season', season: tierListSeason, show: showTierListSeason },
+  ];
+  for (const { id, season, show } of oneSeasonSelects) {
+    $(id).replaceChildren(...oneSeasonOptions.map((o) => new Option(o.label, o.value)));
+    if (known(oneSeasonOptions, season)) $(id).value = season;
+    else if (season !== CURRENT_SEASON) show(CURRENT_SEASON);
+  }
 }
 
 function statsRow(r) {
@@ -3341,7 +3379,7 @@ on('sync-pokedex', async () => {
     const res = await Auth.authFetch(`/api/admin/drafts/${draftId}/sync-pokedex`, { method: 'POST' });
     const body = await res.json().catch(() => null);
     if (!res.ok) throw new Error(body?.error ?? `Failed (${res.status})`);
-    poolCache = null; // the tier list re-fetches the new pool the next time it opens
+    poolBySeason.delete(CURRENT_SEASON); // the tier list re-fetches the new pool the next time it opens
     const tierlist = $('view-tierlist');
     if (tierlist && !tierlist.hidden) await ensureTierList();
     say(`Pokédex refreshed: ${body.changed} row(s) changed, ${body.total} in the pool.`);
