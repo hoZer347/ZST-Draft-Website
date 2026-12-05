@@ -58,7 +58,9 @@ erDiagram
   shared with `PokemonEntry`.
 - **PokemonEntry**: one draftable mon, S/A/B/C only. `Tier` (S/A/B/C) is the mon's tier in
   that season, shown in every season view; `DexNumber`, `Sprite` (the
-  Showdown slug, e.g. `charizard-megay`, distinguishing forms that share a dex).
+  Showdown slug, e.g. `charizard-megay`, distinguishing forms that share a dex;
+  every season takes the newest pokédex's slug for a mon of the same name at boot, sheet
+  sync and import, so a slug fixed in the sheet reaches past seasons).
   `DraftedByTeamId` is `null` while available and set once drafted, **this is how a
   mon leaves the pool.** Pool imported into
   [server/Data/pokemon-pool.json](server/Data/pokemon-pool.json) and loaded by

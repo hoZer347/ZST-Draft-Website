@@ -95,6 +95,7 @@ public sealed class SeasonHistoryImporter(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         await TeamPasteStore.ImportLeagueAsync(db, config, league.Id, ct);
+        await PoolSprites.AlignAsync(db, ct);
 
         log.LogInformation("Imported season {Name} from {Slug}: {Matches} matches, {Replays} from replays",
             league.Name, slug, file.Matches.Count, replays);

@@ -126,6 +126,7 @@ public class PokedexSync(
         await db.SaveChangesAsync(ct);
 
         var pooled = await MaterialisePoolAsync(leagueId, null, ct);
+        await PoolSprites.AlignAsync(db, ct);
 
         log.LogInformation("Pokédex sync: {Added} added, {Updated} updated, {Removed} removed, {Pool} pool rows changed for league {League}",
             added, updated, removed, pooled, leagueId);

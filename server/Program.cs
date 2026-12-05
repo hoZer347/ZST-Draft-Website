@@ -210,6 +210,7 @@ using (var scope = app.Services.CreateScope())
     db.Database.EnsureCreated();
     SchemaPatcher.Apply(db);
     if (app.Environment.IsDevelopment()) await DevSeed.SeedAsync(db);
+    await PoolSprites.AlignAsync(db);
     foreach (var leagueId in await db.Leagues.Select(l => l.Id).ToListAsync())
         await Playoffs.SyncAsync(db, leagueId);
     scope.ServiceProvider.GetRequiredService<TeambuilderTiers>().Request();
