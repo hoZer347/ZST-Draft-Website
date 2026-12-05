@@ -28,6 +28,7 @@ erDiagram
     Draft ||--o{ DraftSlot : "pick order"
     Draft ||--o{ OfferedOption : "current turn"
     Draft ||--o{ Pick : "history"
+    Draft ||--o{ PassedOption : "passed per coach"
     Team ||--o{ Pick : makes
     PokemonEntry ||--o{ Pick : drafted
     Team ||--o{ PokemonEntry : "drafted (DraftedByTeamId)"
@@ -73,6 +74,10 @@ erDiagram
   walks it (round *r* forward on even rounds, reversed on odd).
 - **OfferedOption**: a mon on offer to the on-clock coach. Persisted so a refresh
   can't reroll; cleared on every advance/rollback/abort.
+- **PassedOption**: a pool entry a coach was offered and didn't take (`TeamId`,
+  `PokemonEntryId`, and `PickId` when passed over by a pick, null when by a skip).
+  Kept out of that coach's later rolls by exact entry, so other forms with the same
+  dex number stay in. Goes with its pick on rollback; cleared on abort; carried in snapshots.
 - **Pick**: authoritative record, `PickNumber`, `TeamId`, `PokemonEntryId`, `Tier` (the slot
   it was drafted into, which slot counting, rerolls and Tera use; it can differ from the
   mon's current `PokemonEntry.Tier`),
@@ -118,8 +123,9 @@ stateDiagram-v2
    snake `Order`, sets `Running`, arms the clock. Re-starting after an abort rebuilds
    the roster.
 4. **Offer** (on-clock coach, `POST /api/drafts/{id}/offer`): samples `OptionsOffered`
-   undrafted mons of that tier into `Offered`. Re-opening the same tier returns the
-   same set. A tier with no open slot for that team is rejected.
+   undrafted mons of that tier into `Offered`, leaving out ones that coach passed over
+   (`PassedOption`) unless too few others remain to fill the roll. Re-opening the same
+   tier returns the same set. A tier with no open slot for that team is rejected.
 5. **Pick** (`POST /api/drafts/{id}/pick`): writes the `Pick`, stamps
    `DraftedByTeamId`, clears `Offered`, advances `CurrentIndex`, resets the clock,
    pushes `pickMade`/`turnChanged`. At `CurrentIndex == Order.Count` the draft is

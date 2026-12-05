@@ -131,6 +131,10 @@ Load-bearing rules, all covered by the test suite:
 - **Options are cached per turn.** Re-requesting returns the same set, so a coach
   cannot refresh until the sample contains something they like.
 - **One tier per turn.** Opening C then trying S is rejected.
+- **A mon a coach passes over leaves their later rolls.** Every option offered but
+  not taken, by a pick or a skip, stays out of that coach's rolls for the draft.
+  Only that exact entry: passing Latias still leaves Mega Latias. Passed mons only
+  return to fill a roll once too few others are left.
 - **Auto-pick walks C then B then A then S.** An idle coach loses their least
   valuable slot, never their S pick.
 - **Pick order is shuffled at Start** and the whole draft serializes on a lock,
