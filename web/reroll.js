@@ -117,6 +117,7 @@
       seed.textContent = `#${e.seed}`;
       const coach = document.createElement('span');
       coach.textContent = e.coach;
+      linkCoach(coach, e.coachId, viewSeason);
       const status = document.createElement('span');
       status.className = `reroll-chip${e.done ? ' reroll-chip--done' : ''}`;
       if (d.state !== 'NotStarted') status.textContent = e.done ? 'Done' : 'Waiting';
@@ -224,6 +225,7 @@
     const who = document.createElement('span');
     who.className = 'pick-team';
     who.textContent = e.coach;
+    linkCoach(who, e.coachId, viewSeason);
     end.append(who);
     if (e.tier) end.append(tierBadge(e.tier));
 

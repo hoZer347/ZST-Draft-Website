@@ -195,9 +195,7 @@ async function loadPlayers() {
   list.replaceChildren(...players.map((p) => {
     const { li, avatar, name } = playerRow(p.avatarUrl, p.username);
     // Clicking a player opens their team page over the draft.
-    li.tabIndex = 0;
-    li.onclick = () => openTeam(p.discordId);
-    li.onkeydown = (e) => { if (e.key === 'Enter') openTeam(p.discordId); };
+    opensCoachTeam(li, p.discordId, viewSeason);
 
     // The right-hand tag reports ready status. Readied-up coaches show a green
     // "ready" from the latest draft state. Before the draft starts an admin can
@@ -261,6 +259,7 @@ function renderSeasonCoaches(s) {
   const teams = [...s.teams].sort((a, b) => firstSlot(a) - firstSlot(b));
   el.playerList.replaceChildren(...teams.map((t) => {
     const { li, avatar, name } = playerRow(t.avatarUrl, t.coachName);
+    opensCoachTeam(li, t.coachId, viewSeason);
     const tag = document.createElement('span');
     tag.className = 'player-ready';
     li.append(avatar, name, tag);
@@ -366,6 +365,7 @@ async function renderTeamTabs(activeId) {
   }
   bar.replaceChildren(...tabs);
   bar.hidden = tabs.length === 0;
+  tabs.find((tab) => tab.classList.contains('active'))?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // The Teams tab opens your own roster in the viewed season. Without one (a visitor,
@@ -412,6 +412,53 @@ async function refreshNextMatchup() {
   }
   // The pill lives in the team-page tab bar, so repaint it if that page is open.
   if (teamPageId != null) renderTeamTabs(teamPageId);
+}
+
+// The league the Current season selection shows.
+const currentLeagueId = () => statsSeasons?.find((s) => s.current)?.id ?? leagueId;
+
+// Opens a coach's team in a season, switching the header to that season first when
+// the click came from another one.
+function openCoachTeam(coachId, season) {
+  if (el.poSeries.open) el.poSeries.close(); // the series dialog is modal, over the team page
+  if (!el.teamPage.hidden) closeTeam();
+  if (season !== viewSeason) showSeason(season);
+  return openTeam(coachId);
+}
+
+// Opens a coach's team in a season when the element is clicked or Entered.
+function opensCoachTeam(node, coachId, season) {
+  node.tabIndex = 0;
+  node.onclick = (e) => {
+    e.stopPropagation();
+    openCoachTeam(coachId, season);
+  };
+  node.onkeydown = (e) => {
+    if (e.key !== 'Enter') return;
+    e.stopPropagation();
+    e.preventDefault();
+    openCoachTeam(coachId, season);
+  };
+  return node;
+}
+
+// Makes a rendered coach name a link to that coach's team in a season. Without a
+// coach or season the name stays plain text.
+function linkCoach(node, coachId, season) {
+  if (coachId == null || season == null) return node;
+  node.classList.add('coach-link');
+  node.setAttribute('role', 'link');
+  return opensCoachTeam(node, coachId, season);
+}
+
+// Undoes linkCoach on an element that outlives its render.
+function unlinkCoach(node) {
+  node.classList.remove('coach-link');
+  node.removeAttribute('tabindex');
+  node.removeAttribute('role');
+  node.onclick = null;
+  node.onkeydown = null;
+  return node;
 }
 
 async function openTeam(discordId) {
@@ -657,6 +704,7 @@ const viewingPastSeason = () => viewSeason !== CURRENT_SEASON;
 const viewLeagueId = () => seasonLeagueId(viewSeason, leagueId);
 
 // Teams are identified by their coach, not a separate team name.
+const coachIdOf = (id) => draft?.teams.find((t) => t.Id === id || t.id === id)?.coachId ?? null;
 const teamName = (id) => {
   const t = draft?.teams.find((t) => t.Id === id || t.id === id);
   return t?.coachName ?? `Team ${id}`;
@@ -859,6 +907,8 @@ function render(s) {
   const mine = myTeamId != null && s.onClockTeamId === myTeamId;
 
   el.onClock.textContent = s.onClockTeamId == null ? '–' : teamName(s.onClockTeamId);
+  unlinkCoach(el.onClock);
+  if (s.onClockTeamId != null) linkCoach(el.onClock, coachIdOf(s.onClockTeamId), viewSeason);
   el.onClock.classList.toggle('mine', mine);
   renderTurnCountdown(s);
   // Once the draft is done there's no one on the clock, hide that box for
@@ -1002,9 +1052,15 @@ function renderTurn(mine, s) {
   const rule = (t) => s.tierRules.find((r) => r.tier === t) ?? { slotsPerTeam: 0 };
   const used = (t) => s.picks.filter((p) => p.teamId === s.onClockTeamId && (p.slot ?? p.tier) === t).length;
 
-  el.turnLabel.textContent = canAct
-    ? (openTier ? `Your pick, ${openTier} tier` : 'Your pick, choose a tier')
-    : (openTier ? `${onClockName} is picking, ${openTier} tier` : `${onClockName} is on the clock`);
+  if (canAct) {
+    el.turnLabel.textContent = openTier ? `Your pick, ${openTier} tier` : 'Your pick, choose a tier';
+  } else {
+    const coach = linkCoach(
+      Object.assign(document.createElement('span'), { textContent: onClockName }),
+      coachIdOf(s.onClockTeamId),
+      viewSeason);
+    el.turnLabel.replaceChildren(coach, openTier ? ` is picking, ${openTier} tier` : ' is on the clock');
+  }
 
   el.tiers.replaceChildren(...TIERS.map((key, ordinal) => {
     const remaining = rule(key).slotsPerTeam - used(key);
@@ -1109,6 +1165,7 @@ function pickRow(p) {
   const who = document.createElement('span');
   who.className = 'pick-team';
   who.textContent = teamName(p.teamId);
+  linkCoach(who, coachIdOf(p.teamId), viewSeason);
   const badge = document.createElement('span');
   badge.className = `tier-badge tier-badge--${p.tier}`;
   badge.textContent = p.tier;
@@ -1158,6 +1215,7 @@ function skipRow(sk) {
   const who = document.createElement('span');
   who.className = 'pick-team';
   who.textContent = teamName(sk.teamId);
+  linkCoach(who, coachIdOf(sk.teamId), viewSeason);
   const badge = document.createElement('span');
   badge.className = 'pick-skip-badge';
   badge.textContent = sk.wasAuto ? 'auto' : 'skip';
@@ -1664,6 +1722,7 @@ function tlCard(m) {
     owner.className = 'tl-mon-owner';
     owner.textContent = m.owner;
     owner.title = `Drafted by ${m.owner}`;
+    linkCoach(owner, m.ownerCoachId, tierListSeason);
     card.append(owner);
   }
   return card;
@@ -1873,9 +1932,9 @@ function matchCard(m, size) {
   const row = document.createElement('div');
   row.className = 'match-row';
   row.append(
-    teamSide(m.homeName, m.homeAvatar, m.homeTeamId === m.myTeamId, homeWon, 'home'),
+    teamSide(m.homeName, m.homeAvatar, m.homeTeamId === m.myTeamId, homeWon, 'home', m.homeCoachId),
     matchMiddle(m, card, canEdit, collapsed, () => reopenMatchCard(card, m, size)),
-    teamSide(m.awayName, m.awayAvatar, m.awayTeamId === m.myTeamId, awayWon, 'away'),
+    teamSide(m.awayName, m.awayAvatar, m.awayTeamId === m.myTeamId, awayWon, 'away', m.awayCoachId),
   );
   card.append(head, row);
 
@@ -2028,13 +2087,14 @@ function autoRecordNote() {
   return p;
 }
 
-function teamSide(name, avatarUrl, isMe, won, which) {
+function teamSide(name, avatarUrl, isMe, won, which, coachId) {
   const side = document.createElement('div');
   side.className = `match-team match-team--${which}` + (won ? ' won' : '') + (isMe ? ' me' : '');
 
   const n = document.createElement('span');
   n.className = 'match-team-name';
   n.textContent = name;
+  linkCoach(n, coachId, viewSeason);
 
   const inner = [n];
   if (isMe) {
@@ -2375,7 +2435,7 @@ function playoffNode(v, myTeamId) {
   const node = document.createElement('div');
   const mine = myTeamId != null && (v.home?.teamId === myTeamId || v.away?.teamId === myTeamId);
   node.className = 'po-node' + (v.series.bye ? ' po-node--bye' : '') + (mine ? ' po-node--mine' : '');
-  const sides = document.createElement(v.games.length ? 'button' : 'div');
+  const sides = document.createElement('div');
   sides.className = 'po-sides';
   sides.append(
     playoffSide(v.home, 'TBD', v.homeWins, v.winnerTeamId, myTeamId),
@@ -2383,8 +2443,15 @@ function playoffNode(v, myTeamId) {
   );
   node.append(sides);
   if (v.games.length) {
-    sides.type = 'button';
-    sides.onclick = () => openSeries(seriesKey(v.round.round, v.index));
+    const open = () => openSeries(seriesKey(v.round.round, v.index));
+    sides.setAttribute('role', 'button');
+    sides.tabIndex = 0;
+    sides.onclick = open;
+    sides.onkeydown = (e) => {
+      if (e.target !== sides || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      open();
+    };
     node.append(playoffGames(v.games));
   }
   return node;
@@ -2419,6 +2486,7 @@ function playoffSide(e, placeholder, wins, winnerTeamId, myTeamId) {
   av.classList.add('po-avatar');
   if (!e) av.style.visibility = 'hidden';
   const name = Object.assign(document.createElement('span'), { className: 'po-name', textContent: e?.name ?? placeholder });
+  if (e) linkCoach(name, e.coachId, viewSeason);
   const sc = Object.assign(document.createElement('span'), { className: 'po-score', textContent: wins ?? '' });
   row.append(seed, av, name, sc);
   return row;
@@ -2888,7 +2956,13 @@ function renderStats() {
     for (const c of columns.slice(1)) {
       const td = document.createElement('td');
       td.className = c.num ? 'num' : c.key === 'trainer' ? 'stats-text stats-trainer' : 'stats-text';
-      td.textContent = c.text ? c.text(r) : c.fmt ? c.fmt(r[c.key]) : r[c.key];
+      const text = c.text ? c.text(r) : c.fmt ? c.fmt(r[c.key]) : r[c.key];
+      if (c.key === 'trainer' && r.coachId != null) {
+        const who = Object.assign(document.createElement('span'), { textContent: text });
+        td.append(linkCoach(who, r.coachId, seasonOfLeague(r.seasonId, currentLeagueId())));
+      } else {
+        td.textContent = text;
+      }
       tr.append(td);
     }
     tbody.append(tr);
@@ -3228,6 +3302,7 @@ function standingsCard(rows, myTeamId = null) {
     const name = document.createElement('span');
     name.className = 'standings-name';
     name.textContent = r.trainer;
+    linkCoach(name, r.discordId, viewSeason);
 
     // The W–L record (which already conveys the win/loss differential the sort
     // leads on) plus the KO tiebreakers.
@@ -3334,6 +3409,7 @@ function renderPower() {
     const rank = Object.assign(document.createElement('span'),
       { className: 'standings-rank', textContent: r.power == null ? '–' : `${i + 1}` });
     const name = Object.assign(document.createElement('span'), { className: 'standings-name', textContent: r.trainer });
+    if (r.leagueId != null) linkCoach(name, r.coachId, seasonOfLeague(r.leagueId, currentLeagueId()));
 
     const stats = document.createElement('span');
     stats.className = 'standings-stats';
@@ -3408,6 +3484,7 @@ function leaderRow(cat, e, myTeamId = null) {
   // C-tier mons drafted with a Tera type, show its type symbol beside the name.
   if (e.tera) monLine.append(teraIcon(e.tera));
   const trainer = document.createElement('span'); trainer.className = 'leader-trainer'; trainer.textContent = e.trainer;
+  linkCoach(trainer, e.coachId, viewSeason);
   who.append(monLine, trainer);
 
   const val = document.createElement('span');
@@ -3548,6 +3625,7 @@ function monListCard(title, rows, hint, opts = {}) {
       const by = document.createElement('span');
       by.className = 'dstat-drafter' + (r.trainer ? '' : ' dstat-drafter--none');
       by.textContent = r.trainer || 'Undrafted';
+      if (r.trainer) linkCoach(by, r.coachId, rowSeason(draftStatsSeason, r.leagueId, currentLeagueId()));
       who.append(by);
     }
     li.append(who);
@@ -3598,8 +3676,10 @@ function drafterSpeedRow(r) {
   const rank = Object.assign(document.createElement('span'), { className: 'dstat-rank', textContent: r.rank });
   const who = document.createElement('span');
   who.className = 'dstat-who';
+  const drafter = Object.assign(document.createElement('span'), { className: 'dstat-name', textContent: r.name });
+  linkCoach(drafter, r.coachId, rowSeason(draftStatsSeason, r.leagueId, currentLeagueId()));
   who.append(
-    Object.assign(document.createElement('span'), { className: 'dstat-name', textContent: r.name }),
+    drafter,
     Object.assign(document.createElement('span'), { className: 'dstat-drafter', textContent: `${r.turns} turn${r.turns === 1 ? '' : 's'}` }),
   );
   const val = Object.assign(document.createElement('span'), { className: 'dstat-value', textContent: turnDuration(r.medianSeconds) });

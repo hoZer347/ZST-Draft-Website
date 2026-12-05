@@ -128,6 +128,10 @@ class Element {
     this.parentNode = null;
   }
 
+  scrollIntoView(options) {
+    this.scrolledIntoView = options;
+  }
+
   addEventListener(type, listener) {
     (this.listeners[type] ??= []).push(listener);
   }
