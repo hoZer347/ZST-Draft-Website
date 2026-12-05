@@ -12,12 +12,13 @@ public record SubmitReplayRequest(string ReplayUrl);
 public record ShowdownReportRequest(string Log, string? P1Export = null, string? P2Export = null);
 
 // Shapes of a season snapshot (see the GET .../snapshot endpoint), for restoring one.
-public record SnapshotDto(SnapTeam[] Teams, SnapPick[] Picks, SnapMatch[] Matches, SnapSkip[]? Skips = null);
+public record SnapshotDto(SnapTeam[] Teams, SnapPick[] Picks, SnapMatch[] Matches, SnapSkip[]? Skips = null, SnapPassed[]? Passed = null);
 public record SnapTeam(int Id, string CoachId, string CoachName, int? PlayoffSeed = null);
 public record SnapPick(int TeamId, int PickNumber, string Tier, string? TeraType, string Pokemon, string? Sprite, int DexNumber,
     string? OtherOptions = null, bool WasAutoPick = false, bool WasReroll = false, DateTimeOffset? ReplacedAt = null,
     DateTimeOffset? MadeAt = null, DateTimeOffset? TurnStartedAt = null);
 public record SnapSkip(int TeamId, int AfterPickNumber, bool WasAuto, string? OtherOptions, DateTimeOffset MadeAt, DateTimeOffset? TurnStartedAt);
+public record SnapPassed(int TeamId, string Pokemon, string? Sprite, int DexNumber, int? PickNumber);
 public record SnapMatch(
     int Id, int Week, DateTimeOffset? ScheduledFor, int HomeTeamId, int AwayTeamId,
     string Result, int? HomeScore, int? AwayScore, string? ReplayUrl, string? ReplayLog,
@@ -260,6 +261,16 @@ public static class ScheduleApi
                 .Where(s => snapTeamByCoach.ContainsKey(s.CoachId))
                 .Select(s => new SnapSkip(snapTeamByCoach[s.CoachId], s.AfterPickNumber, s.WasAuto, s.OtherOptions, s.MadeAt, s.TurnStartedAt))
                 .ToArray();
+            var passed = snap.Passed ?? (await db.PassedOptions.Where(o => o.DraftId == draft.Id)
+                    .Select(o => new
+                    {
+                        o.Team.CoachId, o.PokemonEntry.Name, o.PokemonEntry.Sprite, o.PokemonEntry.DexNumber,
+                        PickNumber = o.Pick == null ? (int?)null : o.Pick.PickNumber,
+                    })
+                    .ToListAsync(ct))
+                .Where(o => snapTeamByCoach.ContainsKey(o.CoachId))
+                .Select(o => new SnapPassed(snapTeamByCoach[o.CoachId], o.Name, o.Sprite, o.DexNumber, o.PickNumber))
+                .ToArray();
 
             // ── reset the league (same shape as an abort) ──
             await ResetSeasonAsync(db, leagueId, draft.Id, ct);
@@ -294,13 +305,16 @@ public static class ScheduleApi
                 .GroupBy(p => p.Sprite!).ToDictionary(g => g.Key, g => g.First());
             var byName = pool.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
             var byDex = pool.GroupBy(p => p.DexNumber).ToDictionary(g => g.Key, g => g.First());
+            PokemonEntry? MatchEntry(string? sprite, string name, int dex) =>
+                sprite is not null && bySprite.TryGetValue(sprite, out var e1) ? e1
+                : byName.TryGetValue(name, out var e2) ? e2
+                : byDex.TryGetValue(dex, out var e3) ? e3 : null;
             int matchedPicks = 0, missedPicks = 0;
+            var picksByNumber = new Dictionary<int, Pick>();
             foreach (var p in snap.Picks)
             {
                 if (!teamMap.TryGetValue(p.TeamId, out var team)) continue;
-                var entry = p.Sprite is not null && bySprite.TryGetValue(p.Sprite, out var e1) ? e1
-                    : byName.TryGetValue(p.Pokemon, out var e2) ? e2
-                    : byDex.TryGetValue(p.DexNumber, out var e3) ? e3 : null;
+                var entry = MatchEntry(p.Sprite, p.Pokemon, p.DexNumber);
                 if (entry is null) { missedPicks++; continue; }
                 var prior = priorTimes.GetValueOrDefault((p.PickNumber, p.WasReroll));
                 var pick = new Pick
@@ -314,6 +328,7 @@ public static class ScheduleApi
                 };
                 if ((p.MadeAt ?? prior?.MadeAt) is { } madeAt) pick.MadeAt = madeAt;
                 db.Picks.Add(pick);
+                picksByNumber[p.PickNumber] = pick;
                 if (p.ReplacedAt is null) entry.DraftedByTeamId = team.Id;
                 matchedPicks++;
             }
@@ -324,6 +339,15 @@ public static class ScheduleApi
                 {
                     DraftId = draft.Id, TeamId = team.Id, AfterPickNumber = s.AfterPickNumber, WasAuto = s.WasAuto,
                     OtherOptions = s.OtherOptions, MadeAt = s.MadeAt, TurnStartedAt = s.TurnStartedAt,
+                });
+            }
+            foreach (var o in passed)
+            {
+                if (!teamMap.TryGetValue(o.TeamId, out var team) || MatchEntry(o.Sprite, o.Pokemon, o.DexNumber) is not { } entry) continue;
+                db.PassedOptions.Add(new PassedOption
+                {
+                    DraftId = draft.Id, TeamId = team.Id, PokemonEntryId = entry.Id,
+                    Pick = o.PickNumber is { } n ? picksByNumber.GetValueOrDefault(n) : null,
                 });
             }
             await db.SaveChangesAsync(ct); // picks exist before stats resolve mon -> pick
@@ -956,6 +980,7 @@ public static class ScheduleApi
             await db.PlayoffStats.Where(s => oldTeamIds.Contains(s.Pick.TeamId)).ExecuteDeleteAsync(ct);
             await db.Picks.Where(p => oldTeamIds.Contains(p.TeamId)).ExecuteDeleteAsync(ct);
             await db.DraftSkips.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
+            await db.PassedOptions.Where(o => oldTeamIds.Contains(o.TeamId)).ExecuteDeleteAsync(ct);
             await db.DraftSlots.Where(s => oldTeamIds.Contains(s.TeamId)).ExecuteDeleteAsync(ct);
             await db.Teams.Where(t => t.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         }

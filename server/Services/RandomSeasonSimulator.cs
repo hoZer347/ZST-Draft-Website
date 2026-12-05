@@ -76,6 +76,7 @@ public class RandomSeasonSimulator(
         await db.PlayoffStats.Where(s => s.Pick.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.Picks.Where(p => p.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.DraftSkips.Where(s => s.DraftId == draftId).ExecuteDeleteAsync(ct);
+        await db.PassedOptions.Where(o => o.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.DraftSlots.Where(s => s.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.OfferedOptions.Where(o => o.DraftId == draftId).ExecuteDeleteAsync(ct);
         await db.DraftParticipants.Where(p => p.DraftId == draftId).ExecuteDeleteAsync(ct);

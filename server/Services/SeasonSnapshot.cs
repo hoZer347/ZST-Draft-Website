@@ -56,6 +56,16 @@ public static partial class SeasonSnapshot
             .Select(s => new { s.TeamId, s.AfterPickNumber, s.WasAuto, s.OtherOptions, s.MadeAt, s.TurnStartedAt })
             .ToListAsync(ct);
 
+        var passed = await db.PassedOptions
+            .Where(o => o.Team.LeagueId == leagueId)
+            .OrderBy(o => o.Id)
+            .Select(o => new
+            {
+                o.TeamId, pokemon = o.PokemonEntry.Name, o.PokemonEntry.Sprite, o.PokemonEntry.DexNumber,
+                pickNumber = o.Pick == null ? (int?)null : o.Pick.PickNumber,
+            })
+            .ToListAsync(ct);
+
         var matches = await db.Matches.Where(m => m.LeagueId == leagueId)
             .OrderBy(m => m.Week).ThenBy(m => m.Id)
             .Select(m => new
@@ -70,7 +80,7 @@ public static partial class SeasonSnapshot
         {
             league = league.Name, leagueId, label = CleanLabel(label), capturedAt = DateTimeOffset.UtcNow,
             fileName = FileName(leagueId, label, SnapshotScheduler.EasternNow()),
-            teams, picks, skips, matches,
+            teams, picks, skips, passed, matches,
         };
     }
 }
