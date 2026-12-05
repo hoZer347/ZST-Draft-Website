@@ -197,7 +197,7 @@ each side gets 6 Pokemon, all 12 different species, drawn from every mon ever dr
 the one from the most recent season it was drafted in. Its set comes from the stored
 [team pastes](DATA_MODEL.md#team-pastes), nickname included, so a drafted mon nobody has a paste for is left out. Only C-tier mons
 may Terastallize (never megas or Shedinja, flagged `teraBarred` in the pool), and there is no Sleep Clause.
-Each set also carries who brought it and when, shown as "<trainer> S<season> W<week>" in italics
+Each set also carries who brought it and when, shown as "<trainer> S<season> W<week>" (a playoff game: "<trainer> S<season> <round>") in italics
 under the name in that player's own mon tooltips: a set brought in several weeks shows one of them,
 picked at random each battle, and a set tied to no game shows nothing. The label rides only
 in the player's own `|request|`, so the opponent, spectators and the replay never see it.
@@ -248,7 +248,8 @@ scraped like any other, keeping its replay and both teams' pastes, and counts to
 per-mon stats and KO totals but not the win/loss record. A drawn game counts for
 neither side, so the series gets another game. Results stand once the next round is
 played. Before seeding, the Playoffs tab shows the bracket the current standings
-would make. Playoff games share the Schedule tab's reveal set, and "Show all results"
+would make. An imported season shows its bracket as played, since it did not follow the
+site's seeding, and a forfeit series reads "Default" and scores 0-0. Playoff games share the Schedule tab's reveal set, and "Show all results"
 opens every hidden one at once.
 
 **Seasons.** Each season is its own league, and the newest league (by the day it

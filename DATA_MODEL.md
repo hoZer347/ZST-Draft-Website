@@ -185,7 +185,8 @@ Showdown names on the log).
 playoffs are the total less that share, and playoffs alone are that share. Playoffs add
 `Team.PlayoffSeed` (frozen once the regular season is complete) and
 `Match.PlayoffRound`/`PlayoffSlot` (null for regular-season games; a best-of-three
-series is the slot's games in Id order), see
+series is the slot's games in Id order; an imported season's slots are as played, and a
+forfeited series is one decided game with no scores), see
 [server/Services/Playoffs.cs](server/Services/Playoffs.cs). Battles are
 auto-reported from the Showdown server to `/api/showdown/report`, scored, and scraped
 into stats by [ReplayStatsScraper](server/Services/ReplayStatsScraper.cs). See the
