@@ -104,10 +104,10 @@ public class SkipTests : DraftScenarioBase
     [Fact]
     public async Task Skipping_out_of_turn_is_rejected()
     {
-        var (admin, draftId, byTeam) = await StartWithAsync("coach-1", "coach-2");
+        var (admin, draftId, byTeam) = await StartWithAsync("coach-1", "coach-2", "coach-3");
         var s = await StateAsync(admin, draftId);
-        var onClock = Int(s, "onClockTeamId");
-        var waiting = byTeam.First(kv => kv.Key != onClock);
+        var onClock = s.GetProperty("onClock").EnumerateArray().Select(c => Int(c, "teamId")).ToList();
+        var waiting = byTeam.First(kv => !onClock.Contains(kv.Key));
 
         // Owns the team (not 403) but it isn't their turn.
         var res = await waiting.Value.PostAsJsonAsync(

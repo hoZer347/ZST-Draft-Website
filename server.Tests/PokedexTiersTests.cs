@@ -83,7 +83,7 @@ public sealed class PokedexTiersTests : IAsyncLifetime
         var pastPick = Picked(pastDraft, pastTeam, pastPool[Gengar]);
         var currentPick = Picked(currentDraft, currentTeam, currentPool[Gengar]);
         db.Picks.AddRange(pastPick, currentPick);
-        db.OfferedOptions.Add(new OfferedOption { DraftId = currentDraft.Id, PokemonEntryId = currentPool[Slowbro].Id, Tier = Tier.B });
+        db.OfferedOptions.Add(new OfferedOption { DraftId = currentDraft.Id, TeamId = currentTeam.Id, PokemonEntryId = currentPool[Slowbro].Id, Tier = Tier.B });
         await db.SaveChangesAsync();
         db.PokemonStats.AddRange(
             new PokemonStat { PickId = pastPick.Id, GamesPlayed = GamesPlayed },

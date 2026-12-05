@@ -192,10 +192,10 @@ public class DraftTests : IAsyncLifetime
     [Fact]
     public async Task Offering_out_of_turn_for_your_own_team_is_rejected()
     {
-        var (admin, draftId, byTeam) = await StartWithAsync("p1", "p2");
+        var (admin, draftId, byTeam) = await StartWithAsync("p1", "p2", "p3");
         var s = await StateAsync(admin, draftId);
-        var onClock = Int(s, "onClockTeamId");
-        var waiting = byTeam.First(kv => kv.Key != onClock);
+        var onClock = s.GetProperty("onClock").EnumerateArray().Select(c => Int(c, "teamId")).ToList();
+        var waiting = byTeam.First(kv => !onClock.Contains(kv.Key));
 
         var res = await waiting.Value.PostAsJsonAsync(
             $"/api/drafts/{draftId}/offer", new { teamId = waiting.Key, tier = S });
