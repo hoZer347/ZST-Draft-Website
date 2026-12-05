@@ -5,6 +5,9 @@ namespace DraftLeague.Web.Models;
 /// <summary>Draft tiers, most valuable first. Auto-pick walks these in reverse.</summary>
 public enum Tier { S, A, B, C }
 
+/// <summary>A mon's tier in the pokédex. X is banned, Z is bad, Untiered is the sheet's "?" or a mon new to the sheet.</summary>
+public enum PokedexTier { S, A, B, C, X, Z, Untiered }
+
 public enum DraftState { NotStarted, Running, Paused, Complete }
 
 public enum MatchResult { Pending, HomeWin, AwayWin, Draw }
@@ -116,15 +119,10 @@ public class Team
     public List<Pick> Picks { get; set; } = [];
 }
 
-/// <summary>One pokemon available in a league's draft pool.</summary>
-public class PokemonEntry
+/// <summary>The fields every pokemon row carries, from the source sheet: identity, sprite and battle profile.</summary>
+public abstract class PokemonProfile
 {
-    public int Id { get; set; }
-    public int LeagueId { get; set; }
-    public League League { get; set; } = null!;
-
     public required string Name { get; set; }
-    public Tier Tier { get; set; }
 
     /// <summary>National dex number. A fallback sprite key when Sprite is unset.</summary>
     public int DexNumber { get; set; }
@@ -154,9 +152,43 @@ public class PokemonEntry
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public int BaseStatTotal => Hp + Atk + Def + SpAtk + SpDef + Speed;
 
+    /// <summary>Copies every profile field (not the name or tier) from another profile.</summary>
+    public void CopyProfile(PokemonProfile from)
+    {
+        DexNumber = from.DexNumber; Sprite = from.Sprite;
+        Hp = from.Hp; Atk = from.Atk; Def = from.Def; SpAtk = from.SpAtk; SpDef = from.SpDef; Speed = from.Speed;
+        Type1 = from.Type1; Type2 = from.Type2; Ability1 = from.Ability1; Ability2 = from.Ability2;
+        HiddenAbility = from.HiddenAbility;
+    }
+}
+
+/// <summary>One pokemon available in a league's draft pool: the season's draftable S/A/B/C mons only.</summary>
+public class PokemonEntry : PokemonProfile
+{
+    public int Id { get; set; }
+    public int LeagueId { get; set; }
+    public League League { get; set; } = null!;
+
+    /// <summary>The mon's tier in this season.</summary>
+    public Tier Tier { get; set; }
+
     /// <summary>Set once drafted. A null value means still in the pool.</summary>
     public int? DraftedByTeamId { get; set; }
     public Team? DraftedByTeam { get; set; }
+}
+
+/// <summary>
+/// One mon of a season's pokédex, whatever its tier. The admin edits the tier
+/// here; the draftable pool (<see cref="PokemonEntry"/>) is materialised from the
+/// S/A/B/C rows.
+/// </summary>
+public sealed class PokedexEntry : PokemonProfile
+{
+    public int Id { get; set; }
+    public int LeagueId { get; set; }
+    public League League { get; set; } = null!;
+
+    public PokedexTier Tier { get; set; }
 }
 
 /// <summary>The draft for a league. One per league.</summary>

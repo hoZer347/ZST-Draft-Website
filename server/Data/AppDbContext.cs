@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<League> Leagues => Set<League>();
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<PokemonEntry> Pokemon => Set<PokemonEntry>();
+    public DbSet<PokedexEntry> Pokedex => Set<PokedexEntry>();
     public DbSet<TierRule> TierRules => Set<TierRule>();
     public DbSet<Draft> Drafts => Set<Draft>();
     public DbSet<DraftSlot> DraftSlots => Set<DraftSlot>();
@@ -85,6 +86,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         // A pokemon name appears at most once per league pool.
         b.Entity<PokemonEntry>()
+            .HasIndex(p => new { p.LeagueId, p.Name })
+            .IsUnique();
+
+        b.Entity<PokedexEntry>()
             .HasIndex(p => new { p.LeagueId, p.Name })
             .IsUnique();
 

@@ -11,6 +11,18 @@ public record PokemonRow(
     string? Type1, string? Type2, string? Ability1, string? Ability2, string? Hidden)
 {
     public Tier TierEnum => Enum.Parse<Tier>(Tier);
+
+    /// <summary>The sheet's tier letter as a pokédex tier; "?", blank or anything unknown is Untiered.</summary>
+    public PokedexTier PokedexTier => Tier?.Trim().ToUpperInvariant() switch
+    {
+        "S" => Models.PokedexTier.S,
+        "A" => Models.PokedexTier.A,
+        "B" => Models.PokedexTier.B,
+        "C" => Models.PokedexTier.C,
+        "X" => Models.PokedexTier.X,
+        "Z" => Models.PokedexTier.Z,
+        _ => Models.PokedexTier.Untiered,
+    };
 }
 
 /// <summary>
@@ -69,9 +81,9 @@ public static class Pokedex
     // ── CSV (the live sheet) ────────────────────────────────────────────
 
     /// <summary>
-    /// Parses the sheet's CSV export into draftable rows (tiers S/A/B/C only,
-    /// the sheet's Z/X rows aren't in the draft). Column order can change, so
-    /// everything is looked up by header name.
+    /// Parses the sheet's CSV export into rows of every tier (S/A/B/C/X/Z and
+    /// the unranked ones); the site decides which are draftable. Column order can
+    /// change, so everything is looked up by header name.
     /// </summary>
     public static IReadOnlyList<PokemonRow> ParseCsv(string csv)
     {
@@ -95,7 +107,6 @@ public static class Pokedex
         {
             if (r.Length <= max) continue;
             var t = r[tier].Trim();
-            if (t is not ("S" or "A" or "B" or "C")) continue;
             var nm = r[name].Trim();
             if (nm.Length == 0) continue;
             result.Add(new PokemonRow(
@@ -145,22 +156,58 @@ public static class Pokedex
         return rows;
     }
 
-    // ── mapping to the entity ───────────────────────────────────────────
+    // ── mapping to the entities ─────────────────────────────────────────
 
-    public static PokemonEntry ToEntity(this PokemonRow r, int leagueId) => new()
+    public static PokemonEntry ToEntity(this PokemonRow r, int leagueId)
     {
-        LeagueId = leagueId,
-        Name = r.Name, Tier = r.TierEnum, DexNumber = r.Dex, Sprite = r.Sprite,
-        Hp = r.Hp, Atk = r.Atk, Def = r.Def, SpAtk = r.Spa, SpDef = r.Spd, Speed = r.Spe,
-        Type1 = r.Type1, Type2 = r.Type2, Ability1 = r.Ability1, Ability2 = r.Ability2, HiddenAbility = r.Hidden,
-    };
+        var e = new PokemonEntry { LeagueId = leagueId, Name = r.Name, Tier = r.TierEnum };
+        e.CopyProfile(r.ToProfile());
+        return e;
+    }
 
     /// <summary>Copies the sheet's fields onto an existing row (keeps its id and
     /// DraftedByTeamId, a re-sync must not un-draft a mon).</summary>
     public static void CopyInto(this PokemonRow r, PokemonEntry e)
     {
-        e.Tier = r.TierEnum; e.DexNumber = r.Dex; e.Sprite = r.Sprite;
-        e.Hp = r.Hp; e.Atk = r.Atk; e.Def = r.Def; e.SpAtk = r.Spa; e.SpDef = r.Spd; e.Speed = r.Spe;
-        e.Type1 = r.Type1; e.Type2 = r.Type2; e.Ability1 = r.Ability1; e.Ability2 = r.Ability2; e.HiddenAbility = r.Hidden;
+        e.Tier = r.TierEnum;
+        e.CopyProfile(r.ToProfile());
     }
+
+    /// <summary>A pokédex row from the sheet, with the given tier (the site owns tiers, not the sheet).</summary>
+    public static PokedexEntry ToPokedexEntry(this PokemonRow r, int leagueId, PokedexTier tier)
+    {
+        var e = new PokedexEntry { LeagueId = leagueId, Name = r.Name, Tier = tier };
+        e.CopyProfile(r.ToProfile());
+        return e;
+    }
+
+    /// <summary>Copies the sheet's profile onto an existing pokédex row, never its tier.</summary>
+    public static void CopyInto(this PokemonRow r, PokedexEntry e) => e.CopyProfile(r.ToProfile());
+
+    /// <summary>The draft tier a pokédex tier maps to, or null for X, Z and Untiered (not draftable).</summary>
+    public static Tier? ToPoolTier(this PokedexTier tier) => tier switch
+    {
+        PokedexTier.S => Tier.S,
+        PokedexTier.A => Tier.A,
+        PokedexTier.B => Tier.B,
+        PokedexTier.C => Tier.C,
+        _ => null,
+    };
+
+    public static PokedexTier ToPokedexTier(this Tier tier) => tier switch
+    {
+        Tier.S => PokedexTier.S,
+        Tier.A => PokedexTier.A,
+        Tier.B => PokedexTier.B,
+        _ => PokedexTier.C,
+    };
+
+    private sealed class RowProfile : PokemonProfile;
+
+    private static PokemonProfile ToProfile(this PokemonRow r) => new RowProfile
+    {
+        Name = r.Name, DexNumber = r.Dex, Sprite = r.Sprite,
+        Hp = r.Hp, Atk = r.Atk, Def = r.Def, SpAtk = r.Spa, SpDef = r.Spd, Speed = r.Spe,
+        Type1 = r.Type1, Type2 = r.Type2, Ability1 = r.Ability1, Ability2 = r.Ability2, HiddenAbility = r.Hidden,
+    };
 }

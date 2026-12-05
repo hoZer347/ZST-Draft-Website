@@ -85,7 +85,8 @@ public static class Seasons
 
     /// <summary>
     /// Starts the next season: a new league carrying the current one's rules,
-    /// settings and pool (none of it drafted), with a fresh not-started draft.
+    /// settings, pool (none of it drafted) and pokédex (tiers included), with a fresh
+    /// not-started draft.
     /// Refused while the current season's draft is still under way.
     /// </summary>
     public static async Task<CreateResult> CreateNextAsync(
@@ -125,28 +126,25 @@ public static class Seasons
             Draft = new Draft(),
         };
         db.Leagues.Add(next);
+        var dex = await db.Pokedex.AsNoTracking().Where(p => p.LeagueId == currentId).ToListAsync(ct);
+        db.Pokedex.AddRange(dex.Select(p => CopyPokedexEntry(p, next)));
         await db.SaveChangesAsync(ct);
         return new(new Season(next.Id, next.Name, true), null);
     }
 
-    private static PokemonEntry CopyUndrafted(PokemonEntry p) => new()
+    private static PokemonEntry CopyUndrafted(PokemonEntry p)
     {
-        Name = p.Name,
-        Tier = p.Tier,
-        DexNumber = p.DexNumber,
-        Sprite = p.Sprite,
-        Hp = p.Hp,
-        Atk = p.Atk,
-        Def = p.Def,
-        SpAtk = p.SpAtk,
-        SpDef = p.SpDef,
-        Speed = p.Speed,
-        Type1 = p.Type1,
-        Type2 = p.Type2,
-        Ability1 = p.Ability1,
-        Ability2 = p.Ability2,
-        HiddenAbility = p.HiddenAbility,
-    };
+        var copy = new PokemonEntry { Name = p.Name, Tier = p.Tier };
+        copy.CopyProfile(p);
+        return copy;
+    }
+
+    private static PokedexEntry CopyPokedexEntry(PokedexEntry p, League league)
+    {
+        var copy = new PokedexEntry { League = league, Name = p.Name, Tier = p.Tier };
+        copy.CopyProfile(p);
+        return copy;
+    }
 
     /// <summary>Where a deletion's database backup goes: beside the history folder, in the data root.</summary>
     public static string BackupFolder(IConfiguration config) =>
@@ -184,6 +182,7 @@ public static class Seasons
         await ScheduleApi.ResetSeasonAsync(db, leagueId, league.DraftId ?? 0, ct);
         await db.TierRules.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.Pokemon.Where(p => p.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+        await db.Pokedex.Where(p => p.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.Leagues.Where(l => l.Id == leagueId).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();
