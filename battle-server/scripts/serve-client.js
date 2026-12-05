@@ -24,6 +24,7 @@ const zlib = require('zlib');
 const { rewriteCdnAssets } = require('../lib/client-shell');
 const { startTierSync } = require('../lib/tier-sync');
 const { patchMainMenu } = require('../lib/client-format-default');
+const { ORIGIN_TOOLTIP } = require('../lib/client-origin-tooltip');
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
 const MAINMENU_FILE = path.join(ROOT, 'js', 'oldclient', 'client-mainmenu.js');
@@ -532,7 +533,7 @@ function load(file) {
     // comment, so a naive `<script` match would bury CAPTURE_HEAD in a block
     // modern browsers never run. The first external script is the earliest real
     // client JS, so running just before it still beats the query-string strip.
-    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + megaSpriteFix() + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + FOCUS_TEAMBUILDER + '\n';
+    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + megaSpriteFix() + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + FOCUS_TEAMBUILDER + '\n' + ORIGIN_TOOLTIP + '\n';
     // Cache-bust our LOCAL patched data files by their mtime. Their ?v= in the shell
     // is a hardcoded constant that never moves when patch-client-tiers.js rewrites the
     // file, so browsers (and Cloudflare) would serve the stale bytes forever. Stamping
