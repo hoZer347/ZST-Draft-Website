@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const {
   CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
   seasonOfLeague, rowSeason, statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
+  ordinal, honourText, unsettledNote, placeText,
 } = require('../season-logic.js');
 
 const games = (season, regular, playoffs) => ({ season, regular, playoffs });
@@ -342,4 +343,71 @@ test('a one-season selection wins over the row season', () => {
 test('under All each row opens its own season', () => {
   assert.equal(rowSeason(ALL_SEASONS, 1, 3), '1');
   assert.equal(rowSeason(ALL_SEASONS, 3, 3), CURRENT_SEASON);
+});
+
+const honours = (playoffApps, finalsApps, championships, place) => ({ playoffApps, finalsApps, championships, place });
+
+test('combining adds up each playoff stage over the seasons that settle it', () => {
+  const rows = [
+    statRow('Pikachu', ZST_1, 'alice', 1, honours(1, 1, 1, 2)),
+    statRow('Pikachu', ZST_3, 'bob', 1, honours(1, 0, 0, 1)),
+    statRow('Pikachu', ZST_4, 'alice', 1, honours(null, null, null, null)),
+  ];
+
+  const [pikachu] = combineByPokemon(rows, NEWEST_FIRST);
+
+  assert.deepEqual([pikachu.playoffApps, pikachu.finalsApps, pikachu.championships], [2, 1, 1]);
+  assert.deepEqual(pikachu.unsettled.playoffApps, [ZST_4]);
+  assert.deepEqual(pikachu.unsettled.place, [ZST_4]);
+});
+
+test('a stage no season has settled combines to nothing, never zero', () => {
+  const rows = [
+    statRow('Gengar', ZST_3, 'carol', 1, honours(null, null, null, null)),
+    statRow('Gengar', ZST_4, 'carol', 1, honours(null, null, null, null)),
+  ];
+
+  const [gengar] = combineByPokemon(rows, NEWEST_FIRST);
+
+  assert.deepEqual([gengar.playoffApps, gengar.finalsApps, gengar.championships, gengar.place], [null, null, null, null]);
+  assert.equal(honourText(gengar, 'playoffApps'), null);
+  assert.equal(placeText(gengar), null);
+});
+
+test('the best place keeps every season it came in, oldest first', () => {
+  const rows = [
+    statRow('Pikachu', ZST_4, 'alice', 1, honours(0, 0, 0, 1)),
+    statRow('Pikachu', ZST_1, 'bob', 1, honours(0, 0, 0, 1)),
+    statRow('Pikachu', ZST_2, 'carol', 1, honours(0, 0, 0, 5)),
+  ];
+
+  const [pikachu] = combineByPokemon(rows, NEWEST_FIRST);
+
+  assert.equal(pikachu.place, 1);
+  assert.equal(placeText(pikachu), '1st (ZST 1, 4)');
+});
+
+test('a stage cell marks a total that leaves a season out with +', () => {
+  const settled = statRow('Snorlax', ZST_1, 'bob', 1, honours(2, 1, 0, 3));
+  const open = { ...settled, unsettled: { playoffApps: [ZST_4], finalsApps: [] } };
+
+  assert.equal(honourText(settled, 'playoffApps'), '2');
+  assert.equal(honourText(open, 'playoffApps'), '2+');
+  assert.equal(honourText(open, 'finalsApps'), '1');
+});
+
+test('the note names the seasons a cell leaves out, and nothing when it leaves none', () => {
+  const row = statRow('Snorlax', ZST_4, 'bob', 1, honours(null, null, null, 3));
+  const combined = { ...row, unsettled: { playoffApps: [ZST_3, ZST_4], place: [] } };
+
+  assert.equal(unsettledNote(row, 'playoffApps'), 'Not settled or not recorded: ZST 4');
+  assert.equal(unsettledNote(row, 'place'), '');
+  assert.equal(unsettledNote(combined, 'playoffApps'), 'Not settled or not recorded: ZST 3, 4');
+  assert.equal(unsettledNote(combined, 'place'), '');
+});
+
+test('a season row shows its place as an ordinal', () => {
+  assert.equal(placeText(statRow('Eevee', ZST_3, 'alice', 1, honours(0, 0, 0, 4))), '4th');
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23].map(ordinal),
+    ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '23rd']);
 });

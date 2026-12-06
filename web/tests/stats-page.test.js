@@ -30,13 +30,17 @@ function pick(pokemon, season, trainer, tier, played) {
   };
 }
 
+// Playoff stages and regular-season place; ZST 4 is still running, so it settles none.
+const honours = (playoffApps, finalsApps, championships, place) => ({ playoffApps, finalsApps, championships, place });
+const OPEN = honours(null, null, null, null);
+
 const PICKS = [
-  pick('Pikachu', ZST_1, 'alice', 'A', { gp: 4, k: 5, d: 2, w: 3, l: 1, startTurnTotal: 6, startTurnGames: 4 }),
-  pick('Snorlax', ZST_1, 'bob', 'S', { gp: 5, k: 2, d: 4, w: 2, l: 3, startTurnTotal: 10, startTurnGames: 5 }),
-  pick('Pikachu', ZST_3, 'bob', 'B', { gp: 2, k: 1, d: 2, w: 0, l: 2, startTurnTotal: 3, startTurnGames: 2 }),
-  pick('Eevee', ZST_3, 'alice', 'C', { gp: 2, k: 0, d: 4, w: 0, l: 2, currentTier: 'B' }),
-  pick('Pikachu', ZST_4, 'alice', 'A', { gp: 3, k: 4, d: 1, w: 2, l: 1, startTurnTotal: 3, startTurnGames: 3 }),
-  pick('Gengar', ZST_4, 'bob', 'B', { gp: 1, k: 4, d: 0, w: 1, l: 0, startTurnTotal: 4, startTurnGames: 1 }),
+  pick('Pikachu', ZST_1, 'alice', 'A', { gp: 4, k: 5, d: 2, w: 3, l: 1, startTurnTotal: 6, startTurnGames: 4, ...honours(1, 1, 1, 2) }),
+  pick('Snorlax', ZST_1, 'bob', 'S', { gp: 5, k: 2, d: 4, w: 2, l: 3, startTurnTotal: 10, startTurnGames: 5, ...honours(0, 0, 0, 3) }),
+  pick('Pikachu', ZST_3, 'bob', 'B', { gp: 2, k: 1, d: 2, w: 0, l: 2, startTurnTotal: 3, startTurnGames: 2, ...honours(1, 0, 0, 1) }),
+  pick('Eevee', ZST_3, 'alice', 'C', { gp: 2, k: 0, d: 4, w: 0, l: 2, currentTier: 'B', ...honours(0, 0, 0, 4) }),
+  pick('Pikachu', ZST_4, 'alice', 'A', { gp: 3, k: 4, d: 1, w: 2, l: 1, startTurnTotal: 3, startTurnGames: 3, ...OPEN }),
+  pick('Gengar', ZST_4, 'bob', 'B', { gp: 1, k: 4, d: 0, w: 1, l: 0, startTurnTotal: 4, startTurnGames: 1, ...OPEN }),
 ];
 
 // ── driving the page ─────────────────────────────────────────────────────
@@ -496,4 +500,57 @@ test('reversing Start Turn Avg sorts highest first, ties still going to the most
     ['Pikachu', 'alice', 'ZST 4'],
     ['Eevee', 'alice', 'ZST 3'],
   ]);
+});
+
+const HONOURS = ['Playoffs', 'Finals', 'Championships', 'Highest Placement'];
+
+// Each body row's tooltip under a column, by the Pokemon in it.
+function notes(page, label) {
+  const { labels, rendered } = table(page);
+  const [name, column] = [labels.indexOf('Pokémon'), labels.indexOf(label)];
+  return Object.fromEntries(rendered.children[1].children.map((tr) => [tr.children[name].textContent, tr.children[column].title]));
+}
+
+test('each pick shows its playoff stages and place, and a dash for a season still running', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
+
+  assert.deepEqual(cells(page, 'Pokémon', 'Season', ...HONOURS), [
+    ['Gengar', 'ZST 4', '–', '–', '–', '–'],
+    ['Pikachu', 'ZST 1', '1', '1', '1', '2nd'],
+    ['Pikachu', 'ZST 4', '–', '–', '–', '–'],
+    ['Pikachu', 'ZST 3', '1', '0', '0', '1st'],
+    ['Snorlax', 'ZST 1', '0', '0', '0', '3rd'],
+    ['Eevee', 'ZST 3', '0', '0', '0', '4th'],
+  ]);
+  assert.equal(notes(page, 'Playoffs').Gengar, 'Not settled or not recorded: ZST 4');
+  assert.equal(notes(page, 'Playoffs').Snorlax, '');
+});
+
+test('Combine adds up the settled seasons, marks a running one with + and names the best place\'s seasons', async () => {
+  const page = await statsPage();
+
+  await choose(page, SEASON_FILTER, ALL);
+
+  assert.deepEqual(cells(page, 'Pokémon', ...HONOURS), [
+    ['Pikachu', '2+', '1+', '1+', '1st (ZST 3)'],
+    ['Gengar', '–', '–', '–', '–'],
+    ['Snorlax', '0', '0', '0', '3rd (ZST 1)'],
+    ['Eevee', '0', '0', '0', '4th (ZST 3)'],
+  ]);
+  assert.equal(notes(page, 'Championships').Pikachu, 'Not settled or not recorded: ZST 4');
+  assert.equal(notes(page, 'Highest Placement').Pikachu, 'Not settled or not recorded: ZST 4');
+  assert.equal(notes(page, 'Highest Placement').Snorlax, '');
+});
+
+test('Highest Placement sorts best first with an unplaced mon last, and Playoffs most first', async () => {
+  const page = await statsPage();
+  await choose(page, SEASON_FILTER, ALL);
+
+  clickHeader(page, 'Highest Placement');
+  assert.deepEqual(cells(page, 'Pokémon').flat(), ['Pikachu', 'Snorlax', 'Eevee', 'Gengar']);
+
+  clickHeader(page, 'Playoffs');
+  assert.deepEqual(cells(page, 'Pokémon').flat(), ['Pikachu', 'Snorlax', 'Eevee', 'Gengar']);
 });
