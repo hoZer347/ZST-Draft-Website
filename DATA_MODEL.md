@@ -177,6 +177,9 @@ Once a draft completes, the season adds more entities and endpoints (see
 fixture, per-mon **PokemonStat** aggregates (every game), and stored replay logs.
 Start Turn Average is `StartTurnTotal` (the turn a mon first entered, a lead
 being 1) over `StartTurnGames` (the games it entered), so it sums across seasons.
+A pick's playoff honours aren't stored: [PokemonHonours](server/Services/PokemonHonours.cs)
+reads them from the bracket, `PlayoffStat` and the final's replays, and the place from the
+regular-season standings, leaving null whatever a season can't settle yet.
 A played Match keeps who played it: `HomePlayerId`/`AwayPlayerId` (Discord ids, the
 two coaches unless someone stood in) and `HomePlayerName`/`AwayPlayerName` (the
 Showdown names on the log).

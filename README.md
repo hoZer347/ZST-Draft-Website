@@ -264,7 +264,10 @@ any past one, or all of them, each row naming its season; under All, a mon's row
 added together across coaches and seasons unless the Combine box is unticked. Its
 Regular Season and Playoffs boxes choose the games (playoffs start unticked):
 `GET /api/stats?season=<id|all>&regular=false&playoffs=false`, each optional, one row
-per pick. Its headers after Trainer drag to reorder, and Reset restores every setting. The
+per pick. Each pick also shows whether it was brought into a playoff game, a game of the
+final and the final its team won, and its team's regular-season place; a season still open,
+or a game whose replay was never stored, shows a dash (or a "+" on a combined total) rather
+than a zero. Its headers after Trainer drag to reorder, and Reset restores every setting. The
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
 The header's season dropdown (one season, no All, the current one by default) drives the
 Standings, Draft, Teams, Schedule, Playoffs, Reroll and Tier Shifts tabs: a past season's draft shows
