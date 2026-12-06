@@ -266,6 +266,7 @@ public static class MobileApi
                 playoffs ?? true,
                 ct);
             var recentTiers = await PokemonTiers.MostRecentAsync(db, ct);
+            var honours = await PokemonHonours.LoadAsync(db, leagueIds, ct);
             return Results.Ok(rows.Select(r => new
             {
                 pokemon = r.Pokemon,
@@ -295,6 +296,10 @@ public static class MobileApi
                 takenSelf = r.TakenSelf,
                 recovered = r.Recovered, healed = r.Healed, healedEnemy = r.HealedEnemy, crits = r.Crits,
                 startTurnTotal = r.StartTurnTotal, startTurnGames = r.StartTurnGames,
+                playoffApps = honours[r.PickId].Playoffs,
+                finalsApps = honours[r.PickId].Finals,
+                championships = honours[r.PickId].Championships,
+                place = honours[r.PickId].Place,
             }));
         });
 
