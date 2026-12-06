@@ -120,15 +120,19 @@
     'healed', 'healedEnemy', 'crits', 'startTurnTotal', 'startTurnGames',
   ];
 
+  // Playoff stages, null for a season that hasn't settled one, so never summed as zero.
+  const HONOUR_COUNTERS = ['playoffApps', 'finalsApps', 'championships'];
+
   // Position of a season in the newest-first list; a season missing from it counts as oldest.
   function seasonRank(id, newestFirstIds) {
     const i = newestFirstIds.indexOf(id);
     return i < 0 ? newestFirstIds.length : i;
   }
 
-  // One row per Pokemon: counters summed over every instance, the other fields from the
-  // newest season's row except the most recent tier (currentTier), no trainer or team,
-  // and the seasons it was used in, oldest first.
+  // One row per Pokemon: counters summed over every instance, playoff stages summed over
+  // the seasons that settle them (each stage's others in `unsettled`), the best place with
+  // the seasons it came in, the other fields from the newest season's row except the most
+  // recent tier (currentTier), no trainer or team, and the seasons it was used in, oldest first.
   function combineByPokemon(rows, newestFirstIds) {
     const groups = new Map();
     for (const row of rows) {
@@ -142,9 +146,20 @@
       const seasons = new Map();
       for (const row of group)
         if (!seasons.has(row.seasonId)) seasons.set(row.seasonId, { id: row.seasonId, name: row.season });
-      const combined = { ...newest };
+      const combined = { ...newest, unsettled: {} };
       for (const counter of SUMMED_COUNTERS)
         combined[counter] = group.reduce((sum, row) => sum + (row[counter] ?? 0), 0);
+      const byAge = (a, b) => seasonRank(b.id, newestFirstIds) - seasonRank(a.id, newestFirstIds);
+      const season = (row) => seasons.get(row.seasonId);
+      for (const counter of HONOUR_COUNTERS) {
+        const settled = group.filter((row) => row[counter] != null);
+        combined[counter] = settled.length ? settled.reduce((sum, row) => sum + row[counter], 0) : null;
+        combined.unsettled[counter] = group.filter((row) => row[counter] == null).map(season).sort(byAge);
+      }
+      const placed = group.filter((row) => row.place != null);
+      combined.place = placed.length ? Math.min(...placed.map((row) => row.place)) : null;
+      combined.placeSeasons = placed.filter((row) => row.place === combined.place).map(season).sort(byAge);
+      combined.unsettled.place = group.filter((row) => row.place == null).map(season).sort(byAge);
       return {
         ...combined,
         tier: newest.currentTier ?? newest.tier,
@@ -152,8 +167,7 @@
         team: null,
         teamId: null,
         mine: group.some((row) => row.mine),
-        seasons: [...seasons.values()].sort((a, b) =>
-          seasonRank(b.id, newestFirstIds) - seasonRank(a.id, newestFirstIds)),
+        seasons: [...seasons.values()].sort(byAge),
       };
     });
   }
@@ -192,6 +206,32 @@
     return startTurnGames > 0 ? startTurnTotal / startTurnGames : null;
   }
 
+  const ORDINAL_SUFFIXES = { one: 'st', two: 'nd', few: 'rd', other: 'th' };
+  const ORDINALS = new Intl.PluralRules('en-GB', { type: 'ordinal' });
+
+  function ordinal(n) {
+    return `${n}${ORDINAL_SUFFIXES[ORDINALS.select(n)]}`;
+  }
+
+  // A playoff stage's cell: the count, "+" when a season it spans hasn't settled it,
+  // and a dash when none has.
+  function honourText(row, key) {
+    if (row[key] == null) return null;
+    return row.unsettled?.[key]?.length ? `${row[key]}+` : `${row[key]}`;
+  }
+
+  // The seasons a cell's value leaves out, for its tooltip.
+  function unsettledNote(row, key) {
+    const seasons = row.unsettled ? row.unsettled[key] : row[key] == null ? [{ name: row.season }] : [];
+    return seasons.length ? `Not settled or not recorded: ${seasonLabel({ seasons })}` : '';
+  }
+
+  // The best regular-season place, with the seasons it came in once combined.
+  function placeText(row) {
+    if (row.place == null) return null;
+    return row.placeSeasons ? `${ordinal(row.place)} (${seasonLabel({ seasons: row.placeSeasons })})` : ordinal(row.place);
+  }
+
   // Whether a choice of games has any to show.
   function anyGames({ regular, playoffs }) {
     return regular || playoffs;
@@ -199,6 +239,6 @@
 
   return {
     CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
-    statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
+    statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage, ordinal, honourText, unsettledNote, placeText,
   };
 });

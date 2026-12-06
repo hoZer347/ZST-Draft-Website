@@ -2885,6 +2885,14 @@ const STAT_COLS = [
   { key: 'startTurnAvg', label: 'Start Turn Avg', num: true, lowFirst: true, tieByGp: true, fmt: (v) => (v == null ? DASH : v.toFixed(1)),
     tip: 'Average first turn on the field, over the games it entered. A lead is 1. Lowest first; ties break on games played.' },
   { key: 'finishes', label: 'Finished', num: true, tip: 'Games this mon was still standing (not fainted) at the end.' },
+  { key: 'playoffApps', label: 'Playoffs', num: true, text: (r) => honourText(r, 'playoffApps') ?? DASH, note: (r) => unsettledNote(r, 'playoffApps'),
+    tip: 'Seasons it was brought into a playoff game. A dash or + marks a season still open or missing a replay.' },
+  { key: 'finalsApps', label: 'Finals', num: true, text: (r) => honourText(r, 'finalsApps') ?? DASH, note: (r) => unsettledNote(r, 'finalsApps'),
+    tip: 'Seasons it was brought into a game of the final.' },
+  { key: 'championships', label: 'Championships', num: true, text: (r) => honourText(r, 'championships') ?? DASH, note: (r) => unsettledNote(r, 'championships'),
+    tip: 'Seasons it played in the final its team won.' },
+  { key: 'place', label: 'Highest Placement', num: true, lowFirst: true, text: (r) => placeText(r) ?? DASH, note: (r) => unsettledNote(r, 'place'),
+    tip: "Its team's best regular-season finish." },
 ];
 
 // The Pokémon and Trainer columns stay frozen at the left; the rest reorder.
@@ -3126,6 +3134,7 @@ function renderStats() {
       } else {
         td.textContent = text;
       }
+      if (c.note) td.title = c.note(r);
       tr.append(td);
     }
     tbody.append(tr);
