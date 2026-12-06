@@ -339,27 +339,12 @@ if (app.Environment.IsDevelopment())
         if (string.IsNullOrEmpty(m.ReplayLog) || m.ReplayHomeSide is null)
             return Results.Ok(new { matchId, played = false });
 
-        // Base-species -> pick per team (a log's "Salamence" resolves to a "M-Salamence"
-        // pick on the right side), same mapping the schedule strip uses.
         var picks = await db.Picks.Include(p => p.PokemonEntry)
             .Where(p => p.TeamId == m.HomeTeamId || p.TeamId == m.AwayTeamId).ToListAsync(ct);
-        var byTeamBase = new Dictionary<int, Dictionary<string, DraftLeague.Web.Models.Pick>>();
-        foreach (var p in picks)
-        {
-            if (!byTeamBase.TryGetValue(p.TeamId, out var map)) byTeamBase[p.TeamId] = map = new();
-            map[ReplayStatsScraper.BaseId(p.PokemonEntry.Name)] = p;
-            if (!string.IsNullOrEmpty(p.PokemonEntry.Sprite)) map[ReplayStatsScraper.BaseId(p.PokemonEntry.Sprite)] = p;
-        }
-        var homeSide = m.ReplayHomeSide;
         ReplayStatsScraper.Result scraped;
         try
         {
-            scraped = ReplayStatsScraper.Scrape(m.ReplayLog!, (side, species) =>
-            {
-                var teamId = side == homeSide ? m.HomeTeamId : m.AwayTeamId;
-                return byTeamBase.TryGetValue(teamId, out var map)
-                    ? ReplayStatsScraper.ResolveInMap(map, species) : null;
-            });
+            scraped = ReplayStatsScraper.ScrapeGame(m.ReplayLog!, m.ReplayHomeSide, m.HomeTeamId, m.AwayTeamId, ReplayStatsScraper.PickMaps(picks));
         }
         catch (Exception ex) { return Results.Ok(new { matchId, scrapeError = ex.Message }); }
 
@@ -378,7 +363,7 @@ if (app.Environment.IsDevelopment())
 
         return Results.Ok(new
         {
-            matchId = m.Id, m.Week, homeSide, played = true,
+            matchId = m.Id, m.Week, homeSide = m.ReplayHomeSide, played = true,
             home = m.HomeTeam.CoachName, away = m.AwayTeam.CoachName,
             result = m.Result.ToString(), m.HomeScore, m.AwayScore, turns = scraped.Turns,
             homeExport = m.HomeTeamExport, awayExport = m.AwayTeamExport,

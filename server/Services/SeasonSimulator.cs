@@ -168,15 +168,10 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         // Resolve a replay's mons to drafted picks by base species (mega/base
         // share a base), and give each pick a fresh stat row to accumulate into.
         var picks = await db.Picks.Include(p => p.PokemonEntry).Where(p => p.DraftId == draftId).ToListAsync(ct);
-        var pickByTeamBase = new Dictionary<int, Dictionary<string, Pick>>();
+        var pickByTeamBase = ReplayStatsScraper.PickMaps(picks);
         var statByPick = new Dictionary<int, PokemonStat>();
         foreach (var p in picks)
         {
-            if (!pickByTeamBase.TryGetValue(p.TeamId, out var map))
-                pickByTeamBase[p.TeamId] = map = new Dictionary<string, Pick>();
-            map[BaseId(p.PokemonEntry.Name)] = p;
-            if (!string.IsNullOrEmpty(p.PokemonEntry.Sprite)) map[BaseId(p.PokemonEntry.Sprite)] = p;
-
             var stat = new PokemonStat { PickId = p.Id };
             db.PokemonStats.Add(stat);
             statByPick[p.Id] = stat;
@@ -273,11 +268,7 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         ApplyToStandings(home, away, result);
 
         // Scrape per-mon stats and fold them into each pick's running totals.
-        var scraped = ReplayStatsScraper.Scrape(battleLog, (side, species) =>
-        {
-            var team = side == "p1" ? home : away;
-            return pickByTeamBase.TryGetValue(team.Id, out var map) ? ReplayStatsScraper.ResolveInMap(map, species) : null;
-        });
+        var scraped = ReplayStatsScraper.ScrapeGame(battleLog, "p1", home.Id, away.Id, pickByTeamBase);
         // Season-presence denominator: the game's turn count (one field slot per
         // turn). A team's mons sum to 100% in singles and 200% in doubles, where
         // two mons are active each turn.
@@ -369,19 +360,6 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
     }
 
     private static Tier ParseTier(string t) => Enum.Parse<Tier>(t, ignoreCase: true);
-
-    /// <summary>
-    /// Species id with the mega suffix stripped, so a mon drafted as "M-Salamence"
-    /// (sprite "salamence-mega") and the replay's base "Salamence" both key to the
-    /// same pick. Regional/other forms are kept, they're distinct draft picks.
-    /// </summary>
-    private static string BaseId(string species)
-    {
-        var id = ToId(species);
-        if (id.EndsWith("megax") || id.EndsWith("megay")) return id[..^5];
-        if (id.EndsWith("mega")) return id[..^4];
-        return id;
-    }
 
     // Regional / form suffixes → the Showdown sprite slug tail.
     private static readonly Dictionary<string, string> FormSuffix = new()

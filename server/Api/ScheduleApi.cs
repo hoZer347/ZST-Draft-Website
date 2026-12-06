@@ -702,27 +702,14 @@ public static class ScheduleApi
             .Include(p => p.PokemonEntry)
             .Where(p => teamIds.Contains(p.TeamId))
             .ToListAsync(ct);
-        var byTeamBase = new Dictionary<int, Dictionary<string, Pick>>();
-        foreach (var p in picks)
-        {
-            if (!byTeamBase.TryGetValue(p.TeamId, out var map)) byTeamBase[p.TeamId] = map = new();
-            map[ReplayStatsScraper.BaseId(p.PokemonEntry.Name)] = p;
-            if (!string.IsNullOrEmpty(p.PokemonEntry.Sprite))
-                map[ReplayStatsScraper.BaseId(p.PokemonEntry.Sprite)] = p;
-        }
+        var pickMaps = ReplayStatsScraper.PickMaps(picks);
 
         foreach (var lm in logs)
         {
-            var homeSide = lm.ReplayHomeSide!;
             ReplayStatsScraper.Result scraped;
             try
             {
-                scraped = ReplayStatsScraper.Scrape(lm.ReplayLog!, (side, species) =>
-                {
-                    var teamId = side == homeSide ? lm.HomeTeamId : lm.AwayTeamId;
-                    return byTeamBase.TryGetValue(teamId, out var map)
-                        ? ReplayStatsScraper.ResolveInMap(map, species) : null;
-                });
+                scraped = ReplayStatsScraper.ScrapeGame(lm.ReplayLog!, lm.ReplayHomeSide!, lm.HomeTeamId, lm.AwayTeamId, pickMaps);
             }
             catch { continue; }
 

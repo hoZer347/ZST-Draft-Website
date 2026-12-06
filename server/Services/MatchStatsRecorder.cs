@@ -33,23 +33,7 @@ public class MatchStatsRecorder(AppDbContext db, ILogger<MatchStatsRecorder> log
             .Include(p => p.PokemonEntry)
             .Where(p => p.TeamId == homeId || p.TeamId == awayId)
             .ToListAsync(ct);
-
-        var byTeamBase = new Dictionary<int, Dictionary<string, Pick>>();
-        foreach (var p in picks)
-        {
-            if (!byTeamBase.TryGetValue(p.TeamId, out var map))
-                byTeamBase[p.TeamId] = map = new Dictionary<string, Pick>();
-            map[ReplayStatsScraper.BaseId(p.PokemonEntry.Name)] = p;
-            if (!string.IsNullOrEmpty(p.PokemonEntry.Sprite))
-                map[ReplayStatsScraper.BaseId(p.PokemonEntry.Sprite)] = p;
-        }
-
-        var scraped = ReplayStatsScraper.Scrape(battleLog, (side, species) =>
-        {
-            var teamId = side == homeSide ? homeId : awayId;
-            return byTeamBase.TryGetValue(teamId, out var map)
-                ? ReplayStatsScraper.ResolveInMap(map, species) : null;
-        });
+        var scraped = ReplayStatsScraper.ScrapeGame(battleLog, homeSide, homeId, awayId, ReplayStatsScraper.PickMaps(picks));
 
         if (scraped.Stats.Count == 0)
         {

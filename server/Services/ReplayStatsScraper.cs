@@ -776,6 +776,34 @@ public static class ReplayStatsScraper
         return dash > 0 && map.TryGetValue(BaseId(species[..dash]), out p) ? p : null;
     }
 
+    /// <summary>Each team's base-id → pick map, keyed by name and sprite, so a log's
+    /// "Salamence" resolves to a pick drafted as "M-Salamence". Picks need their PokemonEntry.</summary>
+    public static Dictionary<int, Dictionary<string, Pick>> PickMaps(IEnumerable<Pick> picks)
+    {
+        var maps = new Dictionary<int, Dictionary<string, Pick>>();
+        foreach (var pick in picks)
+        {
+            if (!maps.TryGetValue(pick.TeamId, out var map))
+                maps[pick.TeamId] = map = [];
+            map[BaseId(pick.PokemonEntry.Name)] = pick;
+            if (!string.IsNullOrEmpty(pick.PokemonEntry.Sprite))
+                map[BaseId(pick.PokemonEntry.Sprite)] = pick;
+        }
+        return maps;
+    }
+
+    /// <summary>Scrapes one game between two teams, the home team on <paramref name="homeSide"/>.</summary>
+    public static Result ScrapeGame(
+        string log,
+        string homeSide,
+        int homeTeamId,
+        int awayTeamId,
+        Dictionary<int, Dictionary<string, Pick>> pickMaps) =>
+        Scrape(log, (side, species) =>
+            pickMaps.TryGetValue(side == homeSide ? homeTeamId : awayTeamId, out var map)
+                ? ResolveInMap(map, species)
+                : null);
+
     /// <summary>True if two slot ids share a side (p1a/p1b, or p2a/p2b).</summary>
     private static bool SameSide(string a, string b) =>
         a.Length >= 2 && b.Length >= 2 && a[0] == b[0] && a[1] == b[1];
