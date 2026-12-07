@@ -301,4 +301,88 @@ public class ReplayScorerTests : DraftScenarioBase
         Assert.Equal(s.Match.Id, r.MatchId);
         Assert.Equal(MatchResult.HomeWin, r.Outcome); // the redo's actual result
     }
+
+    private static string FormeLog(string homePreview) => $"""
+        |player|p1|Alice|1|
+        |player|p2|Bob|2|
+        |poke|p1|{homePreview}|item
+        |poke|p1|Snorlax|item
+        |poke|p2|Gengar|item
+        |poke|p2|Blissey|item
+        |start
+        |switch|p1a: Mon|{homePreview}|100/100
+        |switch|p2a: Gengar|Gengar|100/100
+        |turn|1
+        |move|p1a: Mon|Secret Sword|p2a: Gengar
+        |-damage|p2a: Gengar|0 fnt
+        |faint|p2a: Gengar
+        |win|Alice
+        """;
+
+    [Theory]
+    [InlineData("Keldeo-Resolute")]
+    [InlineData("Keldeo")]
+    public async Task Either_keldeo_forme_counts_toward_the_coach_who_drafted_keldeo(string brought)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var s = await SeasonSeed.SeasonAsync(Db(scope),
+            ("alice", "Alice"), ["Keldeo", "Snorlax"],
+            ("bob", "Bob"), ["Gengar", "Blissey"]);
+
+        var r = await Scorer(scope).ScoreLogAsync(s.Match, FormeLog(brought));
+
+        Assert.True(r.Ok);
+        Assert.Equal("p1", r.HomeSide);
+        Assert.Equal(MatchResult.HomeWin, r.Outcome);
+    }
+
+    [Fact]
+    public async Task ReportAsync_finds_the_match_from_keldeo_resolute()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var s = await SeasonSeed.SeasonAsync(Db(scope),
+            ("alice", "Alice"), ["Keldeo", "Snorlax"],
+            ("bob", "Bob"), ["Gengar", "Blissey"]);
+
+        var r = await Scorer(scope).ReportAsync(FormeLog("Keldeo-Resolute"));
+
+        Assert.True(r.Ok);
+        Assert.Equal(s.Match.Id, r.MatchId);
+        Assert.Equal("p1", r.HomeSide);
+    }
+
+    [Fact]
+    public async Task A_mega_shown_as_its_base_in_preview_counts_toward_its_drafter()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var db = Db(scope);
+        var s = await SeasonSeed.SeasonAsync(db,
+            ("alice", "Alice"), ["Lucario", "Snorlax"],
+            ("bob", "Bob"), ["Gengar", "Blissey"]);
+        var lucario = await db.Pokemon.SingleAsync(p => p.LeagueId == s.League.Id && p.Name == "Lucario");
+        lucario.Name = "M-Lucario";
+        lucario.Sprite = "lucario-mega";
+        await db.SaveChangesAsync();
+
+        var scored = await Scorer(scope).ScoreLogAsync(s.Match, FormeLog("Lucario"));
+        var reported = await Scorer(scope).ReportAsync(FormeLog("Lucario"));
+
+        Assert.True(scored.Ok);
+        Assert.Equal("p1", scored.HomeSide);
+        Assert.True(reported.Ok);
+        Assert.Equal(s.Match.Id, reported.MatchId);
+    }
+
+    [Fact]
+    public async Task Keldeo_resolute_does_not_count_for_a_coach_without_keldeo()
+    {
+        using var scope = Factory.Services.CreateScope();
+        await SeasonSeed.SeasonAsync(Db(scope),
+            ("alice", "Alice"), ["Pikachu", "Snorlax"],
+            ("bob", "Bob"), ["Gengar", "Blissey"]);
+
+        var r = await Scorer(scope).ReportAsync(FormeLog("Keldeo-Resolute"));
+
+        Assert.False(r.Ok);
+    }
 }

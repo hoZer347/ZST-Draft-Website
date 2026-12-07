@@ -766,4 +766,72 @@ public class ShowdownReportTests : DraftScenarioBase
         var result = await scope.ServiceProvider.GetRequiredService<ReplayScorer>().ScoreLogAsync(match, StrayLog);
         Assert.False(result.Ok);
     }
+
+    [Fact]
+    public async Task A_keldeo_resolute_game_records_on_the_drafted_keldeo()
+    {
+        const string keldeoLog = """
+            |player|p1|Alice|1|
+            |player|p2|Bob|2|
+            |poke|p1|Keldeo-Resolute|item
+            |poke|p1|Snorlax|item
+            |poke|p2|Gengar|item
+            |poke|p2|Blissey|item
+            |start
+            |switch|p1a: Keldeo|Keldeo-Resolute|100/100
+            |switch|p2a: Gengar|Gengar|100/100
+            |turn|1
+            |move|p1a: Keldeo|Secret Sword|p2a: Gengar
+            |-damage|p2a: Gengar|0 fnt
+            |faint|p2a: Gengar
+            |win|Alice
+            """;
+        const string keldeoBuild = "Keldeo-Resolute @ Choice Specs\nAbility: Justified\n- Secret Sword";
+        var seed = await SeedAsync(["Keldeo", "Snorlax"]);
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var keldeo = await db.Pokemon.SingleAsync(p => p.LeagueId == seed.League.Id && p.Name == "Keldeo");
+            keldeo.Tier = Tier.A;
+            keldeo.DexNumber = 647;
+            await db.SaveChangesAsync();
+        }
+
+        var res = await ReportAsync(keldeoLog, keldeoBuild, BobBuildV1);
+        res.EnsureSuccessStatusCode();
+        var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(body.GetProperty("recorded").GetBoolean());
+        Assert.Equal(seed.Match.Id, Int(body, "id"));
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var keldeo = await db.PokemonStats.SingleAsync(s => s.PickId == seed.Picks["keldeo"].Id);
+            Assert.Equal(1, keldeo.GamesPlayed);
+            Assert.Equal(1, keldeo.Kills);
+            Assert.Equal(1, keldeo.Wins);
+        }
+
+        var html = await Factory.CreateClient().GetStringAsync($"/matches/{seed.Match.Id}/teams?team=home");
+        Assert.Contains("/sprites/pokemon/keldeo-resolute", html);
+        Assert.Contains("class=\"mon tier-a\"", html);
+    }
+
+    [Fact]
+    public async Task The_roster_lists_a_drafted_keldeo_for_the_validator_to_widen()
+    {
+        await SeedAsync(["Keldeo", "Snorlax"]);
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Users.Add(new User { DiscordId = "alice", Username = "Alice" });
+            await db.SaveChangesAsync();
+        }
+
+        var roster = await Factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/showdown/roster/alice");
+
+        Assert.True(roster.GetProperty("found").GetBoolean());
+        var keldeo = roster.GetProperty("mons").EnumerateArray().Single(m => m.GetProperty("name").GetString() == "Keldeo");
+        Assert.Equal("keldeo", keldeo.GetProperty("slug").GetString());
+    }
 }
