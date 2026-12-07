@@ -1,6 +1,6 @@
 # The ZST 4 archive: the ZST-4 branch checked out in its own folder beside this
 # repo, run with its own copy of the Season 4 Final database. The web app shows it
-# in place at zst.loomhozer.ca#ZST 4 (web/archive-logic.js); the tunnel serves it
+# in place at zst.loomhozer.ca#ZST 4 Archive (web/nav-logic.js); the tunnel serves it
 # at zst4.loomhozer.ca. Dot-sourced by keep-server-up.ps1, deploy-run.ps1 and
 # deploy-live.ps1.
 $archiveName    = 'ZST 4'

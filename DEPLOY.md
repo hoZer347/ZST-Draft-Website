@@ -72,7 +72,7 @@ for the full handshake and the `.server-paused` caveat.
 
 ### The ZST 4 archive
 
-`zst.loomhozer.ca#ZST 4` shows Season 4 as it ran: the page sees the fragment and fills
+`zst.loomhozer.ca#ZST 4 Archive` shows Season 4 as it ran: the page sees the fragment and fills
 the window with an iframe of `zst4.loomhozer.ca` (`archives` in `web/config.js`). That is
 the `ZST-4` branch checked out in `Desktop\ZST 4`, beside this repo
 ([archive-site.ps1](server/archive-site.ps1)), running `run\DraftLeagueArchive.exe` on

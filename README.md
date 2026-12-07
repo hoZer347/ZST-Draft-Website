@@ -35,7 +35,7 @@ tunnel maps them to public subdomains:
 | Public URL | Local | Serves |
 | --- | --- | --- |
 | `dev.loomhozer.ca` / `zst.loomhozer.ca` | `:5211` | web app + REST API (same-origin, no CORS) |
-| `zst4.loomhozer.ca` | `:5212` | the ZST 4 archive, shown in place at `zst.loomhozer.ca#ZST 4` (see [DEPLOY.md](DEPLOY.md)) |
+| `zst4.loomhozer.ca` | `:5212` | the ZST 4 archive, shown in place at `zst.loomhozer.ca#ZST 4 Archive` (see [DEPLOY.md](DEPLOY.md)) |
 | `showdown.loomhozer.ca` | `:8787` | the Showdown battle server |
 | `play.loomhozer.ca` | `:8791` | the self-hosted Showdown client + Teambuilder |
 | `loomhozer.ca` / `www.loomhozer.ca` | `:8082` | the personal site (a separate repo, `Desktop\Website`) |
@@ -256,10 +256,10 @@ opens every hidden one at once.
 began) is the current one the whole site runs. An admin's "New season" button starts
 the next one ([Seasons](server/Services/Seasons.cs)): a new league with the current
 one's tier rules, settings, pool (none of it drafted) and Pokedex tiers, and a fresh draft, refused
-while a draft is under way. "Delete season" deletes the season the header's
-season dropdown shows, past ones included, once its name is typed back: the database is first
+while a draft is under way. "Delete season" deletes the season the URL names,
+past ones included, once its name is typed back: the database is first
 copied to `%LOCALAPPDATA%\DraftLeague\backups`, and it's refused for the only season
-or a draft under way. The Stats tab's season filter shows the current season,
+or a draft under way. The Stats tab's season filter starts on the URL's season and shows the current season,
 any past one, or all of them, each row naming its season; under All, a mon's rows are
 added together across coaches and seasons unless the Combine box is unticked. Its
 Regular Season and Playoffs boxes choose the games (playoffs start unticked):
@@ -269,21 +269,22 @@ final and the final its team won, and its team's regular-season place; a season 
 or a game whose replay was never stored, shows a dash (or a "+" on a combined total) rather
 than a zero. Its headers after Trainer drag to reorder, and Reset restores every setting. The
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
-The header's season dropdown (one season, no All, the current one by default) drives the
-Standings, Draft, Teams, Schedule, Playoffs, Reroll and Tier Shifts tabs: a past season's draft shows
-read-only, and its teams come from `GET /api/teams?season=<id>` and
-`GET /api/players/<discordId>/team?season=<id>`. The Tier list picks its own season and
-shows that season's pool and tiers (`GET /api/pool?season=<id>`).
+The season is the URL fragment, by name: `zst.loomhozer.ca#ZST 3` (any case, `%20` too).
+No fragment, or one naming no season, shows the newest. It drives the Standings, Draft,
+Teams, Schedule, Playoffs, Reroll, Tier list and Tier Shifts tabs: a past season's draft shows
+read-only, its teams come from `GET /api/teams?season=<id>` and
+`GET /api/players/<discordId>/team?season=<id>`, and its pool and tiers from
+`GET /api/pool?season=<id>`. Changing the fragment switches season without a reload.
 
 Each tab, team page and playoff series the user opens is a browser history entry, named
-in the URL as `?tab=<view>&season=<id>&team=<discordId>&series=<round:index>` (season left
-out for the current one), so Back and Forward step between them and a link or reload
-opens that view. A header season pick rewrites the current entry rather than adding one.
+in the URL as `?tab=<view>&team=<discordId>&series=<round:index>#<season>` (no fragment
+for the newest season), so Back and Forward step between them and a link or reload
+opens that view. An old `?season=<id>` link is dropped.
 
 Any coach name opens that coach's Team page in the season of the view it was clicked in
 (for a row spanning seasons, such as All on Stats or Draft Stats, that row's own season).
 The Tier Shifts tab lists the mons whose tier rose, dropped, or that were added to or
-removed from the pool in the header's season since the season before (`GET /api/tier-shifts?season=<id>`).
+removed from the pool in the URL's season since the season before (`GET /api/tier-shifts?season=<id>`).
 Each Tier list card in that pool carries its own entry as a corner mark (an arrow, or + when added), from the pool row's `shift`.
 Rejections come from picks and a coach's own skips; an auto skip (the clock ran out, or
 nothing was eligible) adds none.
@@ -299,7 +300,7 @@ rerolls and Tera rules use).
 
 **Tiers.** The site owns every mon's tier. The source sheet supplies the mon list and
 profiles; its Tier column only seeds a season that has no Pokedex yet. An admin's Tiering
-tab edits the header season's tiers (S A B C, X banned, Z bad, ? untiered), applying at
+tab edits the URL season's tiers (S A B C, X banned, Z bad, ? untiered), applying at
 once to the pool; a mon drafted, picked or on offer this season can't leave S/A/B/C.
 A past season is seeded from its own pool if it has no Pokedex and edits like the
 current one, but an imported season is never edited. The Teambuilder gets the current
