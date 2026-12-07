@@ -9,7 +9,7 @@ const el = {
   signinPlayer: $('signin-player'), logout: $('logout'),
   inviteNote: $('invite-note'), browseVisitor: $('browse-visitor'),
   copyInvite: $('copy-invite'), copyInviteMsg: $('copy-invite-msg'),
-  tabs: $('tabs'), seasonPick: $('season-pick'), ready: $('ready'), playerList: $('player-list'), addDummy: $('add-dummy'),
+  tabs: $('tabs'), ready: $('ready'), playerList: $('player-list'), addDummy: $('add-dummy'),
   readyAllDummies: $('ready-all-dummies'),
   navToggle: $('nav-toggle'), navBackdrop: $('nav-backdrop'),
   // draft
@@ -48,7 +48,6 @@ function signedOut() {
   if (el.inviteNote) el.inviteNote.hidden = !Auth.storedInvite();
   el.app.hidden = true;
   el.tabs.hidden = true;
-  el.seasonPick.hidden = true;
   el.ready.hidden = true;
   el.account.hidden = true;
   el.navToggle.hidden = true;
@@ -75,7 +74,6 @@ async function signedIn() {
   el.signin.hidden = true;
   el.app.hidden = false;
   el.tabs.hidden = false;
-  el.seasonPick.hidden = false;
   el.account.hidden = false;
   el.navToggle.hidden = false; // reveal the hamburger (mobile CSS decides if it shows)
   el.username.textContent = user.username;
@@ -108,7 +106,7 @@ async function signedIn() {
   await landOnSavedTab({
     init: async () => {
       await resolveLeague();
-      if (linked.season !== viewSeason) showSeason(linked.season);
+      await showUrlSeason(linked.season);
     },
     show: showView,
     saved: () => pickSavedTab(linked.view, viewExists, pickSavedTab(readActiveTab(), viewExists)),
@@ -151,7 +149,7 @@ function currentNav() {
   const teamOpen = !el.teamPage.hidden;
   return {
     view: teamOpen ? 'teams' : currentView,
-    season: viewSeason,
+    season: viewSeasonName,
     team: teamOpen ? teamPageId : null,
     series: !teamOpen && currentView === 'playoffs' && el.poSeries.open ? playoffsOpen : null,
   };
@@ -184,10 +182,7 @@ async function restoreNav(nav) {
 
 async function showNav(nav) {
   if (el.poSeries.open && !nav.series) el.poSeries.close();
-  if (nav.season !== viewSeason) {
-    if (!el.teamPage.hidden) closeTeam();
-    showSeason(nav.season);
-  }
+  await showUrlSeason(nav.season);
   const view = nav.view === 'teams' || viewExists(nav.view) ? nav.view : currentView;
   if (view === 'teams') {
     if (!nav.team) await openTeamsTab();
@@ -198,10 +193,37 @@ async function showNav(nav) {
   if (nav.series && currentView === 'playoffs' && el.teamPage.hidden) openSeriesWhenShown(nav.series);
 }
 
-window.addEventListener('popstate', (e) => {
+// The season a URL names, shown in place of the one on screen. A name no season
+// has shows the current season and is written back without one by restoreNav.
+// Without the season list the screen stays put and the address keeps the name,
+// so a reload can try again.
+async function showUrlSeason(name) {
+  let seasons;
+  try {
+    seasons = await ensureSeasons();
+  } catch {
+    viewSeasonName = name;
+    return;
+  }
+  const { season, name: known } = seasonForName(name, seasons);
+  viewSeasonName = known;
+  if (season === viewSeason) return;
+  if (!el.teamPage.hidden) closeTeam();
+  showSeason(season, known);
+}
+
+// Back, Forward and a fragment typed into the address bar. A fragment change
+// fires popstate and then hashchange for the same address: only the first one
+// restores.
+let urlEventHref = null;
+function followUrl(e) {
   if (el.app.hidden || archiveFor(location.hash, window.DRAFT_CONFIG.archives)) return;
+  if (e.type === 'hashchange' && urlEventHref === location.href) return;
+  urlEventHref = location.href;
   restoreNav(e.state?.nav ?? navFromUrl(location.href));
-});
+}
+window.addEventListener('popstate', followUrl);
+window.addEventListener('hashchange', followUrl);
 
 // Admin-only "view as a dummy coach" control. Shows the picker for a real admin;
 // once viewing as someone, swaps to a "back to admin" button instead.
@@ -511,7 +533,7 @@ async function refreshNextMatchup() {
 // The league the Current season selection shows.
 const currentLeagueId = () => statsSeasons?.find((s) => s.current)?.id ?? leagueId;
 
-// Opens a coach's team in a season, switching the header to that season first when
+// Opens a coach's team in a season, switching the site to that season first when
 // the click came from another one.
 function openCoachTeam(coachId, season) {
   if (el.poSeries.open) el.poSeries.close(); // the series dialog is modal, over the team page
@@ -798,7 +820,8 @@ let clockTimers = [];  // { node, deadline } per coach on the clock, deadline in
 let pollTimer = null;
 let conn = null;
 let seasonDrafts = [];              // /api/drafts, the current season's first
-let viewSeason = CURRENT_SEASON;    // the header's season selection
+let viewSeason = CURRENT_SEASON;    // the season the URL names
+let viewSeasonName = null;          // its name in the URL, null when the URL names none
 let seasonRequest = 0;
 const viewingPastSeason = () => viewSeason !== CURRENT_SEASON;
 // The league the seasonal tabs show; leagueId stays the current season's.
@@ -896,7 +919,6 @@ async function hydrateDraft() {
     if (leagueId != null) warmMatchups().catch(() => {});
     if (leagueId != null && Auth.user()) warmRosterKey();
 
-    wireSeasonSelect('season-select', chooseSeason);
     await refreshDraft();
     // Now that draft state (incl. the ready set) is loaded, re-render the roster
     // so ready markers show on first paint.
@@ -918,8 +940,8 @@ function teardownDraft() {
   clockTimers = [];
   seasonDrafts = [];
   viewSeason = CURRENT_SEASON;
+  viewSeasonName = null;
   seasonRequest++;
-  $('season-select').value = CURRENT_SEASON;
   scheduleData = null;
   currentSchedule = null;
   playoffsData = null;
@@ -948,22 +970,14 @@ function refreshDraft() {
   return refreshInFlight;
 }
 
-// A one-season selector (no All), the header's and the Tier list tabs': filled from
-// the season list the stats tabs share, it calls show with each choice. Each keeps
-// its own choice, as the stats tabs do.
-const wiredSeasonSelects = new Set();
-function wireSeasonSelect(id, show) {
-  if (!statsSeasons) loadSeasons().catch(() => {});
-  if (wiredSeasonSelects.has(id)) return;
-  wiredSeasonSelects.add(id);
-  $(id).addEventListener('change', (e) => show(e.target.value));
-}
-
-// The header's season: the Draft, Teams, Schedule, Playoffs, Standings, Reroll,
-// Tier Shifts and Tiering tabs follow it. Their caches drop and whichever of them is open reloads.
-function showSeason(season) {
+// The URL's season: the Draft, Teams, Schedule, Playoffs, Standings, Reroll, Tier
+// list, Tier Shifts and Tiering tabs follow it, and Stats and Draft Stats start on
+// it. Their caches drop and whichever of them is open reloads.
+function showSeason(season, name = seasonNameOf(season, statsSeasons)) {
   viewSeason = season;
-  $('season-select').value = season;
+  viewSeasonName = name;
+  statsFilter.season = season;
+  draftStatsSeason = season;
   scheduleData = null;
   playoffsData = null;
   scoreboardData = null;
@@ -974,16 +988,12 @@ function showSeason(season) {
   else if (currentView === 'scoreboard') ensureScoreboard();
   else if (currentView === 'reroll') ensureReroll();
   else if (currentView === 'tiershifts') ensureTierShifts();
+  else if (currentView === 'tierlist') ensureTierList();
+  else if (currentView === 'stats') ensureStats();
+  else if (currentView === 'draftstats') ensureDraftStats();
   resetTiers();
   if (currentView === 'tiers') ensureTiers();
   return Promise.all([teams, showDraftSeason(season)]);
-}
-
-// A season picked in the header filters what is shown rather than leaving it, so it
-// rewrites the current history entry instead of adding one.
-async function chooseSeason(season) {
-  await showSeason(season);
-  recordNav({ replace: true });
 }
 
 // Live updates only ever refresh the current season (refreshDraft).
@@ -1575,16 +1585,13 @@ async function connect() {
 
 const poolBySeason = new Map(); // season selection → its pool; past seasons are frozen
 let poolCache = null;            // the pool the tier list shows
-let tierListSeason = CURRENT_SEASON;
 let tierListRequest = 0;
 let tlBuilt = false;
 
 function resetTierList() {
   poolBySeason.clear();
   poolCache = null;
-  tierListSeason = CURRENT_SEASON;
   tierListRequest++;
-  $('tierlist-filter-season').value = CURRENT_SEASON;
 }
 
 // A tier edit in any season: every cached pool may be stale.
@@ -1596,13 +1603,7 @@ function poolChanged() {
 
 async function ensureTierList() {
   if (!tlBuilt) buildTierFilters();
-  wireSeasonSelect('tierlist-filter-season', showTierListSeason);
-  await showTierListSeason(tierListSeason);
-}
-
-async function showTierListSeason(season) {
-  tierListSeason = season;
-  $('tierlist-filter-season').value = season;
+  const season = viewSeason;
   const request = ++tierListRequest;
   poolCache = poolBySeason.get(season) ?? null;
   if (poolCache == null) {
@@ -1885,7 +1886,7 @@ function tlCard(m) {
     owner.className = 'tl-mon-owner';
     owner.textContent = m.owner;
     owner.title = `Drafted by ${m.owner}`;
-    linkCoach(owner, m.ownerCoachId, tierListSeason);
+    linkCoach(owner, m.ownerCoachId, viewSeason);
     card.append(owner);
   }
   return card;
@@ -2832,7 +2833,7 @@ async function tiersChoose(row, tier) {
     row.mon = await res.json();
     tiersPaint(row);
     poolBySeason.delete(season); // the tier list re-fetches the changed pool
-    if (season === tierListSeason) poolCache = null;
+    if (season === viewSeason) poolCache = null;
   } catch { /* the row keeps its old tier */ }
   finally { row.busy = false; }
 }
@@ -2859,6 +2860,7 @@ el.tiersList.addEventListener('click', (e) => {
 let statsData = null;
 const statsCache = new Map(); // statsKey(filter) → rows
 let statsSeasons = null;
+let seasonsStale = true;
 let statsRequest = 0;
 const DEFAULT_STATS_SORT = { key: 'plusminus', dir: -1 };
 let statsSort = DEFAULT_STATS_SORT;
@@ -2868,7 +2870,7 @@ let statsFiltersWired = false;
 function resetStats() {
   statsData = null;
   statsCache.clear();
-  statsSeasons = null;
+  seasonsStale = true;
 }
 
 const STAT_COLS = [
@@ -2936,7 +2938,7 @@ const DEFAULT_STAT_ORDER = MOVABLE_STAT_COLS.map((c) => c.key);
 let statsColumnOrder = DEFAULT_STAT_ORDER;
 
 function resetStatsView() {
-  statsFilter = { ...DEFAULT_STATS_FILTER };
+  statsFilter = { ...DEFAULT_STATS_FILTER, season: viewSeason };
   statsSort = DEFAULT_STATS_SORT;
   statsColumnOrder = DEFAULT_STAT_ORDER;
   ensureStats();
@@ -2946,7 +2948,7 @@ async function ensureStats() {
   const body = $('stats-body');
   const request = ++statsRequest;
   try {
-    if (!statsSeasons) await loadSeasons();
+    await ensureSeasons();
     const key = statsKey(statsFilter);
     if (!statsCache.has(key) && !anyGames(statsFilter)) statsCache.set(key, []);
     if (!statsCache.has(key)) {
@@ -2967,28 +2969,25 @@ async function ensureStats() {
   }
 }
 
-// Fills the Season dropdowns: the current season, each past one, then All (not on
-// the Draft and Tier list tabs). One fetch fills every page's.
+// The season list (/api/seasons), fetched again after anything that may change it.
+async function ensureSeasons() {
+  if (seasonsStale) await loadSeasons();
+  return statsSeasons;
+}
+
+// Fills the Stats and Draft Stats Season dropdowns: the current season, each past
+// one, then All. One fetch fills both.
 async function loadSeasons() {
   const res = await Auth.authFetch('/api/seasons');
   if (!res.ok) throw new Error(`Failed (${res.status})`);
   statsSeasons = await res.json();
+  seasonsStale = false;
   const options = seasonOptions(statsSeasons);
-  const oneSeasonOptions = seasonOptions(statsSeasons, { withAll: false });
-  const known = (choices, season) => choices.some((o) => o.value === season);
-  if (!known(options, statsFilter.season)) statsFilter.season = CURRENT_SEASON;
-  if (!known(options, draftStatsSeason)) draftStatsSeason = CURRENT_SEASON;
+  const known = (season) => options.some((o) => o.value === season);
+  if (!known(statsFilter.season)) statsFilter.season = CURRENT_SEASON;
+  if (!known(draftStatsSeason)) draftStatsSeason = CURRENT_SEASON;
   for (const id of ['stats-filter-season', 'draftstats-filter-season'])
     $(id).replaceChildren(...options.map((o) => new Option(o.label, o.value)));
-  const oneSeasonSelects = [
-    { id: 'season-select', season: viewSeason, show: chooseSeason },
-    { id: 'tierlist-filter-season', season: tierListSeason, show: showTierListSeason },
-  ];
-  for (const { id, season, show } of oneSeasonSelects) {
-    $(id).replaceChildren(...oneSeasonOptions.map((o) => new Option(o.label, o.value)));
-    if (known(oneSeasonOptions, season)) $(id).value = season;
-    else if (season !== CURRENT_SEASON) show(CURRENT_SEASON);
-  }
 }
 
 function statsRow(r) {
@@ -3738,7 +3737,7 @@ async function ensureDraftStats() {
   if (!body) return;
   const request = ++draftStatsRequest;
   try {
-    if (!statsSeasons) await loadSeasons();
+    await ensureSeasons();
     const season = draftStatsSeason;
     if (!draftStatsCache.has(season)) {
       if (!body.querySelector('.dstat-card')) body.replaceChildren(muted('Loading…'));
@@ -4121,12 +4120,18 @@ on('new-season', async () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Failed (${res.status})`);
-    location.reload();
+    reloadOnNewestSeason();
   } catch (e) {
     showDraftError(`New season failed: ${e.message}`);
     el.newSeason.disabled = false;
   }
 });
+
+// After a season is added or deleted the site starts again on the newest one.
+function reloadOnNewestSeason() {
+  history.replaceState(null, '', navUrl({ ...currentNav(), season: null }, location.href));
+  location.reload();
+}
 
 on('delete-season', async () => {
   const target = draftForSeason(seasonDrafts, viewSeason);
@@ -4140,7 +4145,7 @@ on('delete-season', async () => {
       { method: 'DELETE' },
     );
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Failed (${res.status})`);
-    location.reload();
+    reloadOnNewestSeason();
   } catch (e) {
     showDraftError(`Delete season failed: ${e.message}`);
     el.deleteSeason.disabled = false;
@@ -4391,7 +4396,7 @@ on('stop-view-as', () => { Auth.stopImpersonating(); location.reload(); });
 // assets, and it cost them a full Discord re-auth every time. Cache-busting is the
 // `?v=` on each asset in index.html; signing out is the Sign out button.
 
-// zst.loomhozer.ca#ZST 4 shows that season's frozen site in place of this one,
+// zst.loomhozer.ca#ZST 4 Archive shows that season's frozen site in place of this one,
 // and changing the fragment swaps between them.
 function showArchive(archive) {
   document.title = `${archive.name}: hoZer's Showdown Throwdown`;
