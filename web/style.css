@@ -232,15 +232,13 @@ main {
   .tabs--split .tab-group { justify-content: center; }
 }
 
-/* Too narrow for one row: the title on top, then the season, ready button and
-   account on one line with the selects giving way, then the tabs. */
+/* Too narrow for one row: the title on top, then the ready button and account
+   on one line with the selects giving way, then the tabs. */
 @media (max-width: 920px) {
   header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
   h1 { flex: 1 1 100%; }
-  .header-left, .header-right, .account { display: contents; }
-  #season-pick { flex: 3 1 0; min-width: 72px; max-width: 220px; }
-  #season-select { width: 100%; min-width: 0; text-overflow: ellipsis; }
-  #ready, #season-pick:has(+ #ready[hidden]) { margin-right: auto; }
+  .header-right, .account { display: contents; }
+  .header-left { margin-right: auto; }
   header .ready-btn, .avatar, .linkish { flex: none; }
   .view-as { flex: 1 1 0; min-width: 40px; text-overflow: ellipsis; }
   .tabs { order: 1; flex-basis: 100%; }
@@ -258,9 +256,7 @@ main {
      and layers above the drawer + scrim. The hamburger joins the title's row. */
   header { position: sticky; top: 0; z-index: 60; gap: 10px 6px; padding: 10px 14px; }
   h1 { flex-basis: calc(100% - 46px); font-size: 16px; }
-  #season-pick { min-width: 64px; max-width: 112px; font-size: 0; gap: 0; }
   .view-as { min-width: 36px; }
-  #season-select { padding: 4px 6px; font-size: 12px; }
   header .ready-btn { padding: 6px 10px; font-size: 12px; }
   .username { display: none; } /* the avatar already identifies you; reclaim width */
 
@@ -582,7 +578,6 @@ main {
 }
 .tb-open-btn:hover { filter: brightness(1.08); }
 
-.side-season { margin-bottom: 12px; }
 .players-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 
 /* Admin "Add dummy" button under the roster. */
@@ -2275,7 +2270,7 @@ a.po-game:hover { background: var(--accent); color: #fff; }
 .dstat-order button:hover { color: var(--text); background: var(--bg); }
 .dstat-order button[aria-pressed="true"] { color: #fff; background: var(--accent); }
 
-/* A past season's site, shown in place by its URL fragment (archive-logic.js). */
+/* A past season's site, shown in place by its URL fragment (nav-logic.js). */
 .archive-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
 
 /* Admin Tiering tab: a search box and a tier filter over a list of .tier-entry rows,
