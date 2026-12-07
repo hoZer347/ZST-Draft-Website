@@ -223,9 +223,11 @@ test('a C-tier Keldeo keeps its drafted Tera type in Resolute forme', () => {
   assert.ok(problems.some((p) => /must use its drafted Tera type Water/i.test(p)), problems.join(' | '));
 });
 
-test('Keldeo-Resolute is still blocked for a coach who drafted neither forme', () => {
-  const problems = checkRoster([set({ species: 'Keldeo-Resolute' })], ROSTER, dex);
-  assert.ok(problems.some((p) => /Keldeo-Resolute is not on your drafted team/i.test(p)), problems.join(' | '));
+test('both Keldeo formes are blocked for a coach who drafted neither', () => {
+  for (const species of ['Keldeo', 'Keldeo-Resolute']) {
+    const problems = checkRoster([set({ species })], ROSTER, dex);
+    assert.ok(problems.some((p) => new RegExp(`${species} is not on your drafted team`, 'i').test(p)), problems.join(' | '));
+  }
 });
 
 test('only move-triggered formes collapse: Meloetta and Rayquaza-Mega are unaffected', () => {

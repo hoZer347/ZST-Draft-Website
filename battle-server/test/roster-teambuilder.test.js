@@ -8,7 +8,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { Dex } = require('../lib/engine').requireEngine();
-const { rosterSpeciesIds, filterPokemonResults, tbID } = require('../lib/roster-teambuilder');
+const { rosterSpeciesIds, filterPokemonResults, requiredMovesFrom, tbID } = require('../lib/roster-teambuilder');
 const CUSTOM = require('../showdown-config/custom-megas.js');
 
 const dex = Dex.mod('gen9');
@@ -142,6 +142,29 @@ test('drafting Keldeo also unlocks Keldeo-Resolute, and the reverse', () => {
   // so the two are one draft pick (the validator collapses them the same way).
   assert.deepStrictEqual(Object.keys(idsFor([{ slug: 'keldeo' }])).sort(), ['keldeo', 'keldeoresolute']);
   assert.deepStrictEqual(Object.keys(idsFor([{ slug: 'keldeo-resolute' }])).sort(), ['keldeo', 'keldeoresolute']);
+});
+
+// The browser's Species objects carry no requiredMove, and the client overwrites each raw
+// BattlePokedex row with its Species once looked up, so the page is handed the raw rows'
+// requiredMove by serve-client instead.
+const CLIENT_POKEDEX = require('../client/play.pokemonshowdown.com/data/pokedex.js').BattlePokedex;
+const clientSpecies = (slug) => {
+  const { requiredMove, ...rest } = dex.species.get(slug);
+  return rest;
+};
+
+test('the client pokedex gives Keldeo-Resolute its Secret Sword', () => {
+  const moves = requiredMovesFrom(CLIENT_POKEDEX);
+  assert.strictEqual(moves.keldeoresolute, 'Secret Sword');
+  assert.strictEqual(moves.keldeo, undefined);
+});
+
+test('a Keldeo coach is offered Keldeo-Resolute when the species objects lack requiredMove', () => {
+  const moves = requiredMovesFrom(CLIENT_POKEDEX);
+  assert.deepStrictEqual(Object.keys(rosterSpeciesIds([{ slug: 'keldeo' }], clientSpecies, moves)).sort(), ['keldeo', 'keldeoresolute']);
+  assert.deepStrictEqual(Object.keys(rosterSpeciesIds([{ slug: 'keldeo-resolute' }], clientSpecies, moves)).sort(), ['keldeo', 'keldeoresolute']);
+  assert.deepStrictEqual(Object.keys(rosterSpeciesIds([{ slug: 'meloetta' }], clientSpecies, moves)), ['meloetta']);
+  assert.deepStrictEqual(Object.keys(rosterSpeciesIds([{ slug: 'rayquaza' }], clientSpecies, moves)), ['rayquaza']);
 });
 
 test('a requiredMove forme that is battle-only does NOT unlock from its base', () => {
