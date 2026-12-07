@@ -9,8 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DraftLeague.Web.Tests;
 
 /// <summary>
-/// Draft Stats per season: a past season with three picks and a skip, and the current
-/// one with two picks, seeded by hand so every list has one right answer.
+/// Draft Stats per season: a past season with three picks, a coach's skip and an auto
+/// skip, and the current one with two picks, seeded by hand so every list has one right
+/// answer. The auto skip's passed options (Gengar, Mew, Tera Dragon and Ghost) never count.
 /// </summary>
 public class DraftStatsSeasonTests : IAsyncLifetime
 {
@@ -20,6 +21,8 @@ public class DraftStatsSeasonTests : IAsyncLifetime
     private const string NewCoach = "New Coach";
     private const string AllSeasons = "all";
     private const int UnknownSeason = 987654;
+    private const string AutoSkipped = "Gengar";
+    private const string AutoSkippedTera = "Dragon";
     private static readonly TimeSpan PastSeasonAge = TimeSpan.FromDays(400);
 
     private readonly DraftLeagueFactory _factory = new();
@@ -67,6 +70,11 @@ public class DraftStatsSeasonTests : IAsyncLifetime
         {
             DraftId = pastDraft.Id, TeamId = oldTeam.Id, AfterPickNumber = 1,
             OtherOptions = Options(Passed(pastPool["Snorlax"]), Passed(pastPool["Eevee"], "Ice")),
+        });
+        db.DraftSkips.Add(new DraftSkip
+        {
+            DraftId = pastDraft.Id, TeamId = oldTeam.Id, AfterPickNumber = 2, WasAuto = true,
+            OtherOptions = Options(Passed(pastPool[AutoSkipped], AutoSkippedTera), Passed(pastPool["Mew"], "Ghost")),
         });
         await db.SaveChangesAsync();
     }
@@ -286,5 +294,62 @@ public class DraftStatsSeasonTests : IAsyncLifetime
 
         Assert.Equal(3, stats.GetProperty("totalPicks").GetInt32());
         Assert.DoesNotContain("Mew", Names(stats, "instantPicks"));
+    }
+
+    [Fact]
+    public async Task An_auto_skips_passed_options_are_not_rejections()
+    {
+        foreach (var query in new[] { $"?season={_pastId}", $"?season={AllSeasons}" })
+        {
+            var stats = await StatsAsync(query);
+
+            Assert.Contains(AutoSkipped, Names(stats, "instantPicks"));
+            Assert.DoesNotContain(Tera(stats, "mostRejected"), t => t.Type is AutoSkippedTera or "Ghost");
+        }
+        Assert.DoesNotContain("Mew", Names(await StatsAsync($"?season={_pastId}"), "mostRejected"));
+        Assert.Equal(1, Row(await StatsAsync($"?season={AllSeasons}"), "mostRejected", "Mew").GetProperty("rejections").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_coachs_own_skip_still_adds_rejections_and_tera_rejections()
+    {
+        var stats = await StatsAsync($"?season={_pastId}");
+
+        Assert.Equal(2, Row(stats, "mostRejected", "Snorlax").GetProperty("rejections").GetInt32());
+        Assert.Contains(("Ice", 1), Tera(stats, "mostRejected"));
+    }
+
+    [Fact]
+    public async Task A_snapshot_restore_keeps_an_auto_skip_out_of_the_rejections()
+    {
+        const string PassedMon = "Abra";
+        const string PassedTera = "Dark";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var draft = await db.Drafts.SingleAsync(d => d.LeagueId == _currentId);
+            var team = await db.Teams.SingleAsync(t => t.LeagueId == _currentId && t.CoachId == Me);
+            var abra = await db.Pokemon.SingleAsync(p => p.LeagueId == _currentId && p.Name == PassedMon);
+            db.DraftSkips.Add(new DraftSkip
+            {
+                DraftId = draft.Id, TeamId = team.Id, AfterPickNumber = 2, WasAuto = true,
+                OtherOptions = Options(Passed(abra, PassedTera)),
+            });
+            await db.SaveChangesAsync();
+        }
+        var admin = await _factory.SignedInAsAsync("admin", admin: true);
+
+        var snap = await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{_currentId}/snapshot");
+        Assert.Contains(snap.GetProperty("skips").EnumerateArray(), s => s.GetProperty("wasAuto").GetBoolean());
+        (await admin.PostAsJsonAsync($"/api/leagues/{_currentId}/snapshot", snap)).EnsureSuccessStatusCode();
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(1, await db.DraftSkips.CountAsync(s => s.Draft.LeagueId == _currentId && s.WasAuto && s.OtherOptions != null));
+        }
+        var stats = await StatsAsync($"?season={_currentId}");
+        Assert.Equal(["Mew", "Gengar"], Names(stats, "mostRejected"));
+        Assert.DoesNotContain(Tera(stats, "mostRejected"), t => t.Type == PassedTera);
     }
 }

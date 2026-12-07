@@ -45,7 +45,7 @@ public class DraftStatsTests : DraftScenarioBase
             picksWithTera = picks.Count(p => !string.IsNullOrEmpty(p.TeraType));
 
             var skipJson = await db.DraftSkips
-                .Where(s => s.DraftId == draftId && s.OtherOptions != null)
+                .Where(s => s.DraftId == draftId && s.OtherOptions != null && !s.WasAuto)
                 .Select(s => s.OtherOptions!).ToListAsync();
             void Scan(string? json)
             {

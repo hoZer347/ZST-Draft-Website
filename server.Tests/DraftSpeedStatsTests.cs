@@ -148,4 +148,20 @@ public class DraftSpeedStatsTests : IAsyncLifetime
         stats.GetProperty("drafters").EnumerateArray()
             .Select(d => (d.GetProperty("coachId").GetString()!, d.GetProperty("leagueId").GetInt32()))
             .ToList();
+
+    [Fact]
+    public async Task A_timed_out_auto_skip_still_counts_as_a_turn_on_the_clock()
+    {
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.DraftSkips.ExecuteUpdateAsync(s => s.SetProperty(k => k.WasAuto, true));
+        }
+
+        var drafters = await DraftersAsync("");
+
+        Assert.Equal(
+            [new Row(FastName, 1, 30, false), new Row(MyName, 2, 90, true), new Row(SlowName, 2, 5400, false)],
+            drafters);
+    }
 }
