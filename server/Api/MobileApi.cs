@@ -140,6 +140,7 @@ public static class MobileApi
         {
             if (await Seasons.LeagueIdAsync(db, season, ct) is not int leagueId)
                 return Results.NotFound();
+            var shifts = await TierShifts.ByPoolNameAsync(db, leagueId, ct);
             var pool = await db.Pokemon.Where(p => p.LeagueId == leagueId)
                 .OrderBy(p => p.Tier).ThenBy(p => p.Name)
                 .Select(p => new
@@ -153,6 +154,8 @@ public static class MobileApi
                     ownerTeamId = p.DraftedByTeamId,
                     owner = p.DraftedByTeam == null ? null : p.DraftedByTeam.CoachName,
                     ownerCoachId = p.DraftedByTeam == null ? null : p.DraftedByTeam.CoachId,
+                    // Its Tier Shifts entry against the season before, or null when unchanged.
+                    shift = shifts.GetValueOrDefault(p.Name),
                 })
                 .ToListAsync(ct);
             return Results.Ok(pool);

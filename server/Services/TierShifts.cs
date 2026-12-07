@@ -15,6 +15,9 @@ public static class TierShifts
 
     public sealed record Shift(string Name, string? Sprite, int DexNumber, string? From, string? To, string Change);
 
+    /// <summary>A pool row's own shift, for the tier list: never Removed, whose mon is not in the pool.</summary>
+    public sealed record PoolShift(string? From, string To, string Change);
+
     /// <summary>Previous is null for the earliest season, which has no shifts.</summary>
     public sealed record Result(SeasonRef Season, SeasonRef? Previous, IReadOnlyList<Shift> Shifts);
 
@@ -64,6 +67,20 @@ public static class TierShifts
             .Select(c => new Shift(c.Mon.Name, c.Mon.Sprite, c.Mon.DexNumber, c.From?.ToString(), c.To?.ToString(), c.Kind))
             .ToList();
         return new Result(season, previous, shifts);
+    }
+
+    /// <summary>The shift of each mon in the season's pool, by name. Empty when the league is not a season.</summary>
+    public static async Task<IReadOnlyDictionary<string, PoolShift>> ByPoolNameAsync(
+        AppDbContext db,
+        int leagueId,
+        CancellationToken ct = default)
+    {
+        var result = await ForSeasonAsync(db, leagueId, ct);
+        if (result is null)
+            return new Dictionary<string, PoolShift>();
+        return result.Shifts
+            .Where(s => s.To is not null)
+            .ToDictionary(s => s.Name, s => new PoolShift(s.From, s.To!, s.Change), StringComparer.OrdinalIgnoreCase);
     }
 
     private static async Task<Dictionary<string, PokemonEntry>> PoolAsync(
