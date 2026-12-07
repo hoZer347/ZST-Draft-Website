@@ -631,6 +631,28 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
     internal static List<DraftSlot> ActiveSlots(Draft draft) =>
         draft.Order.Where(s => s.Held && !s.Done && s.TurnStartedAt != null).OrderBy(s => s.Position).ToList();
 
+    /// <summary>
+    /// The turns still to be taken if nobody skips, in pick order, the ones on the
+    /// clock included. A team's surplus positions past the picks it still owes are
+    /// left out, since <see cref="FillSlotsAsync"/> passes over them once it is full.
+    /// </summary>
+    internal static List<DraftSlot> TurnsAhead(Draft draft)
+    {
+        var slots = TotalSlots(draft);
+        var owed = draft.Order.Select(s => s.TeamId).Distinct().ToDictionary(
+            teamId => teamId,
+            teamId => slots - draft.Picks.Count(p => p.TeamId == teamId));
+        var ahead = new List<DraftSlot>();
+        foreach (var slot in draft.Order.Where(s => !s.Done).OrderBy(s => s.Position))
+        {
+            if (owed[slot.TeamId] <= 0)
+                continue;
+            owed[slot.TeamId]--;
+            ahead.Add(slot);
+        }
+        return ahead;
+    }
+
     private static DraftSlot? ActiveSlotOf(Draft draft, int teamId) =>
         ActiveSlots(draft).FirstOrDefault(s => s.TeamId == teamId);
 

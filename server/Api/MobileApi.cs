@@ -24,6 +24,9 @@ public record DraftSettingsRequest(int Weeks, int PickTimerSeconds);
 /// </summary>
 public static class MobileApi
 {
+    /// <summary>How many turns after the ones on the clock the draft state lists.</summary>
+    public const int UpNextCount = 5;
+
     public static void MapMobileApi(this WebApplication app, string? corsPolicy = null)
     {
         var api = app.MapGroup("/api").RequireAuthorization();
@@ -378,33 +381,28 @@ public static class MobileApi
             var totalPicks = participants * slotsPerRoster;
             var picksMade = draft.Picks.Count(p => !p.WasReroll);
 
-            // How many picks until the caller is next on the clock. Walk the laid-down
-            // snake order forward from the current position, simulating each team
-            // filling its roster: a team with no slots left is silently passed over
-            // (mirrors the engine's finished-team skip), every other slot is one pick.
-            // Count the picks before we reach the caller's next slot. 0 means "you're
-            // on the clock now"; null when the caller has no team, the draft isn't
-            // running, or the caller's roster is already full (no turn is coming).
+            var turnsAhead = current && draft.State == DraftState.Running ? DraftEngine.TurnsAhead(draft) : [];
+            var upNext = turnsAhead
+                .Where(s => !s.Held)
+                .Take(UpNextCount)
+                .Select(s => s.TeamId)
+                .ToList();
+
+            // How many picks until the caller is next on the clock: the turns ahead of
+            // their next one. 0 means "you're on the clock now"; null when the caller
+            // has no team, the draft isn't running, or their roster is full.
             int? picksUntilMyTurn = null;
-            if (current && myTeamId is not null && draft.State == DraftState.Running)
+            if (myTeamId is not null && turnsAhead.Count > 0)
             {
-                var remaining = draft.League.Teams.ToDictionary(
-                    t => t.Id, t => slotsPerRoster - draft.Picks.Count(p => p.TeamId == t.Id));
                 if (held.Any(s => s.TurnStartedAt != null && s.TeamId == myTeamId.Value))
                     picksUntilMyTurn = 0;
                 else
                 {
                     // Two turns run at once, so a coach goes on the clock once a single
                     // turn is left ahead of them.
-                    var ahead = 0;
-                    foreach (var slot in draft.Order.Where(s => !s.Done).OrderBy(s => s.Position))
-                    {
-                        var tid = slot.TeamId;
-                        if (!remaining.TryGetValue(tid, out var left) || left <= 0) continue; // full: skipped
-                        if (tid == myTeamId.Value) { picksUntilMyTurn = Math.Max(0, ahead - DraftEngine.WindowSize + 1); break; }
-                        ahead++;
-                        remaining[tid] = left - 1;
-                    }
+                    var ahead = turnsAhead.FindIndex(s => s.TeamId == myTeamId.Value);
+                    if (ahead >= 0)
+                        picksUntilMyTurn = Math.Max(0, ahead - DraftEngine.WindowSize + 1);
                 }
             }
 
@@ -465,6 +463,8 @@ public static class MobileApi
                 // Snake order as a flat list of team ids by position, so the
                 // client can show who's up next.
                 order = draft.Order.OrderBy(s => s.Position).Select(s => s.TeamId),
+                // The team ids of the next turns after the ones on the clock, in pick order.
+                upNext,
                 offered = OfferedOf(shownSlot),
                 // The full pick history (chronological), with enough to render
                 // each mon: the board and the running list both read this.

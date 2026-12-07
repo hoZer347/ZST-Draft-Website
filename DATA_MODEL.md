@@ -168,7 +168,9 @@ auto-pick can never both burn the same turn or take the same mon.
 Live updates arrive on the `/hubs/draft` SignalR hub (`turnChanged`, `pickMade`,
 `optionsOffered`, `pickSkipped`, `pickRolledBack`, `draftStateChanged`,
 `rerollChanged`); the client re-reads `GET /api/drafts/{id}` on each and falls
-back to 5s polling if the socket drops.
+back to 5s polling if the socket drops. Its `upNext` lists the team ids of the next
+five turns after the two in play, in pick order, leaving out turns a coach no longer
+owes (`DraftEngine.TurnsAhead`).
 
 ## Beyond the draft
 
