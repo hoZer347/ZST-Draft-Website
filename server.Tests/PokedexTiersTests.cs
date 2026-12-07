@@ -831,4 +831,80 @@ public sealed class PokedexTiersTests : IAsyncLifetime
         Assert.Empty(await PokedexTiersAsync(nextId));
         Assert.NotEmpty(await PokedexTiersAsync(_currentId));
     }
+
+    private async Task<Dictionary<string, (string? From, string? To, string? Change)?>> PoolShiftsAsync()
+    {
+        var pool = (await GetAsync("/api/pool")).EnumerateArray();
+        return pool.ToDictionary(
+            p => p.GetProperty("name").GetString()!,
+            p =>
+            {
+                var shift = p.GetProperty("shift");
+                if (shift.ValueKind == JsonValueKind.Null)
+                    return ((string?, string?, string?)?)null;
+                return (Text(shift, "from"), Text(shift, "to"), Text(shift, "change"));
+            });
+    }
+
+    private static string? Text(
+        JsonElement e,
+        string prop) =>
+        e.GetProperty(prop).ValueKind == JsonValueKind.Null ? null : e.GetProperty(prop).GetString();
+
+    [Fact]
+    public async Task The_current_pool_marks_rises_and_entries_against_the_past_season()
+    {
+        var shifts = await PoolShiftsAsync();
+
+        Assert.Equal(("B", "A", TierShifts.Up), shifts[Gengar]);
+        Assert.Equal(("C", "B", TierShifts.Up), shifts[Lapras]);
+        Assert.Null(shifts[Cloyster]);
+        Assert.Equal((null, "B", TierShifts.Added), shifts[Slowbro]);
+    }
+
+    [Fact]
+    public async Task A_drop_in_the_current_season_is_marked_on_its_pool_row()
+    {
+        (await SetTierAsync(Lapras, "C")).EnsureSuccessStatusCode();
+        (await SetTierAsync(Gengar, "C")).EnsureSuccessStatusCode();
+
+        var shifts = await PoolShiftsAsync();
+
+        Assert.Null(shifts[Lapras]);
+        Assert.Equal(("B", "C", TierShifts.Down), shifts[Gengar]);
+    }
+
+    [Fact]
+    public async Task An_unbanned_mon_is_marked_as_added()
+    {
+        (await SetTierAsync(Mewtwo, "A")).EnsureSuccessStatusCode();
+
+        Assert.Equal((null, "A", TierShifts.Added), (await PoolShiftsAsync())[Mewtwo]);
+    }
+
+    [Theory]
+    [InlineData("X")]
+    [InlineData("Z")]
+    [InlineData(UntieredLabel)]
+    public async Task A_mon_moved_out_of_S_to_C_has_no_pool_row_and_shows_as_removed(string tier)
+    {
+        (await SetTierAsync(Lapras, tier)).EnsureSuccessStatusCode();
+
+        Assert.DoesNotContain(Lapras, (await PoolShiftsAsync()).Keys);
+        var shifts = (await GetAsync("/api/tier-shifts")).GetProperty("shifts").EnumerateArray();
+        var lapras = shifts.Single(s => s.GetProperty("name").GetString() == Lapras);
+        Assert.Equal(TierShifts.Removed, lapras.GetProperty("change").GetString());
+    }
+
+    [Theory]
+    [InlineData("X")]
+    [InlineData("Z")]
+    [InlineData(UntieredLabel)]
+    public async Task A_mon_out_of_the_past_pool_is_marked_as_added_in_the_current_one(string tier)
+    {
+        await ClearPastPokedexAsync();
+        (await SetTierAsync(Cloyster, tier, season: _pastId)).EnsureSuccessStatusCode();
+
+        Assert.Equal((null, "C", TierShifts.Added), (await PoolShiftsAsync())[Cloyster]);
+    }
 }

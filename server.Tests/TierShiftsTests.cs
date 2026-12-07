@@ -208,4 +208,58 @@ public class TierShiftsTests : DraftScenarioBase
 
         Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
     }
+
+    private static async Task<Dictionary<string, JsonElement>> PoolShiftsAsync(
+        HttpClient client,
+        int season)
+    {
+        var pool = await client.GetFromJsonAsync<JsonElement[]>($"/api/pool?season={season}");
+        return pool!.ToDictionary(p => Str(p, "name")!, p => p.GetProperty("shift"));
+    }
+
+    private static (string? From, string? To, string? Change) ShiftOf(JsonElement shift) =>
+        (Str(shift, "from"), Str(shift, "to"), Str(shift, "change"));
+
+    [Fact]
+    public async Task A_past_seasons_pool_rows_carry_their_rise_drop_or_entry()
+    {
+        var (_, middle) = await SeedTwoPastSeasonsAsync();
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var shifts = await PoolShiftsAsync(client, middle);
+
+        Assert.Equal(("A", "S", "up"), ShiftOf(shifts["gengar"]));
+        Assert.Equal(("B", "A", "up"), ShiftOf(shifts["Eevee"]));
+        Assert.Equal(("S", "B", "down"), ShiftOf(shifts["Snorlax"]));
+        Assert.Equal((null, "A", "added"), ShiftOf(shifts["Zekrom"]));
+        Assert.Equal(JsonValueKind.Null, shifts["Pikachu"].ValueKind);
+        Assert.DoesNotContain("Mew", shifts.Keys);
+    }
+
+    [Fact]
+    public async Task The_earliest_seasons_pool_rows_have_no_shift()
+    {
+        var (earliest, _) = await SeedTwoPastSeasonsAsync();
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var shifts = await PoolShiftsAsync(client, earliest);
+
+        Assert.All(shifts.Values, s => Assert.Equal(JsonValueKind.Null, s.ValueKind));
+    }
+
+    [Fact]
+    public async Task Pool_row_shifts_are_the_tier_shifts_of_every_mon_still_in_the_pool()
+    {
+        var (_, middle) = await SeedTwoPastSeasonsAsync();
+        var client = await Factory.SignedInAsAsync(Coach);
+
+        var listed = Shifts(await client.GetFromJsonAsync<JsonElement>($"/api/tier-shifts?season={middle}"))
+            .Where(s => Str(s, "change") != TierShifts.Removed)
+            .ToDictionary(s => Str(s, "name")!, ShiftOf);
+        var marked = (await PoolShiftsAsync(client, middle))
+            .Where(p => p.Value.ValueKind != JsonValueKind.Null)
+            .ToDictionary(p => p.Key, p => ShiftOf(p.Value));
+
+        Assert.Equal(listed.OrderBy(p => p.Key), marked.OrderBy(p => p.Key));
+    }
 }
