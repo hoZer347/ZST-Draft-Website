@@ -636,10 +636,10 @@ function renderTeam(data) {
 
   // Blocks read in DRAFT ORDER: by tier (S, A, B, C) then the order each was
   // picked. The server already sorts the mons this way, but sort defensively so the
-  // order never depends on payload quirks. On mobile the team body collapses to one
-  // column (see .team-body), giving a single SABC draft-order stack. On desktop it's
-  // two columns filled as contiguous halves, so each column still reads in order and
-  // the two together continue the same run.
+  // order never depends on payload quirks. The two columns are filled as contiguous
+  // halves, so each reads in order and the two together continue the same run; when
+  // they no longer fit side by side the second wraps under the first (see .tm-col),
+  // giving a single SABC draft-order stack.
   const tierRank = { S: 0, A: 1, B: 2, C: 3 };
   const sorted = all.sort((a, b) =>
     (tierRank[a.tier] ?? 9) - (tierRank[b.tier] ?? 9) || (a.pickNumber ?? 0) - (b.pickNumber ?? 0));
@@ -669,9 +669,6 @@ function monCard(m) {
   img.loading = 'lazy';
   applySprite(img, m);
 
-  const id = document.createElement('div');
-  id.className = 'tm-id';
-
   const name = document.createElement('div');
   name.className = 'tm-name';
   name.textContent = m.name;
@@ -690,11 +687,14 @@ function monCard(m) {
   // C-tier mons were drafted with a Tera type, show it on the team page as the
   // same round type-symbol icon the pick feed uses.
   if (m.teraType) name.append(' ', teraIcon(m.teraType));
+  const battle = m.stats && m.stats.gp > 0 ? battlePanel(m.stats) : null;
+  // The reroll mark heads the battle panel when there is one, keeping the name row short.
   if (m.wasReroll || m.replaced) {
     const reroll = document.createElement('span');
     reroll.className = 'auto';
     reroll.textContent = m.replaced ? 'rerolled out' : 'reroll';
-    name.append(' ', reroll);
+    if (battle) battle.querySelector('.tm-battle-head').append(reroll);
+    else name.append(' ', reroll);
   }
 
   const types = document.createElement('div');
@@ -711,8 +711,6 @@ function monCard(m) {
   abils.className = 'tm-abilities';
   abils.textContent = [m.ability1, m.ability2, m.hiddenAbility].filter(Boolean).join(' · ');
 
-  id.append(name, types, abils);
-
   const bst = document.createElement('div');
   bst.className = 'tm-bst';
   const bstNum = document.createElement('span');
@@ -723,7 +721,7 @@ function monCard(m) {
   bstLabel.textContent = 'BST';
   bst.append(bstNum, bstLabel);
 
-  top.append(img, id, bst);
+  top.append(img, name, types, bst, abils);
 
   const stats = document.createElement('div');
   stats.className = 'tm-stats';
@@ -753,7 +751,7 @@ function monCard(m) {
 
   card.append(main);
   // Battle stats scraped from the season's replays, down the right side.
-  if (m.stats && m.stats.gp > 0) card.append(battlePanel(m.stats));
+  if (battle) card.append(battle);
   return card;
 }
 
@@ -765,7 +763,7 @@ function battlePanel(s) {
 
   const head = document.createElement('div');
   head.className = 'tm-battle-head';
-  head.textContent = `${s.gp} ${s.gp === 1 ? 'game' : 'games'}`;
+  head.append(`${s.gp} ${s.gp === 1 ? 'game' : 'games'}`);
   b.append(head);
 
   const row = (label, ...parts) => {

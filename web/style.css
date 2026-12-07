@@ -1036,7 +1036,7 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   min-width: 104px;
   align-self: stretch;
 }
-.tm-battle-head { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; white-space: nowrap; }
+.tm-battle-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; white-space: nowrap; }
 /* One battle stat per row: a muted label on the left, value(s) on the right. */
 .tm-brow { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
 .tm-brow-l { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); min-width: 5.6em; }
@@ -1072,13 +1072,23 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   white-space: nowrap;
 }
 
-.tm-top { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
-.tm-sprite { width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; }
-.tm-id { min-width: 0; }
-.tm-name { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tm-types { display: flex; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
-.tm-abilities { font-size: 11px; color: var(--muted); }
-.tm-bst { text-align: center; line-height: 1; }
+/* The name runs the full width beside the sprite, the BST sits beside the types and
+   the abilities take their own line, so the card stays narrow without wrapping. */
+.tm-top {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    'sprite name name'
+    'sprite types bst'
+    'abilities abilities abilities';
+  column-gap: 10px;
+  align-items: center;
+}
+.tm-sprite { grid-area: sprite; width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; }
+.tm-name { grid-area: name; font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tm-types { grid-area: types; display: flex; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
+.tm-abilities { grid-area: abilities; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.tm-bst { grid-area: bst; text-align: center; line-height: 1; }
 .tm-bst-num { display: block; font-size: 18px; font-weight: 700; }
 .tm-bst-label { font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
