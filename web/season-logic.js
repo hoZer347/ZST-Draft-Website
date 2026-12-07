@@ -24,16 +24,32 @@
   });
 
   // The selector's options from /api/seasons (current first, then older seasons
-  // newest first): the current season, each past one, then every season combined
-  // unless withAll is off.
-  function seasonOptions(seasons, { withAll = true } = {}) {
+  // newest first): the current season, each past one, then every season combined.
+  function seasonOptions(seasons) {
     const current = seasons.find((s) => s.current);
     const past = seasons.filter((s) => !s.current);
     return [
       ...(current ? [{ value: CURRENT_SEASON, label: `Current (${current.name})` }] : []),
       ...past.map((s) => ({ value: String(s.id), label: s.name })),
-      ...(withAll ? [{ value: ALL_SEASONS, label: 'All' }] : []),
+      { value: ALL_SEASONS, label: 'All' },
     ];
+  }
+
+  // The season a URL names from /api/seasons ({ id, name, current }), matched by
+  // name case-insensitively, as { season, name }: season the current selection or
+  // the league id, name the season's own spelling. No name, or one naming no
+  // season, is the current season with no name.
+  function seasonForName(name, seasons) {
+    const wanted = String(name ?? '').trim().toLowerCase();
+    const found = wanted ? (seasons ?? []).find((s) => s.name.toLowerCase() === wanted) : null;
+    if (!found) return { season: CURRENT_SEASON, name: null };
+    return { season: found.current ? CURRENT_SEASON : String(found.id), name: found.name };
+  }
+
+  // A season selection's name, as the URL names it, or null when it is unknown.
+  function seasonNameOf(season, seasons) {
+    const found = (seasons ?? []).find((s) => (season === CURRENT_SEASON ? s.current : String(s.id) === season));
+    return found?.name ?? null;
   }
 
   // The draft a season selection shows, from /api/drafts (current season's first), or null.
@@ -238,7 +254,7 @@
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
     statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage, ordinal, honourText, unsettledNote, placeText,
   };
 });

@@ -30,9 +30,9 @@ window.DRAFT_CONFIG = {
         : 'REPLACE-ME.example.com:8787',
 
   // Past seasons' sites, frozen on their own branch and server, by the URL
-  // fragment that opens them in place: zst.loomhozer.ca#ZST 4.
+  // fragment that opens them in place: zst.loomhozer.ca#ZST 4 Archive.
   archives: {
-    'ZST 4': location.hostname.endsWith('loomhozer.ca') ? 'https://zst4.loomhozer.ca' : 'http://localhost:5212',
+    'ZST 4 Archive': location.hostname.endsWith('loomhozer.ca') ? 'https://zst4.loomhozer.ca' : 'http://localhost:5212',
   },
 };
 
