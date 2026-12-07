@@ -1,8 +1,8 @@
 # Tests for the watchdog, restart-node.ps1, deploy-live.ps1 and start-server.ps1. Run by WatchdogScriptTests in
 # server.Tests, or alone: powershell -ExecutionPolicy Bypass -File server\test-watchdog.ps1
 #
-# Everything that could stop a process or start the boot task is replaced by a
-# stub first, and the script refuses to go on unless every stub took effect.
+# Everything that could stop a process or start or register a scheduled task is
+# replaced by a stub first, and the script refuses to go on unless every stub took effect.
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $checks = 0
@@ -10,7 +10,8 @@ $liveSweepLoops = 50
 $fakeProcessId = 999999
 $stubbed = @(
     'taskkill', 'taskkill.exe', 'Stop-Process', 'Get-WmiObject', 'Get-CimInstance', 'Get-Process',
-    'Get-ScheduledTask', 'Start-ScheduledTask', 'Start-Sleep', 'Get-NetTCPConnection', 'netstat', 'node'
+    'Get-ScheduledTask', 'Start-ScheduledTask', 'Register-ScheduledTask', 'New-ScheduledTaskAction',
+    'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Start-Sleep', 'Get-NetTCPConnection', 'netstat', 'node'
 )
 
 #region Helpers
@@ -78,7 +79,9 @@ function Test-DefinesProbe([string]$path) {
 
 #region Stubs
 
-$global:stub = @{ Killed = @(); ExitCode = 0 }
+# Loaded first, so a script's first scheduled-task call can't autoload the module over the stubs.
+Import-Module ScheduledTasks
+$global:stub = @{ Killed = @(); ExitCode = 0; TaskNames = @(); Registered = @(); TaskMissing = $false }
 
 function global:taskkill { $global:stub.Killed += ,$args[-1]; $global:LASTEXITCODE = $global:stub.ExitCode }
 function global:taskkill.exe { taskkill @args }
@@ -94,8 +97,19 @@ function global:Get-Process {
     if ($Id -eq $PID) { return [pscustomobject]@{ SessionId = $global:stub.Session } }
     if ($Id) { return @($global:stub.Processes | Where-Object { $_.Id -eq $Id }) }
 }
-function global:Get-ScheduledTask { [pscustomobject]@{ State = 'Ready' } }
-function global:Start-ScheduledTask { param($TaskName) & $global:stub.StartTask }
+function global:Get-ScheduledTask {
+    param($TaskName, $ErrorAction)
+    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ State = 'Ready' } }
+}
+function global:Start-ScheduledTask { param($TaskName) $global:stub.TaskNames += ,$TaskName; & $global:stub.StartTask }
+function global:Register-ScheduledTask {
+    param($TaskName, $Action, $Principal, $Settings, [switch]$Force)
+    $global:stub.Registered += ,$TaskName
+    $global:stub.TaskMissing = $false
+}
+function global:New-ScheduledTaskAction { [pscustomobject]@{ Arguments = "$args" } }
+function global:New-ScheduledTaskPrincipal { [pscustomobject]@{ } }
+function global:New-ScheduledTaskSettingsSet { [pscustomobject]@{ } }
 function global:Start-Sleep { }
 function global:Get-NetTCPConnection { throw 'read the TCP table' }
 function global:netstat { throw 'read the TCP table' }
@@ -106,7 +120,7 @@ function global:node { & $global:stub.Node @args }
 $sandbox = Join-Path ([IO.Path]::GetTempPath()) "test-watchdog-$PID"
 try {
     foreach ($name in $stubbed) {
-        Assert-That ((Get-Command $name).CommandType -eq 'Function') "$name is stubbed"
+        Assert-That ((Get-Command $name).ScriptBlock.File -eq $PSCommandPath) "$name is stubbed"
     }
 
     #region The scripts probe by connecting, through one function
@@ -240,6 +254,7 @@ try {
 
     $null = New-Item -ItemType Directory -Path $sandbox
     Copy-Item (Join-Path $root 'restart-node.ps1') $sandbox
+    Copy-Item (Join-Path $root 'stack-task.ps1') $sandbox
     Set-Content (Join-Path $sandbox 'port-check.ps1') 'function Test-Listening([int]$port) { & $global:stub.PortAnswers $port }'
     $restart = Join-Path $sandbox 'restart-node.ps1'
     $flag = Join-Path $sandbox '.node-restart-requested'
@@ -250,6 +265,9 @@ try {
         $global:stub.Session = 1
         $global:stub.PortAnswers = { $true }
         $global:stub.Handoffs = @()
+        $global:stub.TaskNames = @()
+        $global:stub.Processes = @([pscustomobject]@{ Name = 'powershell'; Id = $fakeProcessId; SessionId = 0 })
+        Set-Content (Join-Path $sandbox '.watchdog.pid') "$fakeProcessId"
         $global:stub.StartTask = {
             $global:stub.Handoffs += (Get-Content $flag -Raw).Trim()
             Remove-Item $flag -Force
@@ -314,6 +332,18 @@ try {
     Assert-That (-not (Test-Path $flag)) 'that failure leaves no flag behind'
 
     Reset-Restart
+    $stub.Processes[0].SessionId = 1
+    $stub.Nodes = @()
+    Assert-Throws { & $restart -Port 8791 } '*find or stop*' 'a stack in this session that cannot be found is an error'
+    Assert-That ($stub.TaskNames.Count -eq 0) 'a stack in this session is never handed to a task'
+
+    Reset-Restart
+    $stub.Processes[0].SessionId = 1
+    $stub.ExitCode = 1
+    Assert-Throws { & $restart -Port 8791 } '*find or stop*' 'a denied stop in this session is an error'
+    Assert-That ($stub.TaskNames.Count -eq 0) 'a denied stop in this session is never handed off'
+
+    Reset-Restart
     $serverScripts = @{}
     Invoke-Expression (Get-FunctionText $restart 'Get-ServerProcessId')
     Assert-Throws { Get-ServerProcessId 8791 } '*No server script*' 'an unmapped port never matches every node.exe'
@@ -330,7 +360,7 @@ try {
         $null = New-Item -ItemType Directory -Path (Join-Path $tree $dir)
     }
     foreach ($file in 'keep-server-up.ps1', 'port-check.ps1', 'live-code.ps1', 'deploy-live.ps1', 'start-server.ps1',
-        'archive-site.ps1', 'deploy-run.ps1') {
+        'archive-site.ps1', 'deploy-run.ps1', 'stack-task.ps1') {
         Copy-Item (Join-Path $root $file) $treeServer
     }
     Set-Content (Join-Path $treeServer 'port-check.ps1') 'function Test-Listening([int]$port) { & $global:stub.PortAnswers $port }'
@@ -366,6 +396,11 @@ try {
             $global:stub.Restarts = @()
             $global:stub.Holds = 0
             $global:stub.TunnelRequested = $false
+            $global:stub.TaskNames = @()
+            $global:stub.Registered = @()
+            $global:stub.TaskMissing = $false
+            $global:stub.Processes = @([pscustomobject]@{ Name = 'powershell'; Id = $fakeProcessId; SessionId = 0 })
+            Set-Content (Join-Path $treeServer '.watchdog.pid') "$fakeProcessId"
             $global:stub.StartTask = { $global:stub.Tasks++; $global:stub.TunnelRequested = Test-Path $tunnelRequest }
             $global:stub.Restart = { param($ports) $global:stub.Restarts += ,($ports -join ',') }
             $global:stub.Node = {
@@ -437,6 +472,22 @@ try {
         Remove-Item (Join-Path $liveDir 'watchdog.json')
         $null = Invoke-Deploy
         Assert-That (($stub.Tasks -eq 1) -and -not $stub.TunnelRequested) 'a stale watchdog alone leaves the tunnel running'
+        Assert-That (($stub.TaskNames -join ',') -eq 'DraftLeagueBoot') 'a session 0 watchdog is replaced through the boot task'
+
+        Reset-Deploy
+        $stub.Processes[0].SessionId = 1
+        Remove-Item (Join-Path $liveDir 'watchdog.json')
+        $null = Invoke-Deploy
+        Assert-That (($stub.TaskNames -join ',') -eq 'DraftLeagueSession') 'a watchdog in the signed-in session is replaced through the session task'
+        Assert-That ($stub.Registered.Count -eq 0) 'an existing session task is not registered again'
+
+        Reset-Deploy
+        $stub.Processes[0].SessionId = 1
+        $stub.TaskMissing = $true
+        Remove-Item (Join-Path $liveDir 'watchdog.json')
+        $null = Invoke-Deploy
+        Assert-That (($stub.Registered -join ',') -eq 'DraftLeagueSession') 'a missing session task is registered on first use'
+        Assert-That (($stub.TaskNames -join ',') -eq 'DraftLeagueSession') 'the registered session task is started'
 
         Reset-Deploy
         Set-Content (Join-Path $treeBattle 'lib\auto-login.js') 'changed'
