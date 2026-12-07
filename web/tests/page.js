@@ -237,7 +237,9 @@ function fire(node, type, init = {}) {
 }
 
 // The session history of one tab: push and replace move the address like a browser's,
-// and back, forward and go step through the entries and fire popstate on the window.
+// and back, forward and go step through the entries and fire popstate on the window,
+// then hashchange when the fragment changed. navigate is a fragment typed into the
+// address bar: a new entry with no state, announced the same way.
 function browserHistory(location, dispatch) {
   const entries = [{ state: null, url: location.href }];
   let index = 0;
@@ -245,12 +247,24 @@ function browserHistory(location, dispatch) {
     const next = new URL(url, location.href);
     Object.assign(location, { href: next.href, pathname: next.pathname, search: next.search, hash: next.hash });
   };
+  const announce = (state, hashBefore) => {
+    dispatch('popstate', { state });
+    if (location.hash !== hashBefore) dispatch('hashchange', {});
+  };
   const go = (delta = 0) => {
     const target = index + delta;
     if (delta === 0 || target < 0 || target >= entries.length) return;
+    const hashBefore = location.hash;
     index = target;
     visit(entries[index].url);
-    dispatch('popstate', { state: entries[index].state });
+    announce(entries[index].state, hashBefore);
+  };
+  const navigate = (url) => {
+    const hashBefore = location.hash;
+    visit(url);
+    entries.splice(index + 1, Infinity, { state: null, url: location.href });
+    index++;
+    announce(null, hashBefore);
   };
   return {
     get state() { return entries[index].state; },
@@ -267,6 +281,7 @@ function browserHistory(location, dispatch) {
       entries[index] = { state: structuredClone(state), url: location.href };
     },
     go,
+    navigate,
     back: () => go(-1),
     forward: () => go(1),
   };

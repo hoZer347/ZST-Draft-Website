@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
+  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
   seasonOfLeague, rowSeason, statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
   ordinal, honourText, unsettledNote, placeText,
 } = require('../season-logic.js');
@@ -23,6 +23,28 @@ test('options run current, then each past season newest first, then All', () => 
     { value: '1', label: 'ZST 4' },
     { value: ALL_SEASONS, label: 'All' },
   ]);
+});
+
+test('a season name picks that season, the current one by its own selection', () => {
+  assert.deepEqual(seasonForName('ZST 5', seasons), { season: '2', name: 'ZST 5' });
+  assert.deepEqual(seasonForName('ZST 6', seasons), { season: CURRENT_SEASON, name: 'ZST 6' });
+});
+
+test('season names match in any case and with stray spaces, spelt back as the season spells them', () => {
+  assert.deepEqual(seasonForName(' zst 4 ', seasons), { season: '1', name: 'ZST 4' });
+});
+
+test('no name, or one no season has, is the current season with no name', () => {
+  for (const name of [null, undefined, '', 'ZST 9', 'ZST', 'ZST 4 Archive'])
+    assert.deepEqual(seasonForName(name, seasons), { season: CURRENT_SEASON, name: null });
+  assert.deepEqual(seasonForName('ZST 5', null), { season: CURRENT_SEASON, name: null });
+});
+
+test('a selection names its season, or null when unknown', () => {
+  assert.equal(seasonNameOf(CURRENT_SEASON, seasons), 'ZST 6');
+  assert.equal(seasonNameOf('1', seasons), 'ZST 4');
+  assert.equal(seasonNameOf('9', seasons), null);
+  assert.equal(seasonNameOf('1', null), null);
 });
 
 test('a single season offers only Current and All', () => {
@@ -227,14 +249,6 @@ test('the Season column sorts by a row\'s newest season', () => {
   assert.equal(seasonSortValue(statRow('Pikachu', ZST_1, 'alice', 1), NEWEST_FIRST), 1);
   assert.equal(seasonSortValue(combined, NEWEST_FIRST), 2);
   assert.equal(seasonSortValue(statRow('Pikachu', UNLISTED_SEASON, 'alice', 1), NEWEST_FIRST), 0);
-});
-
-test('without All the options are the current season then each past one', () => {
-  assert.deepEqual(seasonOptions(seasons, { withAll: false }), [
-    { value: CURRENT_SEASON, label: 'Current (ZST 6)' },
-    { value: '2', label: 'ZST 5' },
-    { value: '1', label: 'ZST 4' },
-  ]);
 });
 
 // Shaped like GET /api/drafts: one per league, the current season's first.

@@ -6,7 +6,6 @@ const { loadPage } = require('./page.js');
 const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const LIVE_DRAFT = 1;
-const SEASON_FILTER = 'season-select';
 const LIST = '/api/admin/pokedex';
 const PAST_QUERY = `?season=${PAST_LEAGUE}`;
 
@@ -76,10 +75,12 @@ async function openTiers(view) {
   await settled();
 }
 
-async function pickSeason({ page, $ }, value) {
-  const select = $(SEASON_FILTER);
-  select.value = value;
-  page.fire(select, 'change');
+// The season the address names, as a visitor typing its fragment: a league id
+// by its name, 'current' as no fragment.
+async function visitSeason({ page }, value) {
+  const name = SEASONS.find((s) => String(s.id) === value)?.name;
+  page.evaluate('el.app.hidden = false');
+  page.history.navigate(name ? `#${name}` : '#');
   await settled();
 }
 
@@ -106,7 +107,7 @@ test('the Tiering tab opens on the current season by default', async () => {
 
 test('the Tiering tab opens on the season the header already holds', async () => {
   const view = await seasonPage();
-  await pickSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   await openTiers(view);
 
@@ -118,7 +119,7 @@ test('picking a past season in the header reloads the open Tiering tab with that
   const view = await seasonPage();
   await openTiers(view);
 
-  await pickSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   assert.deepEqual(lists(view), [LIST, `${LIST}${PAST_QUERY}`]);
   assert.deepEqual(pressed(row(view, 'Lapras')), ['C']);
@@ -126,7 +127,7 @@ test('picking a past season in the header reloads the open Tiering tab with that
 
 test('an edit with a past season selected is sent for that season', async () => {
   const view = await seasonPage();
-  await pickSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
   await openTiers(view);
 
   await choose(view, 'M-Golisopod', 'Untiered');
@@ -149,7 +150,7 @@ test('a slow listing for an earlier season pick never replaces the newer one', a
   view.hold(LIST);
   await openTiers(view);
 
-  await pickSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
   await view.release(LIST);
 
   assert.deepEqual(pressed(row(view, 'Lapras')), ['C']);
@@ -158,7 +159,7 @@ test('a slow listing for an earlier season pick never replaces the newer one', a
 test('a header season change while another tab is open leaves the Tiering listing alone', async () => {
   const view = await seasonPage();
 
-  await pickSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   assert.deepEqual(lists(view), []);
 });

@@ -10,7 +10,7 @@ const CURRENT = 'current';
 const ALL = 'all';
 const LIVE_DRAFT = 1;
 const PAST_DRAFT = 2;
-const HEADER_SEASON = 'season-select';
+const PAST_NAME = 'ZST 4';
 const ME = 'me';
 const ALICE = 'alice-id';
 const BOB = 'bob-id';
@@ -183,6 +183,13 @@ async function leaguePage() {
   return { page, fetched, $: (id) => page.document.getElementById(id) };
 }
 
+// The season the address names, as a visitor typing its fragment.
+async function visitSeason(view, name) {
+  view.page.evaluate('el.app.hidden = false');
+  view.page.history.navigate(`#${name}`);
+  await settled();
+}
+
 async function choose(view, id, value) {
   const select = view.$(id);
   select.value = value;
@@ -213,7 +220,7 @@ async function follow(view, link, how = 'click') {
 
 function assertOpened(view, coachId, season) {
   assert.ok(view.fetched.includes(teamPath(coachId, season)), view.fetched.join(', '));
-  assert.equal(view.$(HEADER_SEASON).value, season);
+  assert.equal(view.page.evaluate('viewSeason'), season);
   assert.equal(view.$('team-page').hidden, false);
 }
 
@@ -248,9 +255,9 @@ test('opening a coach scrolls their roster row into view', async () => {
   assert.equal(active.scrolledIntoView?.inline, 'nearest');
 });
 
-test('Standings and leaders open the team in the header season', async () => {
+test('Standings and leaders open the team in the URL season', async () => {
   const view = await leaguePage();
-  await choose(view, HEADER_SEASON, PAST);
+  await visitSeason(view, PAST_NAME);
   await openView(view, 'scoreboard');
 
   await follow(view, linkNamed(view.$('scoreboard-body'), 'alice'));
@@ -263,7 +270,7 @@ test('Standings and leaders open the team in the header season', async () => {
 
 test('a schedule match opens either coach in the viewed season', async () => {
   const view = await leaguePage();
-  await choose(view, HEADER_SEASON, PAST);
+  await visitSeason(view, PAST_NAME);
   await openView(view, 'schedule');
 
   await follow(view, linkNamed(view.$('view-schedule'), `bob ${PAST_LEAGUE}`));
@@ -285,7 +292,7 @@ test('a playoff bracket name opens the team, and the series still opens by keybo
 
 test('a past draft\'s feed and roster open that season\'s teams', async () => {
   const view = await leaguePage();
-  await choose(view, HEADER_SEASON, PAST);
+  await visitSeason(view, PAST_NAME);
 
   await follow(view, linkNamed(view.$('view-draft'), 'bob'));
   assertOpened(view, BOB, PAST);
@@ -320,6 +327,7 @@ test('Stats rows open the trainer\'s team in that row\'s own season', async () =
   assertOpened(view, ALICE, PAST);
 
   await openView(view, 'stats');
+  await choose(view, 'stats-filter-season', ALL);
   await follow(view, linkNamed(view.$('view-stats'), 'bob'));
   assertOpened(view, BOB, CURRENT);
 });
@@ -343,6 +351,7 @@ test('Draft Stats over every season links each row to its own season', async () 
   assertOpened(view, ALICE, PAST);
 
   await openView(view, 'draftstats');
+  await choose(view, 'draftstats-filter-season', ALL);
   await follow(view, body.querySelectorAll('.dstat-name').find((node) => node.textContent === 'bob'));
   assertOpened(view, BOB, CURRENT);
 });
@@ -377,18 +386,18 @@ test('a substitute with no team of their own stays plain text in Power rankings'
   assert.ok(!body.querySelectorAll(LINK).some((node) => node.textContent === 'sub'));
 });
 
-test('a drafted mon\'s owner on the tier list opens their team in the tier list\'s season', async () => {
+test('a drafted mon\'s owner on the tier list opens their team in the URL season', async () => {
   const view = await leaguePage();
+  await visitSeason(view, PAST_NAME);
   await openView(view, 'tierlist');
-  await choose(view, 'tierlist-filter-season', PAST);
 
   await follow(view, linkNamed(view.$('view-tierlist'), 'bob'));
   assertOpened(view, BOB, PAST);
 });
 
-test('a reroll seed opens the coach in the header season', async () => {
+test('a reroll seed opens the coach in the URL season', async () => {
   const view = await leaguePage();
-  await choose(view, HEADER_SEASON, PAST);
+  await visitSeason(view, PAST_NAME);
   await openView(view, 'reroll');
 
   await follow(view, linkNamed(view.$('view-reroll'), 'alice'));

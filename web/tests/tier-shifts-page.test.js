@@ -7,8 +7,6 @@ const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const FIRST_LEAGUE = 30;
 const LIVE_DRAFT = 1;
-const SEASON_FILTER = 'season-select';
-const TIER_LIST_FILTER = 'tierlist-filter-season';
 const BODY = 'tiershifts-body';
 const UP_ARROW = '▲';
 const DOWN_ARROW = '▼';
@@ -88,10 +86,12 @@ async function tierShiftsPage(replies = REPLIES) {
   return view;
 }
 
-async function choose({ page, $ }, id, value) {
-  const select = $(id);
-  select.value = value;
-  page.fire(select, 'change');
+// The season the address names, as a visitor typing its fragment: a league id
+// by its name, 'current' as no fragment.
+async function visitSeason({ page }, value) {
+  const name = SEASONS.find((s) => String(s.id) === value)?.name;
+  page.evaluate('el.app.hidden = false');
+  page.history.navigate(name ? `#${name}` : '#');
   await settled();
 }
 
@@ -164,7 +164,7 @@ test('a mon that entered or left the pool shows only the tier it had, with no ar
 test('choosing a past season in the header shows its shifts against the season before it', async () => {
   const view = await tierShiftsPage();
 
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   assert.deepEqual(shiftFetches(view), ['/api/tier-shifts', `/api/tier-shifts?season=${PAST_LEAGUE}`]);
   assert.deepEqual(groups(view), [['Rises', ['Eevee']]]);
@@ -172,7 +172,7 @@ test('choosing a past season in the header shows its shifts against the season b
 
 test('the tab opens on the season the header already holds', async () => {
   const view = await seasonPage();
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   view.page.evaluate("showView('tiershifts')");
   await settled();
@@ -186,7 +186,7 @@ test('a header season change while another tab is open does not fetch the shifts
   view.page.evaluate("showView('tierlist')");
   await settled();
 
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   assert.deepEqual(shiftFetches(view), []);
 });
@@ -194,7 +194,7 @@ test('a header season change while another tab is open does not fetch the shifts
 test('the earliest season has nothing to compare against and says so', async () => {
   const view = await tierShiftsPage();
 
-  await choose(view, SEASON_FILTER, String(FIRST_LEAGUE));
+  await visitSeason(view, String(FIRST_LEAGUE));
 
   assert.deepEqual(groups(view), []);
   assert.equal(view.$(BODY).textContent, 'No earlier season.');
@@ -219,9 +219,12 @@ test('the current season is fetched again each time, so a tier edit shows', asyn
 
 test('a failed fetch says so', async () => {
   const view = await tierShiftsPage();
-  view.page.evaluate('Auth').authFetch = async () => ({ ok: false, status: 500, json: async () => null });
+  const auth = view.page.evaluate('Auth');
+  const reply = auth.authFetch;
+  auth.authFetch = async (path) =>
+    (path.startsWith('/api/tier-shifts') ? { ok: false, status: 500, json: async () => null } : reply(path));
 
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   assert.equal(view.$(BODY).textContent, "Couldn't load the tier shifts, Failed (500)");
 });
@@ -229,32 +232,23 @@ test('a failed fetch says so', async () => {
 test('a slow reply for an earlier choice does not replace the later one', async () => {
   const view = await tierShiftsPage();
   view.hold(`/api/tier-shifts?season=${PAST_LEAGUE}`);
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
-  await choose(view, SEASON_FILTER, 'current');
+  await visitSeason(view, 'current');
   await view.release(`/api/tier-shifts?season=${PAST_LEAGUE}`);
 
-  assert.equal(view.$(SEASON_FILTER).value, 'current');
+  assert.equal(view.page.evaluate('viewSeason'), 'current');
   assert.deepEqual(groups(view).map(([title]) => title), ['Rises', 'Drops', 'Added', 'Removed']);
-});
-
-test('the header season leaves the Tier list on its own season', async () => {
-  const view = await tierShiftsPage();
-
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
-
-  assert.equal(view.$(TIER_LIST_FILTER).value, 'current');
-  assert.equal(view.page.evaluate('tierListSeason'), 'current');
 });
 
 test('signing out puts Tier Shifts back on the current season', async () => {
   const view = await tierShiftsPage();
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, String(PAST_LEAGUE));
 
   view.page.evaluate('signedOut()');
   await view.page.evaluate('ensureTierShifts()');
   await settled();
 
-  assert.equal(view.$(SEASON_FILTER).value, 'current');
+  assert.equal(view.page.evaluate('viewSeason'), 'current');
   assert.equal(shiftFetches(view).at(-1), '/api/tier-shifts');
 });

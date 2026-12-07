@@ -7,8 +7,6 @@ const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const EMPTY_LEAGUE = 30;
 const LIVE_DRAFT = 1;
-const SEASON_FILTER = 'tierlist-filter-season';
-const HEADER_SEASON = 'season-select';
 
 const SEASONS = [
   { id: CURRENT_LEAGUE, name: 'ZST 5', current: true },
@@ -63,7 +61,7 @@ async function tierListPage() {
     return new Promise((resolve) => held.get(path).push(() => resolve(reply)));
   };
   await page.evaluate('resolveLeague()');
-  await page.evaluate('ensureTierList()');
+  page.evaluate("showView('tierlist')");
   await settled();
   const hold = (path) => held.set(path, []);
   const release = async (path) => {
@@ -74,10 +72,10 @@ async function tierListPage() {
   return { page, fetched, hold, release, $: (id) => page.document.getElementById(id) };
 }
 
-async function choose({ page, $ }, id, value) {
-  const select = $(id);
-  select.value = value;
-  page.fire(select, 'change');
+// The season the address names, as a visitor typing its fragment; null for none.
+async function visitSeason({ page }, name) {
+  page.evaluate('el.app.hidden = false');
+  page.history.navigate(name ? `#${name}` : '#');
   await settled();
 }
 
@@ -88,12 +86,11 @@ const cards = ({ $ }) => $('tl-body').querySelectorAll('.tl-mon').map((card) => 
 ]);
 const poolFetches = ({ fetched }) => fetched.filter((path) => path.startsWith('/api/pool'));
 
-test('the Tier list season list has every season, current first, and no All', async () => {
+test('the Tier list has no season selector', async () => {
   const view = await tierListPage();
 
-  assert.deepEqual(view.$(SEASON_FILTER).querySelectorAll('option').map((o) => [o.value, o.textContent]),
-    [['current', 'Current (ZST 5)'], [String(PAST_LEAGUE), 'ZST 4'], [String(EMPTY_LEAGUE), 'ZST 0']]);
-  assert.equal(view.$(SEASON_FILTER).value, 'current');
+  assert.equal(view.$('tierlist-filter-season'), null);
+  assert.equal(view.$('view-tierlist').querySelectorAll('select').some((s) => /season/.test(s.id)), false);
 });
 
 test('the Tier list opens on the current season\'s pool', async () => {
@@ -106,7 +103,7 @@ test('the Tier list opens on the current season\'s pool', async () => {
 test('a past season shows its own pool, tiers and owners', async () => {
   const view = await tierListPage();
 
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
   assert.deepEqual(poolFetches(view), ['/api/pool', `/api/pool?season=${PAST_LEAGUE}`]);
   assert.deepEqual(cards(view), [['Mew', 'tl-mon tl-mon--A taken', 'first'], ['Gengar', 'tl-mon tl-mon--C', null]]);
@@ -115,9 +112,9 @@ test('a past season shows its own pool, tiers and owners', async () => {
 
 test('going back to a season already seen reuses its pool', async () => {
   const view = await tierListPage();
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
-  await choose(view, SEASON_FILTER, 'current');
+  await visitSeason(view, null);
 
   assert.equal(poolFetches(view).length, 2);
   assert.deepEqual(cards(view).map(([name]) => name), ['Gengar', 'Eevee']);
@@ -126,7 +123,7 @@ test('going back to a season already seen reuses its pool', async () => {
 test('a season without a pool says so instead of showing another season\'s', async () => {
   const view = await tierListPage();
 
-  await choose(view, SEASON_FILTER, String(EMPTY_LEAGUE));
+  await visitSeason(view, 'ZST 0');
 
   assert.deepEqual(cards(view), []);
   assert.equal(view.$('tl-body').textContent, 'This season has no tier list.');
@@ -136,34 +133,34 @@ test('a season without a pool says so instead of showing another season\'s', asy
 test('a slow reply for an earlier choice does not replace the later one', async () => {
   const view = await tierListPage();
   view.hold(`/api/pool?season=${PAST_LEAGUE}`);
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
-  await choose(view, SEASON_FILTER, 'current');
+  await visitSeason(view, null);
   await view.release(`/api/pool?season=${PAST_LEAGUE}`);
 
-  assert.equal(view.$(SEASON_FILTER).value, 'current');
+  assert.equal(view.page.evaluate('viewSeason'), 'current');
   assert.deepEqual(cards(view).map(([name]) => name), ['Gengar', 'Eevee']);
 });
 
-test('the header season and the Tier list keep their own season', async () => {
+test('the Tier list opened after a season change shows that season', async () => {
   const view = await tierListPage();
-  await view.page.evaluate('hydrateDraft()');
+  view.page.evaluate("showView('draft')");
+  await visitSeason(view, 'ZST 4');
+
+  view.page.evaluate("showView('tierlist')");
   await settled();
 
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
-
-  assert.equal(view.$(HEADER_SEASON).value, 'current');
-  assert.equal(view.page.evaluate('viewSeason'), 'current');
+  assert.deepEqual(cards(view).map(([name]) => name), ['Mew', 'Gengar']);
 });
 
 test('signing out puts the Tier list back on the current season and drops its pools', async () => {
   const view = await tierListPage();
-  await choose(view, SEASON_FILTER, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
   view.page.evaluate('signedOut()');
   await view.page.evaluate('ensureTierList()');
   await settled();
 
-  assert.equal(view.$(SEASON_FILTER).value, 'current');
+  assert.equal(view.page.evaluate('viewSeason'), 'current');
   assert.deepEqual(poolFetches(view), ['/api/pool', `/api/pool?season=${PAST_LEAGUE}`, '/api/pool']);
 });

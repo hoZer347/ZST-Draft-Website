@@ -7,7 +7,6 @@ const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const LIVE_DRAFT = 1;
 const PAST_DRAFT = 2;
-const SEASON_FILTER = 'season-select';
 
 const SEASONS = [
   { id: CURRENT_LEAGUE, name: 'ZST 5', current: true },
@@ -79,10 +78,10 @@ async function draftPage() {
   return { page, fetched, requests, $: (id) => page.document.getElementById(id) };
 }
 
-async function chooseSeason({ page, $ }, value) {
-  const select = $(SEASON_FILTER);
-  select.value = value;
-  page.fire(select, 'change');
+// The season the address names, as a visitor typing its fragment; null for none.
+async function visitSeason({ page }, name) {
+  page.evaluate('el.app.hidden = false');
+  page.history.navigate(name ? `#${name}` : '#');
   await settled();
 }
 
@@ -90,12 +89,12 @@ const pickNames = ({ $ }) => $('picks').querySelectorAll('.pick-name').map((n) =
 const pickClasses = ({ $ }) => $('picks').querySelectorAll('li').map((li) => li.className);
 const roster = ({ $ }) => $('player-list').querySelectorAll('.player-name').map((n) => n.textContent);
 
-test('the Draft season list has every season and no All', async () => {
+test('the header has no season selector', async () => {
   const view = await draftPage();
 
-  assert.deepEqual(view.$(SEASON_FILTER).querySelectorAll('option').map((o) => [o.value, o.textContent]),
-    [['current', 'Current (ZST 5)'], [String(PAST_LEAGUE), 'ZST 4']]);
-  assert.equal(view.$(SEASON_FILTER).value, 'current');
+  assert.equal(view.$('season-select'), null);
+  assert.equal(view.$('season-pick'), null);
+  assert.equal(view.page.document.querySelector('header').querySelectorAll('select').some((s) => s.id !== 'view-as'), false);
 });
 
 test('the current season shows the live draft with its controls', async () => {
@@ -110,7 +109,7 @@ test('the current season shows the live draft with its controls', async () => {
 test('a past season shows its picks, tiers and coaches', async () => {
   const view = await draftPage();
 
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
   assert.deepEqual(pickNames(view), ['Ditto', 'Mew']);
   assert.deepEqual(pickClasses(view), ['pick tier-fill tier--C', 'pick tier-fill tier--S']);
@@ -121,7 +120,7 @@ test('a past season shows its picks, tiers and coaches', async () => {
 test('a past season is read-only', async () => {
   const view = await draftPage();
 
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
   for (const id of ['turn', 'ready', 'play', 'rollback', 'abort', 'restore-season',
     'snapshot-season', 'sync-pokedex', 'copy-invite', 'add-dummy', 'draft-settings', 'on-clock-box'])
@@ -131,7 +130,7 @@ test('a past season is read-only', async () => {
 
 test('live updates leave a past season on screen', async () => {
   const view = await draftPage();
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
   const liveFetches = view.fetched.length;
 
   await view.page.evaluate('refreshDraft()');
@@ -144,9 +143,9 @@ test('live updates leave a past season on screen', async () => {
 
 test('going back to the current season restores the live draft', async () => {
   const view = await draftPage();
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
-  await chooseSeason(view, 'current');
+  await visitSeason(view, null);
 
   assert.deepEqual(pickNames(view), ['Gengar']);
   assert.equal(view.$('rollback').hidden, false);
@@ -156,14 +155,14 @@ test('going back to the current season restores the live draft', async () => {
 
 test('an admin can make or delete any season, past ones included', async () => {
   const view = await draftPage();
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
 
   assert.equal(view.$('new-season').hidden, false);
   assert.equal(view.$('delete-season').hidden, false);
 });
 
 async function deleteSeason(view, typed) {
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
   view.page.evaluate(`globalThis.prompt = () => ${JSON.stringify(typed)}`);
   view.page.fire(view.$('delete-season'), 'click');
   await settled();
@@ -174,6 +173,13 @@ test('Delete season deletes the chosen season once its name is typed', async () 
   const deletes = await deleteSeason(await draftPage(), ' ZST 4 ');
 
   assert.deepEqual(deletes, [`DELETE /api/admin/seasons/${PAST_LEAGUE}?confirm=ZST%204`]);
+});
+
+test('Delete season starts again on the newest season', async () => {
+  const view = await draftPage();
+  await deleteSeason(view, 'ZST 4');
+
+  assert.equal(view.page.evaluate('location.hash'), '');
 });
 
 test('Delete season does nothing when the typed name is wrong', async () => {

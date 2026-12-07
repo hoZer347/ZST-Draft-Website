@@ -7,6 +7,7 @@ const ORIGIN = 'http://localhost';
 const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const PAST = String(PAST_LEAGUE);
+const PAST_NAME = 'ZST 4';
 const CURRENT = 'current';
 const ME = 'me-id';
 const ALICE = 'alice-id';
@@ -104,10 +105,15 @@ async function signedInAt(search = '', hash = '') {
       page.history.forward();
       await settled();
     },
+    async visit(url) {
+      page.history.navigate(url);
+      await settled();
+    },
+    season: () => page.evaluate('viewSeason'),
   };
 }
 
-const nav = (view, fields = {}) => ({ view, season: CURRENT, team: null, series: null, ...fields });
+const nav = (view, fields = {}) => ({ view, season: null, team: null, series: null, ...fields });
 
 // ── tab clicks ──────────────────────────────────────────────────────────────
 
@@ -209,12 +215,12 @@ test('a coach link into another season is one entry, and Back restores the tab a
   await settled();
 
   assert.equal(app.history.length, 3);
-  assert.deepEqual(app.shown(), nav('teams', { season: PAST, team: BOB }));
+  assert.deepEqual(app.shown(), nav('teams', { season: PAST_NAME, team: BOB }));
   await app.back();
   assert.deepEqual(app.shown(), nav('schedule'));
   assert.equal(app.page.evaluate('viewSeason'), CURRENT);
   await app.forward();
-  assert.deepEqual(app.shown(), nav('teams', { season: PAST, team: BOB }));
+  assert.deepEqual(app.shown(), nav('teams', { season: PAST_NAME, team: BOB }));
 });
 
 test('a rendered coach link records the team it opens', async () => {
@@ -228,19 +234,98 @@ test('a rendered coach link records the team it opens', async () => {
 
 // ── season ──────────────────────────────────────────────────────────────────
 
-test('a header season pick rewrites the current entry instead of adding one', async () => {
+test('a bare address shows the newest season and names none', async () => {
+  const app = await signedInAt();
+
+  assert.equal(app.season(), CURRENT);
+  assert.equal(app.hash(), '');
+});
+
+test('a typed season fragment switches season as one entry, and Back returns', async () => {
   const app = await signedInAt();
   await app.clickTab('schedule');
-  const select = app.$('season-select');
-  select.value = PAST;
-  app.page.fire(select, 'change');
+  await app.visit('#ZST 4');
+
+  assert.equal(app.history.length, 3);
+  assert.equal(app.season(), PAST);
+  assert.deepEqual(app.shown(), nav('schedule', { season: PAST_NAME }));
+  assert.ok(!app.$('view-schedule').hidden);
+  await app.back();
+  assert.equal(app.season(), CURRENT);
+  assert.deepEqual(app.shown(), nav('schedule'));
+});
+
+test('a fragment change restores once, though popstate and hashchange both fire', async () => {
+  const app = await signedInAt();
+  app.page.evaluate('globalThis.restores = 0; const restore = restoreNav; restoreNav = (nav) => { restores++; return restore(nav); };');
+  await app.visit('#ZST 4');
+  await app.visit('#ZST 5');
+  await app.back();
+
+  assert.equal(app.page.evaluate('restores'), 3);
+});
+
+test('a season fragment matches any case and an encoded space, written back as the season spells it', async () => {
+  const app = await signedInAt();
+  await app.visit('#zst%204');
+
+  assert.equal(app.season(), PAST);
+  assert.equal(app.hash(), '#ZST%204');
+});
+
+test('a fragment naming no season shows the newest and is dropped from the address', async () => {
+  const app = await signedInAt();
+  await app.visit('#ZST 4');
+  await app.visit('#ZST 9');
+
+  assert.equal(app.season(), CURRENT);
+  assert.equal(app.hash(), '');
+});
+
+test('a season link that cannot load the season list still lands and keeps its fragment', async () => {
+  const page = loadPage({ url: `${ORIGIN}/?tab=draft#ZST%204` });
+  page.evaluate("globalThis.getComputedStyle = () => ({ position: 'static' }); window.scrollTo = () => {}");
+  const auth = page.evaluate('Auth');
+  auth.user = () => ({ discordId: ME, username: 'me' });
+  auth.authFetch = async (path) => {
+    const { pathname } = new URL(path, ORIGIN);
+    if (pathname === '/api/seasons') return { ok: false, status: 503, json: async () => null };
+    return { ok: true, status: 200, json: async () => answer(pathname) };
+  };
+  await page.evaluate('signedIn()');
   await settled();
 
-  assert.equal(app.history.length, 2);
-  assert.equal(app.search(), `?tab=schedule&season=${PAST}`);
+  assert.equal(page.evaluate('location.hash'), '#ZST%204');
+  assert.equal(page.evaluate('viewSeason'), CURRENT);
+  assert.ok(!page.document.getElementById('view-draft').hidden);
+});
+
+test('the newest season by name shows it and keeps its name', async () => {
+  const app = await signedInAt('', '#ZST 5');
+
+  assert.equal(app.season(), CURRENT);
+  assert.equal(app.hash(), '#ZST%205');
+});
+
+test('Stats and Draft Stats start on the URL season and keep their own pick within it', async () => {
+  const app = await signedInAt('?tab=stats', '#ZST 4');
+  await settled();
+
+  assert.equal(app.$('stats-filter-season').value, PAST);
+  const select = app.$('stats-filter-season');
+  select.value = 'all';
+  app.page.fire(select, 'change');
+  await settled();
+  assert.equal(app.season(), PAST);
+  assert.equal(app.hash(), '#ZST%204');
+
+  await app.clickTab('draftstats');
+  await settled();
+  assert.equal(app.$('draftstats-filter-season').value, PAST);
+  await app.visit('#ZST 5');
+  assert.equal(app.$('draftstats-filter-season').value, CURRENT);
   await app.clickTab('stats');
-  await app.back();
-  assert.deepEqual(app.shown(), nav('schedule', { season: PAST }));
+  assert.equal(app.$('stats-filter-season').value, CURRENT);
 });
 
 // ── playoff series ──────────────────────────────────────────────────────────
@@ -269,11 +354,19 @@ test('opening and closing a series are entries, so Back reopens it', async () =>
 // ── links and reloads ───────────────────────────────────────────────────────
 
 test('a link naming a tab and season opens it without adding an entry', async () => {
-  const app = await signedInAt(`?tab=schedule&season=${PAST}`);
+  const app = await signedInAt('?tab=schedule', '#ZST%204');
 
   assert.equal(app.history.length, 1);
-  assert.deepEqual(app.shown(), nav('schedule', { season: PAST }));
+  assert.equal(app.season(), PAST);
+  assert.deepEqual(app.shown(), nav('schedule', { season: PAST_NAME }));
   assert.ok(!app.$('view-schedule').hidden);
+});
+
+test('an old ?season= link lands on the newest season and loses the parameter', async () => {
+  const app = await signedInAt(`?tab=schedule&season=${PAST}`);
+
+  assert.equal(app.season(), CURRENT);
+  assert.equal(app.search(), '?tab=schedule');
 });
 
 test('a link naming a team opens it over the remembered tab', async () => {
@@ -303,12 +396,15 @@ test('a link naming an unknown or admin-only tab lands on the draft and says so'
   }
 });
 
-test('the fragment rides along through every entry', async () => {
-  const app = await signedInAt('', '#top');
+test('the season fragment rides along through every entry', async () => {
+  const app = await signedInAt('', '#ZST 4');
   await app.clickTab('stats');
+  await app.clickTab('schedule');
 
-  assert.equal(app.hash(), '#top');
-  assert.equal(app.search(), '?tab=stats');
+  assert.equal(app.hash(), '#ZST%204');
+  assert.equal(app.search(), '?tab=schedule');
+  await app.back();
+  assert.equal(app.season(), PAST);
 });
 
 test('an entry the app never wrote is read from its address', async () => {

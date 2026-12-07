@@ -9,7 +9,6 @@ const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const LIVE_DRAFT = 1;
 const PAST_DRAFT = 2;
-const SEASON = 'season-select';
 const ME = 'me';
 const OTHER = 'other';
 
@@ -61,10 +60,10 @@ async function seasonPage() {
   return { page, fetched, $: (id) => page.document.getElementById(id) };
 }
 
-async function chooseSeason({ page, $ }, value) {
-  const select = $(SEASON);
-  select.value = value;
-  page.fire(select, 'change');
+// The season the address names, as a visitor typing its fragment.
+async function visitSeason({ page }, name) {
+  page.evaluate('el.app.hidden = false');
+  page.history.navigate(`#${name}`);
   await settled();
 }
 
@@ -75,14 +74,14 @@ async function openView(view, name) {
   return view.fetched;
 }
 
-test('the season sits in the header, left of the title', () => {
+test('the header has the ready button and no season selector', () => {
   const page = loadPage();
-  const header = page.document.querySelector('header');
-  const left = header.querySelector('.header-left');
+  const left = page.document.querySelector('header').querySelector('.header-left');
 
-  assert.ok(left.querySelector(`#${SEASON}`));
   assert.ok(left.querySelector('#ready'));
-  assert.equal(page.document.getElementById('draft-filter-season'), null);
+  assert.equal(left.querySelectorAll('select').length, 0);
+  for (const id of ['season-select', 'season-pick', 'draft-filter-season'])
+    assert.equal(page.document.getElementById(id), null, id);
 });
 
 test('a divider splits the seasonal tabs and the Teambuilder from the informational ones', () => {
@@ -122,13 +121,14 @@ function mediaBlocks(css, width) {
 
 const mediaBlock = (css, width, rule) => mediaBlocks(css, width).find((block) => block.includes(rule)) ?? '';
 
-test('a narrow page stacks the title above the season, ready up and sign in row', () => {
+test('a narrow page stacks the title above the ready up and sign in row', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
   const narrow = mediaBlock(css, 920, 'header {');
 
   assert.match(narrow, /header \{[^}]*flex-wrap: wrap;/);
   assert.match(narrow, /h1 \{ flex: 1 1 100%; \}/);
-  assert.match(narrow, /\.header-left, \.header-right, \.account \{ display: contents; \}/);
+  assert.match(narrow, /\.header-right, \.account \{ display: contents; \}/);
+  assert.match(narrow, /\.header-left \{ margin-right: auto; \}/);
   assert.match(narrow, /\.tabs \{ order: 1; flex-basis: 100%; \}/);
 });
 
@@ -143,26 +143,25 @@ test('on a phone the title shares its row with the hamburger', () => {
 test('the season defaults to the current one', async () => {
   const view = await seasonPage();
 
-  assert.equal(view.$(SEASON).value, 'current');
-  assert.deepEqual(view.$(SEASON).querySelectorAll('option').map((o) => o.value), ['current', String(PAST_LEAGUE)]);
+  assert.equal(view.page.evaluate('viewSeason'), 'current');
 });
 
 for (const [name, endpoint] of [['scoreboard', 'scoreboard'], ['schedule', 'schedule'], ['playoffs', 'playoffs'], ['reroll', 'reroll']]) {
-  test(`the ${name} tab reads the chosen season`, async () => {
+  test(`the ${name} tab reads the URL season`, async () => {
     const view = await seasonPage();
     assert.ok((await openView(view, name)).includes(`/api/leagues/${CURRENT_LEAGUE}/${endpoint}`));
 
     view.fetched.length = 0;
-    await chooseSeason(view, String(PAST_LEAGUE));
+    await visitSeason(view, 'ZST 4');
 
     assert.ok(view.fetched.includes(`/api/leagues/${PAST_LEAGUE}/${endpoint}`), view.fetched.join(', '));
     assert.ok(!view.fetched.includes(`/api/leagues/${CURRENT_LEAGUE}/${endpoint}`));
   });
 }
 
-test('the Teams tab lists and opens the chosen season\'s rosters', async () => {
+test('the Teams tab lists and opens the URL season\'s rosters', async () => {
   const view = await seasonPage();
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
   view.fetched.length = 0;
 
   await view.page.evaluate('openTeamsTab()');
@@ -186,7 +185,7 @@ test('the current season\'s Teams tab opens your own roster', async () => {
 
 test('the teambuilder keeps the current season\'s matchups while a past one is viewed', async () => {
   const view = await seasonPage();
-  await chooseSeason(view, String(PAST_LEAGUE));
+  await visitSeason(view, 'ZST 4');
   await openView(view, 'schedule');
 
   const matchups = await view.page.evaluate('warmMatchups()');
