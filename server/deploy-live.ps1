@@ -44,6 +44,14 @@ function Wait-Current([string[]]$wanted) {
     Assert-Current $wanted
 }
 
+function Wait-Listening([int[]]$ports) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline -and @($ports | Where-Object { -not (Test-Listening $_) }).Count -gt 0) { Start-Sleep -Seconds 2 }
+    foreach ($port in $ports) {
+        if (-not (Test-Listening $port)) { throw ":$port is not answering." }
+    }
+}
+
 try {
     $stale = @($names | Where-Object { Get-StaleReason $_ })
     foreach ($name in $stale) { Write-Host "stale: $name, $(Get-StaleReason $name)" }
@@ -67,9 +75,7 @@ try {
     if ($nodePorts.Count -gt 0) { & (Join-Path $root 'restart-node.ps1') -Port $nodePorts }
 
     Wait-Current $names
-    foreach ($port in $livePorts) {
-        if (-not (Test-Listening $port)) { throw ":$port is not answering." }
-    }
+    Wait-Listening $livePorts
     if (-not (Test-Path $alive) -or ((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds -gt $heartbeatLimitSec) {
         throw 'The watchdog has stopped its heartbeat.'
     }

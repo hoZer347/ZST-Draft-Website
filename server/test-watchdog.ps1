@@ -526,6 +526,11 @@ try {
         $stub.PortAnswers = { param($port) $port -ne 8791 }
         Assert-That ((Invoke-Deploy) -eq 1) 'a port that stops answering fails the deploy'
 
+        Reset-Deploy
+        $global:stub.PortChecks = 0
+        $stub.PortAnswers = { param($port) if ($port -ne 8791) { return $true }; $global:stub.PortChecks++; $global:stub.PortChecks -gt 1 }
+        Assert-That ((Invoke-Deploy) -eq 0) 'a port still relaunching passes once it answers within the timeout'
+
         #region the archive is checked once it is set up
 
         $archiveRun = Join-Path $sandbox 'ZST 4\server\run'
