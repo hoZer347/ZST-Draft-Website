@@ -986,27 +986,31 @@ main {
   background: var(--bg);
   overflow-y: auto;
   padding: 20px;
+  --tm-col: 440px;
 }
 /* While the team page is open, pin the header on top of the overlay so its tabs
    (and the mobile hamburger) stay reachable, closing the page on navigation. */
 body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60; }
-/* With no roster beside it, the team body takes the whole row. */
-#team-roster[hidden] + .team-body { grid-column: 1 / -1; }
-
+/* Each column keeps its full width: the two (contiguous DRAFT-ORDER halves, see
+   renderTeam) wrap into one tower when they no longer fit side by side, and the
+   roster moves above once one column no longer fits beside it. */
+.team-page .layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+#team-roster { flex: 1 0 240px; }
 .team-body {
-  max-width: 1000px;
-  margin: 0 auto;
-  /* Two columns filled as contiguous DRAFT-ORDER halves (see renderTeam); collapses
-     to a single SABC draft-order stack on mobile below. */
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  flex: 999 1 0;
+  min-width: min(100%, var(--tm-col));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
-  align-items: start;
+  align-items: flex-start;
 }
-/* Each column stacks its own cards, so tiers stay grouped by column. */
-.tm-col { display: grid; gap: 8px; align-content: start; }
-@media (max-width: 720px) {
-  .team-body { grid-template-columns: 1fr; }
+.tm-col {
+  flex: 0 1 var(--tm-col);
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  align-content: start;
 }
 
 .tm-card {
