@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Draft League</title>
-  <link rel="icon" href="favicon.ico?v=358">
-  <link rel="stylesheet" href="style.css?v=358">
+  <link rel="icon" href="favicon.ico?v=364">
+  <link rel="stylesheet" href="style.css?v=364">
 </head>
 <body>
   <header>
@@ -340,24 +340,28 @@
 
     <!-- Team page: covers the draft when a name in the roster is clicked. -->
     <div id="team-page" class="team-page" hidden>
-      <!-- One tab per player who has a team this season; picks whose team to show. -->
-      <div id="team-tabs" class="team-tabs" role="tablist" hidden></div>
-
-      <div id="team-body" class="team-body"></div>
+      <div class="layout">
+        <aside id="team-roster" class="players card" hidden>
+          <div class="label">Players</div>
+          <ul id="team-player-list" class="players-list"></ul>
+        </aside>
+        <div id="team-body" class="team-body"></div>
+      </div>
     </div>
   </main>
 
-  <script src="config.js?v=358"></script>
-  <script src="auth-logic.js?v=358"></script>
-  <script src="auth.js?v=358"></script>
+  <script src="config.js?v=364"></script>
+  <script src="auth-logic.js?v=364"></script>
+  <script src="auth.js?v=364"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <script src="pool-logic.js?v=358"></script>
-  <script src="sprite.js?v=358"></script>
-  <script src="teambuilder.js?v=358"></script>
-  <script src="landing.js?v=358"></script>
-  <script src="reroll.js?v=358"></script>
-  <script src="playoff-logic.js?v=358"></script>
-  <script src="nav-logic.js?v=358"></script>
-  <script src="app.js?v=358"></script>
+  <script src="pool-logic.js?v=364"></script>
+  <script src="sprite.js?v=364"></script>
+  <script src="teambuilder.js?v=364"></script>
+  <script src="landing.js?v=364"></script>
+  <script src="reroll.js?v=364"></script>
+  <script src="playoff-logic.js?v=364"></script>
+  <script src="nav-logic.js?v=364"></script>
+  <script src="roster-logic.js?v=364"></script>
+  <script src="app.js?v=364"></script>
 </body>
 </html>
