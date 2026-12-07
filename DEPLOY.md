@@ -35,8 +35,12 @@ profile so the draft clock keeps firing while unattended. Manage it by its
 `.watchdog.pid` / `.watchdog.alive` files, never by matching command lines (a match
 would kill the watchdog itself).
 
-After editing the watchdog, `Start-ScheduledTask DraftLeagueBoot`: `start-server.ps1`
-replaces a watchdog whose stamp in `server/.live` no longer matches its code.
+After editing the watchdog, run `server/deploy-live.ps1`: it starts the task that owns
+the running stack (`stack-task.ps1`) and `start-server.ps1` replaces a watchdog whose
+stamp in `server/.live` no longer matches its code. That task is `DraftLeagueBoot` when the
+watchdog runs in session 0, else `DraftLeagueSession`, which registers itself unelevated on
+first use and runs `start-server.ps1` in your session, since a process a shell spawns dies
+with the shell's job object.
 
 Relaunch it by hand with the script path quoted, or the space in "Pokemon Draft League"
 splits the argument and PowerShell exits immediately (silently leaving nothing
