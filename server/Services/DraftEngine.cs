@@ -313,6 +313,7 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
             mon.DraftedByTeamId = null;
 
             db.Picks.Remove(last);
+            draft.Picks.Remove(last);
 
             // Put the clock back on the turn that made that pick, not just one
             // position back, a finished team's turns may have been passed over

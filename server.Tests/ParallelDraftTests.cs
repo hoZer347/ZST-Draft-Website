@@ -648,6 +648,57 @@ public class ParallelDraftTests : DraftScenarioBase
 	}
 
 	[Fact]
+	public async Task Undoing_the_last_pick_reopens_a_finished_draft_on_that_pickers_turn()
+	{
+		var (admin, draftId, byTeam) = await StartWithAsync("coach-1", "coach-2", "coach-3");
+		var lastTeam = 0;
+		var guard = 0;
+		while (Str(await StateAsync(admin, draftId), "state") != "Complete")
+		{
+			Assert.True(++guard < 500, "draft did not finish");
+			lastTeam = OnClockTeams(await StateAsync(admin, draftId)).First();
+			await PickForAsync(admin, draftId, byTeam, lastTeam);
+		}
+		var total = Int(await StateAsync(admin, draftId), "totalPicks");
+
+		(await admin.PostAsync($"/api/admin/drafts/{draftId}/rollback", null)).EnsureSuccessStatusCode();
+
+		var s = await StateAsync(admin, draftId);
+		Assert.Equal("Running", Str(s, "state"));
+		Assert.Equal(total - 1, s.GetProperty("picks").GetArrayLength());
+		Assert.Equal(new[] { lastTeam }, OnClockTeams(s));
+		await AssertInvariantsAsync(draftId);
+
+		await PickForAsync(admin, draftId, byTeam, lastTeam);
+		Assert.Equal("Complete", Str(await StateAsync(admin, draftId), "state"));
+	}
+
+	[Fact]
+	public async Task Undoing_the_pick_that_filled_a_roster_gives_that_coach_the_turn_back()
+	{
+		var (admin, draftId, byTeam) = await StartWithAsync("coach-1", "coach-2", "coach-3");
+		var guard = 0;
+		int filler;
+		while (true)
+		{
+			Assert.True(++guard < 500, "no roster filled before the draft finished");
+			filler = OnClockTeams(await StateAsync(admin, draftId)).First();
+			await PickForAsync(admin, draftId, byTeam, filler);
+			var after = await StateAsync(admin, draftId);
+			var owed = after.GetProperty("tierRules").EnumerateArray().Sum(r => Int(r, "slotsPerTeam"));
+			var mine = after.GetProperty("picks").EnumerateArray().Count(p => Int(p, "teamId") == filler);
+			if (mine == owed && Str(after, "state") == "Running") break;
+		}
+
+		(await admin.PostAsync($"/api/admin/drafts/{draftId}/rollback", null)).EnsureSuccessStatusCode();
+
+		var s = await StateAsync(admin, draftId);
+		Assert.Equal("Running", Str(s, "state"));
+		Assert.Contains(filler, OnClockTeams(s));
+		await AssertInvariantsAsync(draftId);
+	}
+
+	[Fact]
 	public async Task Abort_clears_both_slots_and_every_saved_set()
 	{
 		var (admin, draftId, byTeam) = await StartWithAsync("coach-1", "coach-2", "coach-3");
