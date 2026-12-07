@@ -11,13 +11,15 @@
 # server folder, then .\deploy-run.ps1 -Archive. The live server keeps running.
 #
 # Uses the pause flag so the watchdog stands down while run\ is unlocked + copied.
-# When the boot task started the stack it runs in session 0, out of a normal
-# shell's reach, so the deploy is handed to that task (start-server.ps1 runs this
-# script there when .deploy-requested exists, passing -Archive when it says so).
+# When the stack runs in another session (the boot task's session 0) it is out of
+# this shell's reach, so the deploy is handed to that task (start-server.ps1 runs
+# this script there when .deploy-requested exists, passing -Archive when it says so).
+# A stack in this shell's own session is stopped directly; a failure there is an error.
 param([switch]$Archive)
 $ErrorActionPreference = 'Stop'
 $root    = $PSScriptRoot
 . (Join-Path $root 'archive-site.ps1')
+. (Join-Path $root 'stack-task.ps1')
 $request = Join-Path $root '.deploy-requested'
 $handoffTimeoutSec = 90
 if ($Archive) {
@@ -37,6 +39,8 @@ if (-not (Test-Path (Join-Path $src 'DraftLeague.Web.dll'))) {
     Write-Error "No build at $src - run 'dotnet build' first."; exit 1
 }
 
+$stackTask = Get-StackTaskName
+$outOfReach = $stackTask -eq $StackBootTaskName -and (Get-Process -Id $PID).SessionId -ne $StackBootSessionId
 $handoff = $false
 New-Item -ItemType File -Path $pause -Force | Out-Null   # watchdog stands down
 try {
@@ -45,6 +49,7 @@ try {
     try {
         Get-Process -Name $process -ErrorAction SilentlyContinue | Stop-Process -Force
     } catch {
+        if (-not $outOfReach) { throw "Can't stop $process in this session: $($_.Exception.Message)" }
         $handoff = $true
     }
     if (-not $handoff) {
@@ -63,14 +68,11 @@ finally {
 
 if ($handoff) {
     Set-Content -Path $request -Value $(if ($Archive) { 'archive' } else { 'live' }) -Encoding ascii
-    # The task ignores a start while a run (say, a deploy's) is still going.
-    $busyUntil = (Get-Date).AddSeconds($handoffTimeoutSec)
-    while ((Get-ScheduledTask -TaskName 'DraftLeagueBoot').State -eq 'Running' -and (Get-Date) -lt $busyUntil) { Start-Sleep -Seconds 1 }
     try {
-        Start-ScheduledTask -TaskName 'DraftLeagueBoot'
+        $null = Start-StackTask $handoffTimeoutSec
     } catch {
         Remove-Item $request -Force -ErrorAction SilentlyContinue
-        Write-Error "Can't stop the live server and can't start the DraftLeagueBoot task: $($_.Exception.Message)"; exit 1
+        Write-Error "Can't stop the live server and can't start the $stackTask task: $($_.Exception.Message)"; exit 1
     }
     $deadline = (Get-Date).AddSeconds($handoffTimeoutSec)
     while ((Test-Path $request) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
@@ -78,8 +80,8 @@ if ($handoff) {
     $live  = (Get-Item (Join-Path $dst 'DraftLeague.Web.dll')).LastWriteTime
     if ($built -ne $live) {
         Remove-Item $request -Force -ErrorAction SilentlyContinue
-        Write-Error "The DraftLeagueBoot task did not promote the build within ${handoffTimeoutSec}s."; exit 1
+        Write-Error "The $stackTask task did not promote the build within ${handoffTimeoutSec}s."; exit 1
     }
-    Write-Host "Promoted $src -> $dst through the DraftLeagueBoot task."
+    Write-Host "Promoted $src -> $dst through the $stackTask task."
 }
 Write-Host "Watchdog will relaunch $process from $dst within ~20s."

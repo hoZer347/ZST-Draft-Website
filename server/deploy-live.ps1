@@ -1,6 +1,6 @@
 # Takes the watchdog, the tunnel config and the Node servers live, and proves it.
-# Restarts only what is stale, through DraftLeagueBoot since the stack runs in
-# session 0, then checks every stamp against the code on disk and holds sockets
+# Restarts only what is stale, through the scheduled task that owns the running
+# stack (stack-task.ps1), then checks every stamp against the code on disk and holds sockets
 # through the tunnel. Exits nonzero unless all of that passes. The .NET server has
 # its own deploy, deploy-run.ps1.
 #
@@ -13,6 +13,7 @@ $root = $PSScriptRoot
 . (Join-Path $root 'port-check.ps1')
 . (Join-Path $root 'live-code.ps1')
 . (Join-Path $root 'archive-site.ps1')
+. (Join-Path $root 'stack-task.ps1')
 $probe = Join-Path $battleDir 'scripts\live-probe.js'
 $logf  = Join-Path $root 'keep-server-up.log'
 $alive = Join-Path $root '.watchdog.alive'
@@ -53,11 +54,9 @@ try {
     }
 
     if ($stale -contains 'watchdog' -or $stale -contains 'tunnel') {
-        $busyUntil = (Get-Date).AddSeconds($TimeoutSec)
-        while ((Get-ScheduledTask -TaskName 'DraftLeagueBoot').State -eq 'Running' -and (Get-Date) -lt $busyUntil) { Start-Sleep -Seconds 1 }
         if ($stale -contains 'tunnel') { Set-Content $tunnelRequest '' }
         try {
-            Start-ScheduledTask -TaskName 'DraftLeagueBoot'
+            $null = Start-StackTask $TimeoutSec
             Wait-Current 'watchdog', 'tunnel'
         } finally {
             Remove-Item $tunnelRequest -Force -ErrorAction SilentlyContinue

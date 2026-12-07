@@ -34,7 +34,7 @@ if (Test-Path $archivePause) {
     Write-Host "  cleared a stale .archive-paused flag" -ForegroundColor Yellow
 }
 
-# deploy-run.ps1 hands its deploy here when it can't reach a session-0 stack.
+# deploy-run.ps1 hands its deploy here when it can't reach a stack in another session.
 $deploy = Join-Path $root '.deploy-requested'
 if (Test-Path $deploy) {
     try {
@@ -72,7 +72,7 @@ if (Test-Path $pidf) {
                 $running = $false
                 Write-Host "  stopped a stale watchdog (pid $wpid)" -ForegroundColor Yellow
             } catch {
-                Write-Host "  stale watchdog (pid $wpid) is out of reach; Start-ScheduledTask DraftLeagueBoot replaces it" -ForegroundColor Yellow
+                Write-Host "  stale watchdog (pid $wpid) is out of reach; starting the stack task (stack-task.ps1) replaces it" -ForegroundColor Yellow
             }
         }
         if ($running) { Write-Host "  watchdog already running (pid $wpid)" -ForegroundColor Green }
