@@ -180,7 +180,7 @@ test('the Teams tab is one entry naming the team it opened, and Back closes it',
 test('flipping between rosters adds an entry per team', async () => {
   const app = await signedInAt();
   await app.clickTab('teams');
-  const bob = app.$('team-tabs').children.find((b) => b.textContent === 'bob');
+  const bob = app.$('team-player-list').querySelectorAll('.player').find((row) => row.dataset.coachId === BOB);
   await app.click(bob);
 
   assert.deepEqual(app.shown(), nav('teams', { team: BOB }));

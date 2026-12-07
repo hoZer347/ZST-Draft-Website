@@ -238,13 +238,13 @@ test('Enter on a coach link opens the team, other keys do not', async () => {
   assertOpened(view, ALICE, CURRENT);
 });
 
-test('opening a coach scrolls their team tab into view', async () => {
+test('opening a coach scrolls their roster row into view', async () => {
   const view = await leaguePage();
   await openView(view, 'scoreboard');
   await follow(view, linkNamed(view.$('scoreboard-body'), 'bob'));
 
-  const active = view.$('team-tabs').querySelectorAll('.team-tab').find((tab) => tab.classList.contains('active'));
-  assert.equal(active.textContent, 'bob');
+  const active = view.$('team-player-list').querySelector('.active');
+  assert.equal(active.dataset.coachId, BOB);
   assert.equal(active.scrolledIntoView?.inline, 'nearest');
 });
 

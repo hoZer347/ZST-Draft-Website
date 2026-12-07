@@ -170,7 +170,7 @@ test('the Teams tab lists and opens the chosen season\'s rosters', async () => {
 
   assert.ok(view.fetched.includes(`/api/teams?season=${PAST_LEAGUE}`));
   assert.ok(view.fetched.includes(`/api/players/${OTHER}/team?season=${PAST_LEAGUE}`), view.fetched.join(', '));
-  assert.deepEqual(view.$('team-tabs').children.map((b) => b.textContent), ['past coach']);
+  assert.deepEqual(view.$('team-player-list').querySelectorAll('.player-name').map((n) => n.textContent), ['past coach']);
 });
 
 test('the current season\'s Teams tab opens your own roster', async () => {

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { loadPage } = require('./page.js');
 
 const DEAD_AVATAR = 'https://cdn.discordapp.com/avatars/411017562558824459/oldhash.png';
-const PLAYER = { discordId: '411017562558824459', username: 'penguinchump', avatarUrl: DEAD_AVATAR, isAdmin: false, source: 'discord', hasTeam: true };
+const PLAYER = { discordId: '411017562558824459', username: 'penguinchump', avatarUrl: DEAD_AVATAR, isAdmin: false, source: 'discord' };
 const STANDING = { teamId: 1, trainer: 'penguinchump', avatarUrl: DEAD_AVATAR, wins: 1, losses: 0, draws: 0, koDiff: 2, totalKos: 4, totalFaints: 2, mvp: null };
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
