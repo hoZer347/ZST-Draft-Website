@@ -782,6 +782,9 @@ main {
 .turn { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 /* Anyone not on the clock sees the same panel read-only, dim it as "not yours". */
 .turn.readonly { border-color: var(--line); opacity: .85; }
+.team-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.team-mon { display: flex; }
+.team-mon .mon-img { width: 48px; height: 48px; filter: drop-shadow(0 0 4px var(--tc)) drop-shadow(0 0 1px var(--tc)); }
 .tiers { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .tier {
   flex: 1 1 64px;

@@ -1110,6 +1110,7 @@ function render(s) {
   if (el.readyAllDummies) el.readyAllDummies.hidden = !(isAdmin && s.state === 'NotStarted');
 
   renderTurn(s);
+  renderTeamRows(s);
   renderPicks(s);
 }
 
@@ -1180,6 +1181,41 @@ function renderTurn(s) {
   el.turnCards.replaceChildren(...ownSlotFirst(s.onClock ?? []).map((slot) => turnCard(slot, s)));
 }
 
+// Each team on the clock gets its picks so far at the foot of its turn card, every
+// sprite glowing in its tier colour. A team holding both parallel turns shows once,
+// on its first card. Rows are kept per team and rebuilt only when that team's picks
+// change, so each refresh keeps the loaded sprites.
+const teamRows = new Map();
+function renderTeamRows(s) {
+  const running = s.state === 'Running' && s.current;
+  const drafting = new Set();
+  for (const card of running ? el.turnCards.children : []) {
+    const teamId = Number(card.dataset.teamId);
+    if (drafting.has(teamId)) continue;
+    drafting.add(teamId);
+    const picks = s.picks.filter((p) => p.teamId === teamId);
+    if (!picks.length) continue;
+    const row = teamRows.get(teamId) ?? { node: Object.assign(document.createElement('div'), { className: 'team-row' }), key: '' };
+    teamRows.set(teamId, row);
+    card.append(row.node);
+    const key = picks.map((p) => `${p.pickNumber}:${p.tier}:${p.sprite}`).join(',');
+    if (key === row.key) continue;
+    row.key = key;
+    row.node.replaceChildren(...picks.map((p) => {
+      const tile = document.createElement('span');
+      tile.className = `team-mon tier--${p.tier}`;
+      tile.title = p.name;
+      tile.append(monImg(p));
+      return tile;
+    }));
+  }
+  for (const [teamId, row] of teamRows) {
+    if (drafting.has(teamId)) continue;
+    row.node.remove();
+    teamRows.delete(teamId);
+  }
+}
+
 // One card per team on the clock, the signed-in coach's own first. Only that card
 // is interactive; the server enforces it too, disabling avoids a doomed click.
 function turnCard(slot, s) {
@@ -1189,6 +1225,7 @@ function turnCard(slot, s) {
 
   const card = document.createElement('div');
   card.className = `card turn${canAct ? '' : ' readonly'}`;
+  card.dataset.teamId = slot.teamId;
 
   const label = document.createElement('div');
   label.className = 'label';
