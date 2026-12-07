@@ -25,6 +25,7 @@ const { rewriteCdnAssets } = require('../lib/client-shell');
 const { startTierSync } = require('../lib/tier-sync');
 const { patchMainMenu } = require('../lib/client-format-default');
 const { ORIGIN_TOOLTIP } = require('../lib/client-origin-tooltip');
+const { requiredMovesFrom } = require('../lib/roster-teambuilder');
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
 const MAINMENU_FILE = path.join(ROOT, 'js', 'oldclient', 'client-mainmenu.js');
@@ -73,6 +74,7 @@ const SEED_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'seed-teams.j
 // Inlined into the page so the browser and the Node tests share the exact roster ->
 // buildable-species mapping (see ROSTER_RESTRICT below and test/roster-teambuilder.test.js).
 const ROSTER_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'roster-teambuilder.js'), 'utf8');
+const REQUIRED_MOVES = requiredMovesFrom(require(path.join(ROOT, 'data', 'pokedex.js')).BattlePokedex);
 // Same deal for the C-tier Tera lock (see AUTO_TERA below and test/roster-tera.test.js).
 const TERA_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'roster-tera.js'), 'utf8');
 
@@ -272,6 +274,7 @@ const AUTO_TERA = `<script>${TERA_LIB}</script>
 // error leaves the normal list, because the format's validateTeam blocks any undrafted
 // mon at battle time regardless of the picker.
 const ROSTER_RESTRICT = `<script>${ROSTER_LIB}</script>
+<script>window.__zstRequiredMoves = ${JSON.stringify(REQUIRED_MOVES)};</script>
 <script>
 (function () {
   var TAG = '[zst-roster]';
@@ -317,7 +320,7 @@ const ROSTER_RESTRICT = `<script>${ROSTER_LIB}</script>
   }
   function build(mons) {
     if (!mons || !window.Dex || !window.Dex.species || !window.rosterSpeciesIds) return null;
-    var ids = window.rosterSpeciesIds(mons, function (slug) { return window.Dex.species.get(slug); });
+    var ids = window.rosterSpeciesIds(mons, function (slug) { return window.Dex.species.get(slug); }, window.__zstRequiredMoves);
     return (ids && Object.keys(ids).length) ? ids : null;
   }
   function computeAllowed() {

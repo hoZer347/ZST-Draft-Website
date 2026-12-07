@@ -29,15 +29,21 @@ function safeGet(getSpecies, slug) { try { return getSpecies(slug); } catch (e) 
 // does an item forme that is really a different mon: Giratina-Origin, Necrozma-Ultra
 // and Zygarde-Mega restat, and the Ogerpon masks and Venomicon-Epilogue change ability.
 //
-// The CLIENT's Species objects drop requiredMove, so read the raw BattlePokedex row the
-// page already has and fall back to the species object itself (the Node dex the tests
-// run against, which carries the field).
-function formeData(sp) {
-  var raw = null;
-  try {
-    if (typeof BattlePokedex !== 'undefined' && BattlePokedex) raw = BattlePokedex[tbID(sp && (sp.id || sp.name))] || null;
-  } catch (e) {}
-  return raw || sp;
+// The CLIENT's Species objects drop requiredMove, and the client replaces each raw
+// BattlePokedex row with its Species once looked up, so the page cannot read the field.
+// serve-client hands it requiredMovesFrom(the client's own pokedex) instead; the Node
+// dex the tests run against carries the field on the species itself.
+function requiredMovesFrom(pokedex) {
+  var moves = {};
+  for (var id in pokedex || {}) {
+    var row = pokedex[id];
+    if (row && row.requiredMove) moves[id] = row.requiredMove;
+  }
+  return moves;
+}
+
+function requiredMoveOf(sp, requiredMoves) {
+  return sp.requiredMove || (requiredMoves && requiredMoves[tbID(sp.id || sp.name)]) || null;
 }
 
 // Shallow equality for the flat maps compared below (baseStats, abilities), which key
@@ -49,42 +55,40 @@ function sameMap(a, b) {
   return true;
 }
 
-function isMoveForme(sp) {
-  var d = formeData(sp);
-  return !!(d && d.requiredMove && d.changesFrom && typeof d.battleOnly !== 'string');
+function isMoveForme(sp, requiredMoves) {
+  return !!(sp && requiredMoveOf(sp, requiredMoves) && sp.changesFrom && typeof sp.battleOnly !== 'string');
 }
 
 function isItemForme(sp, getSpecies) {
-  var d = formeData(sp);
-  if (!d || !d.changesFrom || typeof d.battleOnly === 'string') return false;
-  if (!d.requiredItem && !(d.requiredItems && d.requiredItems.length)) return false;
-  var base = safeGet(getSpecies, d.changesFrom);
+  if (!sp || !sp.changesFrom || typeof sp.battleOnly === 'string') return false;
+  if (!sp.requiredItem && !(sp.requiredItems && sp.requiredItems.length)) return false;
+  var base = safeGet(getSpecies, sp.changesFrom);
   if (!base || base.exists === false) return false;
-  return sameMap(d.baseStats, base.baseStats) && sameMap(d.abilities, base.abilities);
+  return sameMap(sp.baseStats, base.baseStats) && sameMap(sp.abilities, base.abilities);
 }
 
 // The ids a drafted pick shares its identity with: its base, plus every forme that
 // collapses onto that base. Empty for a pick that stands alone.
-function samePickIds(sp, getSpecies) {
+function samePickIds(sp, getSpecies, requiredMoves) {
   var out = [];
   if (!sp || sp.exists === false) return out;
   var base = sp;
-  if (isMoveForme(sp) || isItemForme(sp, getSpecies)) {
-    base = safeGet(getSpecies, formeData(sp).changesFrom);
+  if (isMoveForme(sp, requiredMoves) || isItemForme(sp, getSpecies)) {
+    base = safeGet(getSpecies, sp.changesFrom);
     if (!base || base.exists === false) return out;
     out.push(tbID(base.id || base.name));
   }
   var formes = base.otherFormes || [];
   for (var i = 0; i < formes.length; i++) {
     var f = safeGet(getSpecies, formes[i]);
-    if (f && f.exists !== false && (isMoveForme(f) || isItemForme(f, getSpecies))) {
+    if (f && f.exists !== false && (isMoveForme(f, requiredMoves) || isItemForme(f, getSpecies))) {
       out.push(tbID(f.id || f.name || formes[i]));
     }
   }
   return out;
 }
 
-function rosterSpeciesIds(mons, getSpecies) {
+function rosterSpeciesIds(mons, getSpecies, requiredMoves) {
   const ids = {};
   const list = Array.isArray(mons) ? mons : [];
   for (const m of list) {
@@ -96,7 +100,7 @@ function rosterSpeciesIds(mons, getSpecies) {
     const id = (s && s.exists !== false) ? (s.id || s.name || slug) : slug;
     ids[tbID(id)] = true;
     // Formes that are the same pick as this one (see samePickIds) unlock with it.
-    for (const extra of samePickIds(s, getSpecies)) ids[extra] = true;
+    for (const extra of samePickIds(s, getSpecies, requiredMoves)) ids[extra] = true;
   }
   return ids;
 }
@@ -127,7 +131,7 @@ function filterPokemonResults(rows, allowed) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { rosterSpeciesIds, filterPokemonResults, samePickIds, tbID };
+  module.exports = { rosterSpeciesIds, filterPokemonResults, requiredMovesFrom, samePickIds, tbID };
 }
 // The browser injection (serve-client.js) inlines this SOURCE, so expose the same
 // functions on window there, exactly as it runs in the Node tests.
