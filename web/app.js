@@ -14,7 +14,7 @@ const el = {
   navToggle: $('nav-toggle'), navBackdrop: $('nav-backdrop'),
   // draft
   onClock: $('on-clock'), onClockBox: $('on-clock-box'), pickNo: $('pick-no'), timer: $('timer'),
-  turnCountdown: $('turn-countdown'),
+  turnCountdown: $('turn-countdown'), upNext: $('up-next'),
   play: $('play'), rollback: $('rollback'), abort: $('abort'), simSeason: $('sim-season'),
   syncPokedex: $('sync-pokedex'), syncPokedexMsg: $('sync-pokedex-msg'),
   snapshotSeason: $('snapshot-season'), newSeason: $('new-season'), deleteSeason: $('delete-season'), restoreSeason: $('restore-season'), restoreFile: $('restore-file'),
@@ -1027,6 +1027,7 @@ function render(s) {
 
   renderOnClock(s, s.onClock ?? []);
   renderTurnCountdown(s);
+  renderUpNext(el.upNext, s, myTeamId, viewSeason);
   // Once the draft is done there's no one on the clock, hide that box for
   // non-admins (admins keep it for oversight).
   // A past season's draft is read-only: admin controls are for the current one.

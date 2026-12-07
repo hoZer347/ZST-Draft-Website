@@ -132,6 +132,8 @@ Load-bearing rules, all covered by the test suite:
   with its own clock. Each holds a saved set in every tier it owes, disjoint from the
   other's, so a roll can never offer or lose a mon to the other coach. At the snake
   turn-around one coach holds both turns and plays them one after the other.
+  Below the clocks, "Up next" lists the next five coaches due, skipped turns and
+  full rosters accounted for.
 - **Options are saved per turn.** Re-requesting returns the same set, so a coach
   cannot refresh until the sample contains something they like.
 - **One tier per turn.** Opening C then trying S is rejected.
