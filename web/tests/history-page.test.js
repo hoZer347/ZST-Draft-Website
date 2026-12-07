@@ -114,7 +114,7 @@ test('each tab click adds one entry, and Back and Forward step through them', as
 test('teams are entries, and Escape closing one is too', async () => {
   const app = await signedInAt();
   await app.clickTab('teams');
-  const bob = app.$('team-tabs').children.find((b) => b.textContent === 'bob');
+  const bob = app.$('team-player-list').children.find((li) => li.dataset.coachId === BOB);
   await app.click(bob);
   app.page.dispatch('keydown', { key: 'Escape' });
   await settled();
