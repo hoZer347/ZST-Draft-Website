@@ -284,6 +284,8 @@ Any coach name opens that coach's Team page in the season of the view it was cli
 (for a row spanning seasons, such as All on Stats or Draft Stats, that row's own season).
 The Tier Shifts tab lists the mons whose tier rose, dropped, or that were added to or
 removed from the pool in the header's season since the season before (`GET /api/tier-shifts?season=<id>`).
+Rejections come from picks and a coach's own skips; an auto skip (the clock ran out, or
+nothing was eligible) adds none.
 Put Me In Coach counts a mon's rejections only from seasons it was drafted in, and
 under All, Instant picks counts the seasons it was drafted without one.
 Drafters ranks every coach by their median time on the clock per pick or skip, timed-out

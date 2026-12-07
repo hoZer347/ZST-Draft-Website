@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using DraftLeague.Web.Services;
 
 namespace DraftLeague.Web.Models;
@@ -418,9 +419,9 @@ public class RerollOption
 
 /// <summary>
 /// A turn a coach passed rather than picking: a voluntary defer (spending one of
-/// their skip tokens) or a forced pass when nothing was eligible. Recorded so the
-/// pick feed can show skips in sequence alongside picks; the counter on Team
-/// tracks the allowance, this tracks the history.
+/// their skip tokens) or an auto pass when the clock ran out or nothing was
+/// eligible. Recorded so the pick feed can show skips in sequence alongside picks;
+/// the counter on Team tracks the allowance, this tracks the history.
 /// </summary>
 public class DraftSkip
 {
@@ -438,9 +439,17 @@ public class DraftSkip
     /// <summary>The order position this turn was. Null for older skips.</summary>
     public int? Position { get; set; }
 
-    /// <summary>True when the engine passed the turn (no eligible pokemon left for
-    /// the team), rather than a coach voluntarily spending a skip token.</summary>
+    /// <summary>True when the engine passed the turn (the clock ran out while the coach
+    /// held a skip token, or no eligible pokemon were left for the team), rather than a
+    /// coach voluntarily spending a skip token.</summary>
     public bool WasAuto { get; set; }
+
+    /// <summary>
+    /// The skips whose passed options count as rejections in Draft Stats: a coach's own
+    /// skip with a snapshot. An auto skip passed on nothing by choice, so it is left out.
+    /// </summary>
+    public static readonly Expression<Func<DraftSkip, bool>> CountsAsRejection =
+        s => !s.WasAuto && s.OtherOptions != null;
 
     /// <summary>
     /// JSON snapshot of the options the coach passed on by skipping (everything

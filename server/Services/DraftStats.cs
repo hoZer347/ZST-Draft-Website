@@ -11,7 +11,9 @@ namespace DraftLeague.Web.Services;
 /// chosen picks vs rejected options, plus each coach's time on the clock (<see cref="DraftSpeed"/>).
 /// Everything is derived from the picks + skips, their times and their OtherOptions
 /// snapshots, the options offered but not taken each turn, so nothing here is stored
-/// separately; it's a read-only view over the draft.
+/// separately; it's a read-only view over the draft. Only skips that
+/// <see cref="DraftSkip.CountsAsRejection"/> add rejections; every skip is still a turn
+/// on the clock.
 /// Positions compare by season (oldest first) and then by place in that season's draft.
 /// </summary>
 public static class DraftStats
@@ -68,7 +70,8 @@ public static class DraftStats
             .OrderBy(x => x.Pos)
             .ToList();
         var skips = (await db.DraftSkips
-                .Where(s => withDraft.Contains(s.Draft.LeagueId) && s.OtherOptions != null)
+                .Where(DraftSkip.CountsAsRejection)
+                .Where(s => withDraft.Contains(s.Draft.LeagueId))
                 .Select(s => new { s.Draft.LeagueId, s.OtherOptions, s.AfterPickNumber })
                 .ToListAsync(ct))
             .Select(s => (Pos: new Position(RankOf(s.LeagueId), s.AfterPickNumber), S: s))
