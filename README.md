@@ -212,12 +212,12 @@ Ash-Greninja form change. A whole type-item family is one pick too (Silvally + a
 memory, Genesect + any drive, Arceus + any plate): stats and abilities are the
 base's, so a drafted Silvally may be brought as any of its 17 formes. Item formes
 that restat or change ability stay separate picks (Giratina-Origin, Necrozma-Ultra,
-the Ogerpon masks).
+the Ogerpon masks). A forme that shares a pick plays, scores and gets stats as that pick.
 
 When a battle ends, the Showdown server POSTs its log to
 `/api/showdown/report` (shared-secret guarded). The server matches it to the
-pending fixture, scores it, updates standings, and folds per-mon battle stats
-(KOs, faints, damage dealt/taken, healing, presence, crits, the turn it first
+pending fixture by each side's mons, scores it, updates standings, and folds per-mon
+battle stats (KOs, faints, damage dealt/taken, healing, presence, crits, the turn it first
 entered) into the Stats tab.
 Scrims and Random ZST games are never recorded, by any reporting path.
 [ReplayStatsScraper](server/Services/ReplayStatsScraper.cs) parses the log and
