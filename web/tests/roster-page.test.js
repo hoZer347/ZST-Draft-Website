@@ -6,6 +6,7 @@ const { loadPage } = require('./page.js');
 const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const PAST = String(PAST_LEAGUE);
+const PAST_NAME = 'ZST 4';
 const LIVE_DRAFT = 1;
 const PAST_DRAFT = 2;
 const ME = 'me-id';
@@ -21,11 +22,11 @@ const MARK_NEXT = 'player-mark--next';
 
 const SEASONS = [
   { id: CURRENT_LEAGUE, name: 'ZST 5', current: true },
-  { id: PAST_LEAGUE, name: 'ZST 4', current: false },
+  { id: PAST_LEAGUE, name: PAST_NAME, current: false },
 ];
 const DRAFTS = [
   { id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, league: 'ZST 5', state: 'Running' },
-  { id: PAST_DRAFT, leagueId: PAST_LEAGUE, league: 'ZST 4', state: 'Complete' },
+  { id: PAST_DRAFT, leagueId: PAST_LEAGUE, league: PAST_NAME, state: 'Complete' },
 ];
 
 const draftTeam = (id, coachName, coachId) =>
@@ -114,10 +115,10 @@ async function openTeams(view) {
   await settled();
 }
 
-async function chooseSeason(view, value) {
-  const select = view.$('season-select');
-  select.value = value;
-  view.page.fire(select, 'change');
+// The season the address names, as a visitor typing its fragment.
+async function chooseSeason(view, name) {
+  view.page.evaluate('el.app.hidden = false');
+  view.page.history.navigate(`#${name}`);
   await settled();
 }
 
@@ -185,7 +186,7 @@ test('Enter on a row opens that coach\'s team', async () => {
 
 test('a past season\'s Teams roster opens teams in that season', async () => {
   const view = await leaguePage();
-  await chooseSeason(view, PAST);
+  await chooseSeason(view, PAST_NAME);
   await openTeams(view);
   view.fetched.length = 0;
 
@@ -193,7 +194,7 @@ test('a past season\'s Teams roster opens teams in that season', async () => {
   await settled();
 
   assert.ok(view.fetched.includes(`/api/players/${BOB}/team?season=${PAST}`), view.fetched.join(', '));
-  assert.equal(view.$('season-select').value, PAST);
+  assert.equal(decodeURIComponent(view.page.evaluate('location.hash')), `#${PAST_NAME}`);
 });
 
 test('closing the team page empties and hides its roster', async () => {
@@ -260,7 +261,7 @@ test('the marks are labelled symbols and leave the names alone', async () => {
 
 test('a past season marks you but no next opponent', async () => {
   const view = await leaguePage();
-  await chooseSeason(view, PAST);
+  await chooseSeason(view, PAST_NAME);
   await openTeams(view);
 
   const expected = { [ALICE]: null, [BOB]: null, [ME]: 'me' };
@@ -305,7 +306,7 @@ test('a new result moves the next opponent mark', async () => {
 
 test('a past season you sat out marks no one, though you coach the current one', async () => {
   const view = await leaguePage({ pastMine: false });
-  await chooseSeason(view, PAST);
+  await chooseSeason(view, PAST_NAME);
   await openTeams(view);
 
   assert.deepEqual(marks(view, DRAFT_LIST), { [ALICE]: null, [BOB]: null });

@@ -6,7 +6,7 @@ const { loadPage } = require('./page.js');
 const CURRENT_LEAGUE = 10;
 const PAST_LEAGUE = 20;
 const LIVE_DRAFT = 1;
-const SEASON_FILTER = 'tierlist-filter-season';
+const PAST_NAME = 'ZST 4';
 const SHIFTS_BODY = 'tiershifts-body';
 const UP_ARROW = '▲';
 const DOWN_ARROW = '▼';
@@ -14,7 +14,7 @@ const ADDED_MARK = '+';
 
 const SEASONS = [
   { id: CURRENT_LEAGUE, name: 'ZST 5', current: true },
-  { id: PAST_LEAGUE, name: 'ZST 4', current: false },
+  { id: PAST_LEAGUE, name: PAST_NAME, current: false },
 ];
 const DRAFTS = [{ id: LIVE_DRAFT, leagueId: CURRENT_LEAGUE, league: 'ZST 5', state: 'NotStarted' }];
 
@@ -119,9 +119,8 @@ test('the marks come with the pool, with no request of their own', async () => {
 
 test('a past season marks its own shifts', async () => {
   const view = await tierListPage();
-  const select = view.$(SEASON_FILTER);
-  select.value = String(PAST_LEAGUE);
-  view.page.fire(select, 'change');
+  view.page.evaluate('el.app.hidden = false');
+  view.page.history.navigate(`#${PAST_NAME}`);
   await settled();
 
   assert.equal(mark(view, 'Eevee').textContent, UP_ARROW);
