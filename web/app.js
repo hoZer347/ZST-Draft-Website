@@ -1632,6 +1632,18 @@ const SHIFT_GROUPS = [
   { change: 'removed', title: 'Removed' },
 ];
 const SHIFT_ARROWS = { up: '▲', down: '▼' };
+const SHIFT_MARKS = { ...SHIFT_ARROWS, added: '+' };
+
+// A tier list card's mark for its Tier Shifts entry (the pool row's shift).
+function tlShiftMark(shift) {
+  const mark = document.createElement('span');
+  mark.className = `tl-mon-shift tl-mon-shift--${shift.change}`;
+  mark.textContent = SHIFT_MARKS[shift.change];
+  mark.title = shift.from ? `${shift.from} → ${shift.to}` : 'New';
+  mark.setAttribute('role', 'img');
+  mark.setAttribute('aria-label', mark.title);
+  return mark;
+}
 
 function resetTierShifts() {
   tierShiftsRequest++;
@@ -1865,6 +1877,7 @@ function tlCard(m) {
   bst.textContent = `BST ${m.bst}`;
 
   card.append(img, name, types, bst);
+  if (m.shift) card.append(tlShiftMark(m.shift));
 
   // If it's been drafted, show which coach holds it.
   if (m.owner) {

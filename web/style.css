@@ -6,6 +6,7 @@
   --line: #e3e6ea;
   --accent: #e3350d;
   --ok: #1a9e5f;
+  --added: #1f6feb;
 
   /* Tier rarity colours, loot-drop style: S legendary orange, A epic purple,
      B uncommon green, C rare blue. */
@@ -1207,6 +1208,7 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
 .tl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; }
 .tl-mon {
   --tc: var(--muted);
+  position: relative;
   display: grid;
   justify-items: center;
   gap: 2px;
@@ -1234,6 +1236,8 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
 /* Compact on the tier-list slot, but keep the dark text-shadow, without it the
    white label washes out over the lighter types (electric, steel, normal, bug…). */
 .tl-mon-types .type-chip { font-size: 9px; padding: 1px 6px; letter-spacing: .02em; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+/* Its Tier Shifts entry, pinned in the corner so cards without one keep their layout. */
+.tl-mon-shift { position: absolute; top: 5px; right: 7px; font-size: 13px; font-weight: 800; line-height: 1; color: var(--muted); }
 .tl-mon-bst { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Who drafted it, a tier-coloured chip so it stands out on a dimmed card. */
 .tl-mon-owner {
@@ -2226,8 +2230,10 @@ a.po-game:hover { background: var(--accent); color: #fff; }
 .dstat-drafter--none { font-style: italic; }
 .shift-tiers { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; flex: none; }
 .shift-arrow { font-size: 11px; }
-.shift-row--up .shift-arrow { color: var(--ok); }
-.shift-row--down .shift-arrow { color: var(--accent); }
+.shift-row--up .shift-arrow, .tl-mon-shift--up { color: var(--ok); }
+.shift-row--down .shift-arrow, .tl-mon-shift--down { color: var(--accent); }
+/* A plus is a thin glyph, so it needs more size and weight than the arrows to read as clearly. */
+.tl-mon-shift--added { top: 1px; right: 5px; font-size: 22px; font-weight: 900; color: var(--added); }
 .dstat-value { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
 
 /* Tera rows: the Tera-type symbol, its name, a proportional bar, then the value.
