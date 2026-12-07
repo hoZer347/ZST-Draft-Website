@@ -153,20 +153,9 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         await db.SaveChangesAsync(ct);
 
         // ── matches from replays ───────────────────────────────────────────
-        // Roster fingerprints: the Showdown usernames in a replay aren't our
-        // trainer names, so we identify each side by matching its brought mons
-        // (name + sprite slug) against the drafted rosters.
-        var rosters = teams.ToDictionary(t => t, _ => new HashSet<string>());
-        foreach (var row in data.Picks)
-        {
-            var mon = poolByName[ToId(row.Pokemon)];
-            var set = rosters[teamByTrainer[row.Trainer]];
-            set.Add(ToId(mon.Name));
-            if (!string.IsNullOrEmpty(mon.Sprite)) set.Add(ToId(mon.Sprite));
-        }
-
-        // Resolve a replay's mons to drafted picks by base species (mega/base
-        // share a base), and give each pick a fresh stat row to accumulate into.
+        // The Showdown usernames in a replay aren't our trainer names, so each side
+        // is identified by resolving its brought mons to drafted picks by base species
+        // (mega/base share a base), and each pick gets a fresh stat row to accumulate into.
         var picks = await db.Picks.Include(p => p.PokemonEntry).Where(p => p.DraftId == draftId).ToListAsync(ct);
         var pickByTeamBase = ReplayStatsScraper.PickMaps(picks);
         var statByPick = new Dictionary<int, PokemonStat>();
@@ -182,7 +171,7 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         var index = 0;
         foreach (var url in data.Replays)
         {
-            var m = await ImportReplayAsync(leagueId, url, rosters, pickByTeamBase, statByPick, week: index / 7 + 1, ct);
+            var m = await ImportReplayAsync(leagueId, url, teams, pickByTeamBase, statByPick, week: index / 7 + 1, ct);
             if (m) matches++; else skipped++;
             index++;
         }
@@ -194,7 +183,7 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
     }
 
     private async Task<bool> ImportReplayAsync(
-        int leagueId, string url, Dictionary<Team, HashSet<string>> rosters,
+        int leagueId, string url, IReadOnlyList<Team> teams,
         Dictionary<int, Dictionary<string, Pick>> pickByTeamBase, Dictionary<int, PokemonStat> statByPick,
         int week, CancellationToken ct)
     {
@@ -222,9 +211,9 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
             if (brought is null) return null;
             Team? best = null;
             var bestOverlap = 0;
-            foreach (var (team, ids) in rosters)
+            foreach (var team in teams)
             {
-                var overlap = brought.Count(ids.Contains);
+                var overlap = pickByTeamBase.TryGetValue(team.Id, out var map) ? ReplayStatsScraper.CountOwned(map, brought) : 0;
                 if (overlap > bestOverlap) { bestOverlap = overlap; best = team; }
             }
             return bestOverlap >= 3 ? best : null;
@@ -329,8 +318,8 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
                     if (species.Length > 0)
                     {
                         if (!brought.TryGetValue(parts[2], out var set))
-                            brought[parts[2]] = set = [];
-                        set.Add(ToId(species));
+                            brought[parts[2]] = set = new(StringComparer.OrdinalIgnoreCase);
+                        set.Add(species);
                     }
                     break;
                 case "win" when parts.Length > 2:

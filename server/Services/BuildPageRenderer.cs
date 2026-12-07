@@ -146,7 +146,7 @@ public static class BuildPageRenderer
 
     /// <summary>
     /// Parses an export into per-mon sets for the card layout. <paramref name="spriteOf"/>
-    /// maps a species id to the pool's (slug, dex) so sprites match the rest of the site.
+    /// maps a species name to the pool's (slug, dex) so sprites match the rest of the site.
     /// </summary>
     public static IReadOnlyList<MonSet> Parse(string export, Func<string, (string? Slug, int? Dex, string? Tier)> spriteOf)
     {
@@ -193,10 +193,10 @@ public static class BuildPageRenderer
             if (item is not null && FormeItems.Value.TryGetValue(ToId(item), out var f) && ToId(f.Base) == ToId(species))
             {
                 display = f.Forme;
-                r = spriteOf(ToId(f.Slug));
+                r = spriteOf(f.Slug);
                 if (r.Slug is null && r.Dex is null) r = (f.Slug, f.Num, r.Tier);
             }
-            else r = spriteOf(ToId(species));
+            else r = spriteOf(species);
             var (slug, dex, tier) = r;
             // A mega (base + stone) → Serebii's Legends Z-A mega artwork as the primary
             // sprite (the SAME image the web app and battle client use), since Showdown

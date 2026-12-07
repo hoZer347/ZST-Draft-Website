@@ -764,17 +764,31 @@ public static class ReplayStatsScraper
     }
 
     /// <summary>
-    /// Resolves a log species against a team's base-id → pick map, falling back to the
-    /// base form when a BATTLE-ONLY form (Palafin-Hero, Aegislash-Blade, Mimikyu-Busted…)
-    /// isn't itself drafted: strip the trailing form segment and retry. A drafted form
-    /// (Rotom-Wash, Deoxys-Speed) matches directly, so it never reaches the fallback.
+    /// Resolves a log species against a base-id map, falling back to the base form when
+    /// a form that shares its draft entry (Keldeo-Resolute, Palafin-Hero, Aegislash-Blade,
+    /// Mimikyu-Busted…) isn't itself drafted: strip the trailing form segment and retry.
+    /// A drafted form (Rotom-Wash, Deoxys-Speed) matches directly, so it never reaches the
+    /// fallback. <paramref name="forme"/> is the stripped segment when the fallback matched.
     /// </summary>
-    public static Pick? ResolveInMap(Dictionary<string, Pick> map, string species)
+    public static T? ResolveInMap<T>(Dictionary<string, T> map, string species, out string? forme) where T : class
     {
-        if (map.TryGetValue(BaseId(species), out var p)) return p;
+        forme = null;
+        if (map.TryGetValue(ToId(species), out var hit) || map.TryGetValue(BaseId(species), out hit))
+            return hit;
         var dash = species.LastIndexOf('-');
-        return dash > 0 && map.TryGetValue(BaseId(species[..dash]), out p) ? p : null;
+        if (dash <= 0 || !map.TryGetValue(BaseId(species[..dash]), out hit))
+            return null;
+        forme = species[(dash + 1)..];
+        return hit;
     }
+
+    public static T? ResolveInMap<T>(Dictionary<string, T> map, string species) where T : class =>
+        ResolveInMap(map, species, out _);
+
+    /// <summary>How many distinct drafted entries in <paramref name="map"/> the species resolve to,
+    /// so a mon seen under two names (team preview and its battle forme) counts once.</summary>
+    public static int CountOwned<T>(Dictionary<string, T> map, IEnumerable<string> species) where T : class =>
+        species.Select(s => ResolveInMap(map, s)).OfType<T>().Distinct().Count();
 
     /// <summary>Each team's base-id → pick map, keyed by name and sprite, so a log's
     /// "Salamence" resolves to a pick drafted as "M-Salamence". Picks need their PokemonEntry.</summary>

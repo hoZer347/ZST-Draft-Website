@@ -35,6 +35,8 @@ public record SnapMatch(
 /// </summary>
 public static class ScheduleApi
 {
+    private sealed record PoolSprite(string? Sprite, int? Dex, string Tier);
+
     public static void MapScheduleApi(this WebApplication app, string? corsPolicy = null)
     {
         var api = app.MapGroup("/api").RequireAuthorization();
@@ -99,17 +101,27 @@ public static class ScheduleApi
             // same sprites the rest of the site uses (name and slug both indexed, for forms).
             var pool = await db.Pokemon.Where(p => p.LeagueId == m.LeagueId)
                 .Select(p => new { p.Name, p.Sprite, p.DexNumber, p.Tier }).ToListAsync(ct);
-            var spriteBy = new Dictionary<string, (string?, int?, string?)>();
+            var spriteBy = new Dictionary<string, PoolSprite>();
             foreach (var p in pool)
             {
-                var v = ((string?)p.Sprite, (int?)p.DexNumber, (string?)p.Tier.ToString());
+                var v = new PoolSprite(p.Sprite, p.DexNumber, p.Tier.ToString());
                 spriteBy[BuildPageRenderer.ToId(p.Name)] = v;
                 // Indexed by name AND sprite slug id, so a mega forme is findable by its
                 // slug (e.g. "lucario-mega"), which is how the renderer resolves a mega
                 // held via its stone to the forme's own tier/sprite, not the base's.
                 if (!string.IsNullOrEmpty(p.Sprite)) spriteBy.TryAdd(BuildPageRenderer.ToId(p.Sprite), v);
             }
-            (string?, int?, string?) SpriteOf(string id) => spriteBy.TryGetValue(id, out var v) ? v : (null, null, null);
+            // A form that shares its draft entry (Keldeo-Resolute) takes that entry's tier
+            // and dex, with Showdown's own sprite id for the form.
+            (string?, int?, string?) SpriteOf(string species)
+            {
+                if (spriteBy.TryGetValue(BuildPageRenderer.ToId(species), out var v))
+                    return (v.Sprite, v.Dex, v.Tier);
+                if (ReplayStatsScraper.ResolveInMap(spriteBy, species, out var forme) is not { } shared || forme is null)
+                    return (null, null, null);
+                var baseName = species[..^(forme.Length + 1)];
+                return ($"{BuildPageRenderer.ToId(baseName)}-{BuildPageRenderer.ToId(forme)}", shared.Dex, shared.Tier);
+            }
 
             var wantHome = !string.Equals(team, "away", StringComparison.OrdinalIgnoreCase);
             var wantAway = !string.Equals(team, "home", StringComparison.OrdinalIgnoreCase);

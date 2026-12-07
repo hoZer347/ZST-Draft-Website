@@ -86,12 +86,14 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         if (parsed.Winner is null && !parsed.Tie)
             return new(false, "The replay doesn't look finished, no winner is recorded.");
 
-        // Each team's drafted roster, as a set of normalised species ids. Both the
-        // display name and the Showdown sprite slug are indexed, since either can
-        // be what toID lands on for mega/regional forms.
-        var homeIds = await RosterIdsAsync(match.HomeTeamId, ct);
-        var awayIds = await RosterIdsAsync(match.AwayTeamId, ct);
-        if (homeIds.Count == 0 || awayIds.Count == 0)
+        // Each team's drafted roster keyed by name and sprite slug, resolved the way the
+        // stats scraper credits mons: a mega shown as its base or a form that shares its
+        // draft entry (Keldeo-Resolute) counts toward the pick it belongs to.
+        var maps = ReplayStatsScraper.PickMaps(await db.Picks
+            .Include(p => p.PokemonEntry)
+            .Where(p => p.TeamId == match.HomeTeamId || p.TeamId == match.AwayTeamId)
+            .ToListAsync(ct));
+        if (!maps.TryGetValue(match.HomeTeamId, out var homeMap) || !maps.TryGetValue(match.AwayTeamId, out var awayMap))
             return new(false, "Both teams need a drafted roster before a replay can be scored.");
 
         var p1 = parsed.Brought.GetValueOrDefault("p1") ?? [];
@@ -102,10 +104,10 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         // that side's mons, so a stray battle sharing a couple of mons never passes.
         var size1 = SideSize(parsed, "p1");
         var size2 = SideSize(parsed, "p2");
-        var straightHome = p1.Count(homeIds.Contains);
-        var straightAway = p2.Count(awayIds.Contains);
-        var swappedAway = p1.Count(awayIds.Contains);
-        var swappedHome = p2.Count(homeIds.Contains);
+        var straightHome = ReplayStatsScraper.CountOwned(homeMap, p1);
+        var straightAway = ReplayStatsScraper.CountOwned(awayMap, p2);
+        var swappedAway = ReplayStatsScraper.CountOwned(awayMap, p1);
+        var swappedHome = ReplayStatsScraper.CountOwned(homeMap, p2);
         var straight = IsMajority(straightHome, size1) && IsMajority(straightAway, size2)
             ? straightHome + straightAway : 0; // p1=home
         var swapped = IsMajority(swappedAway, size1) && IsMajority(swappedHome, size2)
@@ -162,25 +164,30 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         var p2 = parsed.Brought.GetValueOrDefault("p2") ?? [];
         if (p1.Count == 0 || p2.Count == 0) return new(false, "no mons revealed");
 
-        // species id -> the team that drafted it this season. Each mon belongs to
-        // exactly one team, so a side's mons resolve to a single owner: that coach's team.
+        // species id -> the mon drafted this season. Each mon belongs to exactly one
+        // team, so a side's mons resolve to a single owner: that coach's team. Exact ids
+        // win over base ids, so a drafted mega and its drafted base stay apart.
         var drafted = await Seasons.CurrentPool(db)
             .Where(p => p.DraftedByTeamId != null)
-            .Select(p => new { p.Name, p.Sprite, TeamId = p.DraftedByTeamId!.Value })
+            .Select(p => new Drafted(p.Id, p.Name, p.Sprite, p.DraftedByTeamId!.Value))
             .ToListAsync(ct);
-        var owner = new Dictionary<string, int>();
+        var owner = new Dictionary<string, Drafted>();
         foreach (var d in drafted)
         {
-            owner[ToId(d.Name)] = d.TeamId;
-            if (!string.IsNullOrEmpty(d.Sprite)) owner[ToId(d.Sprite)] = d.TeamId;
+            owner[ToId(d.Name)] = d;
+            if (!string.IsNullOrEmpty(d.Sprite)) owner[ToId(d.Sprite)] = d;
+        }
+        foreach (var d in drafted)
+        {
+            owner.TryAdd(ReplayStatsScraper.BaseId(d.Name), d);
+            if (!string.IsNullOrEmpty(d.Sprite)) owner.TryAdd(ReplayStatsScraper.BaseId(d.Sprite), d);
         }
         owner.Remove("");
 
         int? TeamOf(HashSet<string> mons, int size)
         {
-            var tally = new Dictionary<int, int>();
-            foreach (var m in mons)
-                if (owner.TryGetValue(m, out var tid)) tally[tid] = tally.GetValueOrDefault(tid) + 1;
+            var tally = mons.Select(m => ReplayStatsScraper.ResolveInMap(owner, m)).OfType<Drafted>().Distinct()
+                .GroupBy(d => d.TeamId).ToDictionary(g => g.Key, g => g.Count());
             if (tally.Count == 0) return null;
             var best = tally.OrderByDescending(kv => kv.Value).First();
             return IsMajority(best.Value, size) ? best.Key : null;
@@ -219,22 +226,7 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
 
     private static bool IsMajority(int owned, int size) => size > 0 && owned * 2 > size;
 
-    private async Task<HashSet<string>> RosterIdsAsync(int teamId, CancellationToken ct)
-    {
-        var mons = await db.Picks
-            .Where(p => p.TeamId == teamId)
-            .Select(p => new { p.PokemonEntry.Name, p.PokemonEntry.Sprite })
-            .ToListAsync(ct);
-
-        var ids = new HashSet<string>();
-        foreach (var m in mons)
-        {
-            ids.Add(ToId(m.Name));
-            if (!string.IsNullOrEmpty(m.Sprite)) ids.Add(ToId(m.Sprite));
-        }
-        ids.Remove("");
-        return ids;
-    }
+    private sealed record Drafted(int Id, string Name, string? Sprite, int TeamId);
 
     /// <summary>How many mons each Showdown side ("p1"/"p2") lost in a stored battle log.</summary>
     public static Dictionary<string, int> FaintsBySide(string log) => ParseLog(log).Faints;
@@ -284,7 +276,8 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         string? winner = null;
         var tie = false;
 
-        HashSet<string> Side(string s) => brought.TryGetValue(s, out var set) ? set : brought[s] = [];
+        HashSet<string> Side(string s) =>
+            brought.TryGetValue(s, out var set) ? set : brought[s] = new(StringComparer.OrdinalIgnoreCase);
 
         foreach (var raw in log.Split('\n'))
         {
@@ -303,13 +296,13 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
                     break;
 
                 case "poke" when parts.Length >= 4:
-                    Side(parts[2]).Add(SpeciesId(parts[3]));
+                    Side(parts[2]).Add(Species(parts[3]));
                     pokeCount[parts[2]] = pokeCount.GetValueOrDefault(parts[2]) + 1;
                     break;
 
                 case "switch" or "drag" when parts.Length >= 4:
                     // parts[2] is "p1a: Nickname"; the side is its first two chars.
-                    Side(parts[2][..2]).Add(SpeciesId(parts[3]));
+                    Side(parts[2][..2]).Add(Species(parts[3]));
                     break;
 
                 case "faint" when parts.Length >= 3 && parts[2].Length >= 2:
@@ -340,7 +333,7 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
     }
 
     /// <summary>Species out of a "Charizard-Mega-Y, L50, M" detail string.</summary>
-    private static string SpeciesId(string detail) => ToId(detail.Split(',')[0]);
+    private static string Species(string detail) => detail.Split(',')[0].Trim();
 
     /// <summary>Showdown's toID: lowercase, alphanumerics only. "Great Tusk" -> "greattusk".</summary>
     private static string ToId(string s)
