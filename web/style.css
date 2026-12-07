@@ -547,6 +547,18 @@ main {
 .player:hover { background: var(--bg); }
 .player { cursor: pointer; }
 .player:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Your row is tinted, your next opponent's ringed, the open team's barred. */
+.player.player--me { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.player--next { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.player.active { box-shadow: inset 3px 0 0 var(--accent); }
+.player.active.player--next { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.player.active .player-name { color: var(--accent); }
+
+/* The name and its you / next opponent mark (paintRosterMarks). */
+.player-cell { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.player-mark { flex: none; font-size: 16px; line-height: 1; color: var(--accent); }
+.player-mark--me::before { content: '\2605'; }
+.player-mark--next::before { content: '\2694'; }
 
 .player-remove {
   background: none;
@@ -910,63 +922,31 @@ main {
   background: var(--bg);
   overflow-y: auto;
   padding: 20px;
+  --tm-col: 440px;
 }
 /* While the team page is open, pin the header on top of the overlay so its tabs
    (and the mobile hamburger) stay reachable, closing the page on navigation. */
 body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60; }
-/* Player switcher across the top of the team page: a scrollable row of pills. */
-.team-tabs {
-  max-width: 1000px;
-  margin: 0 auto 14px;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
-}
-.team-tab {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 6px 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.team-tab:hover { color: var(--text); border-color: var(--accent); }
-.team-tab.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, var(--card));
-}
-/* The "Next matchup" shortcut pill: an accent-tinted lead-in before the roster
-   tabs, so scouting your next opponent stands out from the plain name tabs. */
-.team-tab--next {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--card));
-  font-weight: 700;
-}
-.team-tab--next:hover { background: color-mix(in srgb, var(--accent) 20%, var(--card)); }
-.team-tab--next.active { background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
-
+/* Each column keeps its full width: the two (contiguous DRAFT-ORDER halves, see
+   renderTeam) wrap into one tower when they no longer fit side by side, and the
+   roster moves above once one column no longer fits beside it. */
+.team-page .layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+#team-roster { flex: 1 0 240px; }
 .team-body {
-  max-width: 1000px;
-  margin: 0 auto;
-  /* Two columns filled as contiguous DRAFT-ORDER halves (see renderTeam); collapses
-     to a single SABC draft-order stack on mobile below. */
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  flex: 999 1 0;
+  min-width: min(100%, var(--tm-col));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
-  align-items: start;
+  align-items: flex-start;
 }
-/* Each column stacks its own cards, so tiers stay grouped by column. */
-.tm-col { display: grid; gap: 8px; align-content: start; }
-@media (max-width: 720px) {
-  .team-body { grid-template-columns: 1fr; }
+.tm-col {
+  flex: 0 1 var(--tm-col);
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  align-content: start;
 }
 
 .tm-card {
@@ -992,7 +972,7 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   min-width: 104px;
   align-self: stretch;
 }
-.tm-battle-head { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; white-space: nowrap; }
+.tm-battle-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; white-space: nowrap; }
 /* One battle stat per row: a muted label on the left, value(s) on the right. */
 .tm-brow { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
 .tm-brow-l { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); min-width: 5.6em; }
@@ -1028,13 +1008,23 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   white-space: nowrap;
 }
 
-.tm-top { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
-.tm-sprite { width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; }
-.tm-id { min-width: 0; }
-.tm-name { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tm-types { display: flex; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
-.tm-abilities { font-size: 11px; color: var(--muted); }
-.tm-bst { text-align: center; line-height: 1; }
+/* The name runs the full width beside the sprite, the BST sits beside the types and
+   the abilities take their own line, so the card stays narrow without wrapping. */
+.tm-top {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    'sprite name name'
+    'sprite types bst'
+    'abilities abilities abilities';
+  column-gap: 10px;
+  align-items: center;
+}
+.tm-sprite { grid-area: sprite; width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; }
+.tm-name { grid-area: name; font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tm-types { grid-area: types; display: flex; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
+.tm-abilities { grid-area: abilities; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.tm-bst { grid-area: bst; text-align: center; line-height: 1; }
 .tm-bst-num { display: block; font-size: 18px; font-weight: 700; }
 .tm-bst-label { font-size: 9px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 

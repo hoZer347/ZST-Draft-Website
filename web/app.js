@@ -28,7 +28,7 @@ const el = {
   draftSettings: $('draft-settings'), setWeeks: $('set-weeks'), setTimeout: $('set-timeout'), weeksHint: $('weeks-hint'),
   devSignin: $('dev-signin'), devSigninSelect: $('dev-signin-select'),
   // team page
-  teamPage: $('team-page'), teamBody: $('team-body'), teamTabs: $('team-tabs'),
+  teamPage: $('team-page'), teamBody: $('team-body'), teamRoster: $('team-roster'), teamPlayerList: $('team-player-list'),
   // tier list
   tlSearch: $('tl-search'), tlTiers: $('tl-tiers'), tlType1: $('tl-type1'), tlType2: $('tl-type2'), tlRoles: $('tl-roles'),
   tlAvailable: $('tl-available'), tlClear: $('tl-clear'), tlCount: $('tl-count'), tlBody: $('tl-body'),
@@ -108,7 +108,7 @@ async function signedIn() {
   // Now that we've landed, hydrate the draft tab (state + roster + realtime) in the
   // background. It only fills the draft view, so it never delays the tab we're on.
   hydrateDraft();
-  // Reveal the "Next matchup" header button if you have an upcoming game.
+  // Mark your next opponent in the roster lists.
   refreshNextMatchup();
 }
 
@@ -122,7 +122,7 @@ function readActiveTab() {
 }
 
 // Which nav tab wears the active highlight. Tracked apart from showView so the team
-// overlay (opened by the Teams tab, a roster click, or the Next matchup pill) can
+// overlay (opened by the Teams tab or a roster click) can
 // light up the Teams tab while it's open, then hand the highlight back to the
 // underlying view's tab when it closes.
 let currentView = readActiveTab() || 'draft';
@@ -246,28 +246,7 @@ async function loadPlayers() {
   const canRemove = !!me?.isAdmin;
 
   list.replaceChildren(...players.map((p) => {
-    const li = document.createElement('li');
-    li.className = 'player';
-    // Clicking a player opens their team page over the draft.
-    li.tabIndex = 0;
-    const open = () => {
-      openTeam(p.discordId);
-      recordNav();
-    };
-    li.onclick = open;
-    li.onkeydown = (e) => { if (e.key === 'Enter') open(); };
-
-    const avatar = document.createElement('img');
-    avatar.className = 'player-avatar';
-    avatar.alt = '';
-    if (p.avatarUrl) avatar.src = p.avatarUrl;
-    else avatar.classList.add('player-avatar--blank');
-
-    const name = document.createElement('span');
-    name.className = 'player-name';
-    // textContent, not innerHTML, usernames come from Discord and must not
-    // be interpreted as markup.
-    name.textContent = p.username;
+    const { li, avatar, name } = coachRow(p.discordId, p.username, p.avatarUrl);
 
     // The right-hand tag reports ready status. Readied-up coaches show a green
     // "ready" from the latest draft state. Before the draft starts an admin can
@@ -303,6 +282,72 @@ async function loadPlayers() {
     }
     return li;
   }));
+  paintRosterMarks();
+}
+
+// A coach's roster row, opening their team. Every roster list (the Draft tab's and
+// the Teams tab's) builds its rows here, so they share the marks.
+function coachRow(coachId, username, avatarUrl) {
+  const li = document.createElement('li');
+  li.className = 'player';
+  li.dataset.coachId = coachId;
+  li.tabIndex = 0;
+  const open = () => {
+    openTeam(coachId);
+    recordNav();
+  };
+  li.onclick = open;
+  li.onkeydown = (e) => { if (e.key === 'Enter') open(); };
+
+  const avatar = document.createElement('img');
+  avatar.className = 'player-avatar';
+  avatar.alt = '';
+  if (avatarUrl) avatar.src = avatarUrl;
+  else avatar.classList.add('player-avatar--blank');
+
+  // textContent, not innerHTML: usernames come from Discord and must not be
+  // interpreted as markup.
+  const name = document.createElement('span');
+  name.className = 'player-name';
+  name.textContent = username;
+  const mark = document.createElement('span');
+  mark.className = 'player-mark';
+  mark.setAttribute('role', 'img');
+  mark.hidden = true;
+  const cell = document.createElement('span');
+  cell.className = 'player-cell';
+  cell.append(name, mark);
+  return { li, avatar, name: cell };
+}
+
+const ROSTER_MARK_LABELS = { [MARK_ME]: 'You', [MARK_NEXT]: 'Next opponent' };
+
+// Your id when you coach one of these teams, else null.
+function meAmong(coachIds) {
+  const me = Auth.user()?.discordId;
+  return me != null && coachIds.includes(me) ? me : null;
+}
+
+// Puts the you and next opponent marks on every roster row: you only when you
+// coach in the season.
+function paintRosterMarks() {
+  const lists = [
+    [el.playerList, meAmong((draft?.teams ?? []).map((t) => t.coachId))],
+    [el.teamPlayerList, meAmong((teamRosterTeams ?? []).map((t) => t.discordId))],
+  ];
+  for (const [list, me] of lists) {
+    for (const row of list?.querySelectorAll('.player') ?? []) {
+      const kind = rosterMark(row.dataset.coachId, { me, next: nextMatchupId });
+      const mark = row.querySelector('.player-mark');
+      row.classList.toggle('player--me', kind === MARK_ME);
+      row.classList.toggle('player--next', kind === MARK_NEXT);
+      mark.hidden = kind == null;
+      mark.className = kind ? `player-mark player-mark--${kind}` : 'player-mark';
+      const label = kind ? ROSTER_MARK_LABELS[kind] : null;
+      if (label) { mark.title = label; mark.setAttribute('aria-label', label); }
+      else { mark.removeAttribute('title'); mark.removeAttribute('aria-label'); }
+    }
+  }
 }
 
 // Admin (pre-start): ready or un-ready an account on its behalf. Lets an admin
@@ -352,71 +397,53 @@ async function removePlayer(p, li) {
 const STAT_ROWS = [['HP', 'hp'], ['Atk', 'atk'], ['Def', 'def'], ['SpA', 'spAtk'], ['SpD', 'spDef'], ['Spe', 'speed']];
 
 let teamPageId = null; // discordId of the team currently open
-// Players with a team this season, for the team-page tab bar. Cached while the
-// page is open (switching tabs reuses it) and dropped on close so a reopen picks
+// Players with a team this season, for the team page's roster. Cached while the
+// page is open (switching teams reuses it) and dropped on close so a reopen picks
 // up any roster change.
-let teamTabPlayers = null;
+let teamRosterTeams = null;
 
-// The opponent in your next unplayed game, or null. Surfaces as a "Next matchup"
-// pill at the head of the team-page tab bar, opening their team so you can scout it.
-let nextMatchupOpp = null;
+// Your next opponent's coach id, or null. Marked in every roster list
+// (paintRosterMarks).
+let nextMatchupId = null;
 
-// The row of tabs across the top of the team page: a "Next matchup" shortcut (when
-// you have an upcoming game) then one tab per player who has a team, so you can flip
-// between rosters. Highlights the one currently shown.
-async function renderTeamTabs(activeId) {
-  const bar = el.teamTabs;
-  if (!bar) return;
-  if (!teamTabPlayers) {
-    try {
-      const res = await Auth.authFetch('/api/players');
-      teamTabPlayers = res.ok ? (await res.json()).filter((p) => p.hasTeam) : [];
-    } catch { teamTabPlayers = []; }
-  }
-  const tabs = [];
-  // Quick-jump to your next opponent's team, when you have one.
-  if (nextMatchupOpp) {
-    const nb = document.createElement('button');
-    nb.type = 'button';
-    nb.className = 'team-tab team-tab--next' + (nextMatchupOpp.coachId === activeId ? ' active' : '');
-    nb.textContent = '⚔ Next matchup';
-    nb.title = `Scout ${nextMatchupOpp.name}'s team (${nextMatchupOpp.when})`;
-    nb.onclick = () => {
-      openTeam(nextMatchupOpp.coachId);
-      recordNav();
-    };
-    tabs.push(nb);
-  }
-  for (const p of teamTabPlayers) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'team-tab' + (p.discordId === activeId ? ' active' : '');
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-selected', p.discordId === activeId ? 'true' : 'false');
-    b.textContent = p.username;
-    b.onclick = () => {
-      openTeam(p.discordId);
-      recordNav();
-    };
-    tabs.push(b);
-  }
-  bar.replaceChildren(...tabs);
-  bar.hidden = tabs.length === 0;
+async function loadTeamRoster() {
+  if (teamRosterTeams) return teamRosterTeams;
+  let teams = [];
+  try {
+    const res = await Auth.authFetch('/api/players');
+    if (res.ok) teams = (await res.json()).filter((p) => p.hasTeam);
+  } catch { /* an empty roster */ }
+  teamRosterTeams = teams;
+  return teams;
+}
+
+// The roster beside the team page: one row per player with a team, the one shown
+// highlighted.
+async function renderTeamRoster(activeId) {
+  const list = el.teamPlayerList;
+  if (!list) return;
+  const teams = await loadTeamRoster();
+  if (el.teamPage.hidden) return;
+  list.replaceChildren(...teams.map((t) => {
+    const { li, avatar, name } = coachRow(t.discordId, t.username, t.avatarUrl);
+    const active = t.discordId === activeId;
+    li.classList.toggle('active', active);
+    if (active) li.setAttribute('aria-current', 'true');
+    li.append(avatar, name);
+    return li;
+  }));
+  el.teamRoster.hidden = teams.length === 0;
+  paintRosterMarks();
+  list.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // The Teams tab opens your own roster. A visitor has none, so it opens the first
-// team in the league instead and the tab bar takes them anywhere from there.
+// team in the league instead and the roster takes them anywhere from there.
 async function openTeamsTab() {
   const u = Auth.user();
   if (u?.discordId) { openTeam(u.discordId); return; }
 
-  if (!teamTabPlayers) {
-    try {
-      const res = await Auth.authFetch('/api/players');
-      teamTabPlayers = res.ok ? (await res.json()).filter((p) => p.hasTeam) : [];
-    } catch { teamTabPlayers = []; }
-  }
-  const first = teamTabPlayers[0];
+  const first = (await loadTeamRoster())[0];
   if (first) { openTeam(first.discordId); return; }
 
   // Nobody has a roster yet. Say so, rather than letting the click do nothing.
@@ -426,11 +453,11 @@ async function openTeamsTab() {
   document.body.classList.add('team-open');
   setActiveTab('teams');
   syncHeaderHeight();
-  renderTeamTabs(null);
+  renderTeamRoster(null);
 }
 
 async function refreshNextMatchup() {
-  nextMatchupOpp = null;
+  nextMatchupId = null;
   if (leagueId != null) {
     let data = scheduleData;
     if (!data) {
@@ -439,20 +466,9 @@ async function refreshNextMatchup() {
         if (res.ok) data = await res.json();
       } catch { /* leave it unset */ }
     }
-    if (data && data.myTeamId != null && Array.isArray(data.matches)) {
-      // Earliest unplayed game that involves you.
-      const next = data.matches
-        .filter((m) => m.mine && !m.played)
-        .sort((a, b) => (a.week - b.week) || (a.id - b.id))[0];
-      if (next) {
-        const oppId = next.homeTeamId === data.myTeamId ? next.awayTeamId : next.homeTeamId;
-        const opp = (data.teams || []).find((t) => t.id === oppId);
-        if (opp) nextMatchupOpp = { coachId: opp.coachId, name: opp.coachName || opp.name, when: next.round ?? `Week ${next.week}` };
-      }
-    }
+    nextMatchupId = nextOpponentId(data);
   }
-  // The pill lives in the team-page tab bar, so repaint it if that page is open.
-  if (teamPageId != null) renderTeamTabs(teamPageId);
+  paintRosterMarks();
 }
 
 async function openTeam(discordId) {
@@ -464,7 +480,7 @@ async function openTeam(discordId) {
   document.body.classList.add('team-open');
   setActiveTab('teams'); // the Teams tab wears the highlight while a team is open
   syncHeaderHeight();
-  renderTeamTabs(discordId); // fire-and-forget: the roster tabs load alongside the team
+  renderTeamRoster(discordId); // fire-and-forget: the roster loads alongside the team
   try {
     const res = await Auth.authFetch(`/api/players/${encodeURIComponent(discordId)}/team`);
     if (!res.ok) throw new Error(`Failed (${res.status})`);
@@ -480,8 +496,9 @@ function closeTeam() {
   setActiveTab(currentView); // hand the highlight back to the view underneath
   el.teamPage.hidden = true;
   el.teamBody.replaceChildren();
-  if (el.teamTabs) { el.teamTabs.replaceChildren(); el.teamTabs.hidden = true; }
-  teamTabPlayers = null; // refetch on next open so a roster change shows up
+  el.teamPlayerList.replaceChildren();
+  el.teamRoster.hidden = true;
+  teamRosterTeams = null; // refetch on next open so a roster change shows up
   teamPageId = null;
 }
 
@@ -505,10 +522,10 @@ function renderTeam(data) {
 
   // Blocks read in DRAFT ORDER: by tier (S, A, B, C) then the order each was
   // picked. The server already sorts the mons this way, but sort defensively so the
-  // order never depends on payload quirks. On mobile the team body collapses to one
-  // column (see .team-body), giving a single SABC draft-order stack. On desktop it's
-  // two columns filled as contiguous halves, so each column still reads in order and
-  // the two together continue the same run.
+  // order never depends on payload quirks. The two columns are filled as contiguous
+  // halves, so each reads in order and the two together continue the same run; when
+  // they no longer fit side by side the second wraps under the first (see .tm-col),
+  // giving a single SABC draft-order stack.
   const tierRank = { S: 0, A: 1, B: 2, C: 3 };
   const sorted = all.sort((a, b) =>
     (tierRank[a.tier] ?? 9) - (tierRank[b.tier] ?? 9) || (a.pickNumber ?? 0) - (b.pickNumber ?? 0));
@@ -538,9 +555,6 @@ function monCard(m) {
   img.loading = 'lazy';
   applySprite(img, m);
 
-  const id = document.createElement('div');
-  id.className = 'tm-id';
-
   const name = document.createElement('div');
   name.className = 'tm-name';
   name.textContent = m.name;
@@ -559,11 +573,14 @@ function monCard(m) {
   // C-tier mons were drafted with a Tera type, show it on the team page as the
   // same round type-symbol icon the pick feed uses.
   if (m.teraType) name.append(' ', teraIcon(m.teraType));
+  const battle = m.stats && m.stats.gp > 0 ? battlePanel(m.stats) : null;
+  // The reroll mark heads the battle panel when there is one, keeping the name row short.
   if (m.wasReroll || m.replaced) {
     const reroll = document.createElement('span');
     reroll.className = 'auto';
     reroll.textContent = m.replaced ? 'rerolled out' : 'reroll';
-    name.append(' ', reroll);
+    if (battle) battle.querySelector('.tm-battle-head').append(reroll);
+    else name.append(' ', reroll);
   }
 
   const types = document.createElement('div');
@@ -580,8 +597,6 @@ function monCard(m) {
   abils.className = 'tm-abilities';
   abils.textContent = [m.ability1, m.ability2, m.hiddenAbility].filter(Boolean).join(' · ');
 
-  id.append(name, types, abils);
-
   const bst = document.createElement('div');
   bst.className = 'tm-bst';
   const bstNum = document.createElement('span');
@@ -592,7 +607,7 @@ function monCard(m) {
   bstLabel.textContent = 'BST';
   bst.append(bstNum, bstLabel);
 
-  top.append(img, id, bst);
+  top.append(img, name, types, bst, abils);
 
   const stats = document.createElement('div');
   stats.className = 'tm-stats';
@@ -622,7 +637,7 @@ function monCard(m) {
 
   card.append(main);
   // Battle stats scraped from the season's replays, down the right side.
-  if (m.stats && m.stats.gp > 0) card.append(battlePanel(m.stats));
+  if (battle) card.append(battle);
   return card;
 }
 
@@ -634,7 +649,7 @@ function battlePanel(s) {
 
   const head = document.createElement('div');
   head.className = 'tm-battle-head';
-  head.textContent = `${s.gp} ${s.gp === 1 ? 'game' : 'games'}`;
+  head.append(`${s.gp} ${s.gp === 1 ? 'game' : 'games'}`);
   b.append(head);
 
   const row = (label, ...parts) => {
@@ -826,6 +841,7 @@ function render(s) {
   // Which team is mine is decided by the server (teams are created at Start),
   // never config or the cached session.
   myTeamId = s.myTeamId ?? null;
+  paintRosterMarks();
 
   const mine = myTeamId != null && s.onClockTeamId === myTeamId;
 
@@ -1283,8 +1299,8 @@ async function connect() {
   // been opened (scheduleData is set on first view) so results land live.
   conn.on('scheduleChanged', () => {
     // Your next unplayed game may have changed (a result landed, or the schedule was
-    // regenerated). When the schedule is open, ensureSchedule reloads it and updates
-    // the header button at its end; otherwise refresh the button on its own.
+    // regenerated). When the schedule is open, ensureSchedule reloads it and repaints
+    // the roster marks at its end; otherwise repaint them on their own.
     if (scheduleData) ensureSchedule();
     else refreshNextMatchup();
     // A scored match changes standings + stat leaders. Drop the cache; refresh
@@ -1539,7 +1555,7 @@ async function ensureSchedule() {
   }
   renderSchedule();
   if (playoffsData) renderPlayoffs();
-  refreshNextMatchup(); // fresh schedule → keep the header "Next matchup" button current
+  refreshNextMatchup(); // a fresh schedule may change your next opponent
 }
 
 const muted = (text) => Object.assign(document.createElement('p'), { className: 'muted', textContent: text });
