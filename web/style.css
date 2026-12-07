@@ -611,6 +611,18 @@ main {
 .player:hover { background: var(--bg); }
 .player { cursor: pointer; }
 .player:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Your row is tinted, your next opponent's ringed, the open team's barred. */
+.player.player--me { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.player--next { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.player.active { box-shadow: inset 3px 0 0 var(--accent); }
+.player.active.player--next { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.player.active .player-name { color: var(--accent); }
+
+/* The name and its you / next opponent mark (paintRosterMarks). */
+.player-cell { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.player-mark { flex: none; font-size: 16px; line-height: 1; color: var(--accent); }
+.player-mark--me::before { content: '\2605'; }
+.player-mark--next::before { content: '\2694'; }
 
 .player-remove {
   background: none;
@@ -982,44 +994,8 @@ main {
 /* While the team page is open, pin the header on top of the overlay so its tabs
    (and the mobile hamburger) stay reachable, closing the page on navigation. */
 body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60; }
-/* Player switcher across the top of the team page: a scrollable row of pills. */
-.team-tabs {
-  max-width: 1000px;
-  margin: 0 auto 14px;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
-}
-.team-tab {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 6px 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.team-tab:hover { color: var(--text); border-color: var(--accent); }
-.team-tab.active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, var(--card));
-}
-/* The "Next matchup" shortcut pill: an accent-tinted lead-in before the roster
-   tabs, so scouting your next opponent stands out from the plain name tabs. */
-.team-tab--next {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--card));
-  font-weight: 700;
-}
-.team-tab--next:hover { background: color-mix(in srgb, var(--accent) 20%, var(--card)); }
-.team-tab--next.active { background: color-mix(in srgb, var(--accent) 24%, var(--card)); }
+/* With no roster beside it, the team body takes the whole row. */
+#team-roster[hidden] + .team-body { grid-column: 1 / -1; }
 
 .team-body {
   max-width: 1000px;
