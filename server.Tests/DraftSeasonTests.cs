@@ -110,6 +110,20 @@ public sealed class DraftSeasonTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_seasons_coach_list_carries_each_coachs_avatar()
+    {
+        var client = await _factory.SignedInAsAsync(Me);
+
+        var coaches = await client.GetFromJsonAsync<JsonElement>($"/api/teams?season={_pastLeagueId}");
+
+        Assert.Equal(
+            [(Me, null), (OldCoach, OldAvatar)],
+            coaches.EnumerateArray()
+                .Select(c => (c.GetProperty("discordId").GetString(), c.GetProperty("avatarUrl").GetString()))
+                .OrderBy(c => c.Item1, StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task The_current_seasons_draft_is_current_and_open_to_ready_up()
     {
         var state = await DraftAsync(_currentDraftId);

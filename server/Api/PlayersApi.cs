@@ -15,7 +15,7 @@ namespace DraftLeague.Web.Api;
 /// </summary>
 public static class PlayersApi
 {
-    public record PlayerDto(string DiscordId, string Username, string? AvatarUrl, bool IsAdmin, string Source, bool HasTeam);
+    public record PlayerDto(string DiscordId, string Username, string? AvatarUrl, bool IsAdmin, string Source);
 
     public static void MapPlayersApi(this WebApplication app, string? corsPolicy = null)
     {
@@ -43,15 +43,12 @@ public static class PlayersApi
                     u.IsAdmin,
                     // Inlined rather than a helper call so EF can translate it.
                     Source = u.DiscordId.StartsWith("coach-") ? "dummy" : "discord",
-                    // Whether this player coaches a team in the current season, so the
-                    // Teams page can offer a tab only for players who actually have one.
-                    HasTeam = db.Teams.Any(t => t.CoachId == u.DiscordId && t.LeagueId == Seasons.IdsNewestFirst(db).First()),
                 })
                 .ToListAsync(ct);
 
             return Results.Ok(players
                 .Select(u => new PlayerDto(
-                    u.DiscordId, u.Username, AuthApi.AvatarUrl(u.DiscordId, u.AvatarHash), u.IsAdmin, u.Source, u.HasTeam))
+                    u.DiscordId, u.Username, AuthApi.AvatarUrl(u.DiscordId, u.AvatarHash), u.IsAdmin, u.Source))
                 .OrderByDescending(p => p.Source == "discord")
                 .ThenBy(p => p.Username, StringComparer.OrdinalIgnoreCase));
         });
@@ -168,7 +165,7 @@ public static class PlayersApi
             });
         });
 
-        // A season's coaches, for the Teams page tabs. Past seasons' coaches may have
+        // A season's coaches, for the Teams page roster. Past seasons' coaches may have
         // no User row, so the names come from the teams. `season` as above.
         var seasonTeams = app.MapGet("/api/teams", async (string? season, AppDbContext db, CancellationToken ct) =>
         {
@@ -177,9 +174,12 @@ public static class PlayersApi
                 return Results.NotFound();
             var teams = await db.Teams
                 .Where(t => t.LeagueId == leagueId)
-                .Select(t => new { discordId = t.CoachId, username = t.CoachName })
+                .Select(t => new { t.CoachId, t.CoachName })
                 .ToListAsync(ct);
-            return Results.Ok(teams.OrderBy(t => t.username, StringComparer.OrdinalIgnoreCase));
+            var avatars = await ScheduleApi.CoachAvatarsAsync(db, teams.Select(t => t.CoachId), ct);
+            return Results.Ok(teams
+                .OrderBy(t => t.CoachName, StringComparer.OrdinalIgnoreCase)
+                .Select(t => new { discordId = t.CoachId, username = t.CoachName, avatarUrl = avatars[t.CoachId] }));
         }).RequireAuthorization();
         if (corsPolicy is not null) seasonTeams.RequireCors(corsPolicy);
 
