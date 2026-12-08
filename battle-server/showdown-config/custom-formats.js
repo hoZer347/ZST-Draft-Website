@@ -29,6 +29,7 @@ function toId(s) {
   return ('' + (s == null ? '' : s)).toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+const ZST_SEASON_4_NAME = "[Gen 9 Champions] NatDex ZST Season 4";
 const RANDOM_ZST_NAME = "[Gen 9 Champions] NatDex Random ZST";
 
 // A forme a mon flips into IN BATTLE by carrying a signature move: Keldeo-Resolute
@@ -146,33 +147,111 @@ function formeGrantedByItem(dex, item, holder) {
 // Blocking GET of JSON from the .NET league server, at the point of team validation.
 // Team validation in Showdown is SYNCHRONOUS (the worker does
 // `problems = validateTeam(...)` with no await), so we can't use async fetch here;
-// spawnSync a throwaway node that does the fetch and prints a JSON envelope.
-function fetchJsonSync(url) {
+// spawnSync a throwaway node that does the fetch and prints a JSON envelope per url.
+const FETCH_TIMEOUT_MS = 6000;
+const FETCH_MAX_BUFFER = 4 * 1024 * 1024;
+
+// One spawn fetching every url, the parsed bodies in url order.
+function fetchJsonsSync(urls) {
   const { spawnSync } = require('child_process');
   const script =
-    "fetch(process.env.U).then(async r=>{const t=await r.text();process.stdout.write(JSON.stringify({s:r.status,b:t}));})" +
-    ".catch(e=>{process.stdout.write(JSON.stringify({s:0,b:String(e&&e.message||e)}));});";
+    "Promise.all(JSON.parse(process.env.U).map(u=>fetch(u).then(async r=>({s:r.status,b:await r.text()}))" +
+    ".catch(e=>({s:0,b:String(e&&e.message||e)})))).then(o=>process.stdout.write(JSON.stringify(o)));";
   const res = spawnSync(process.execPath, ['-e', script],
-    { env: Object.assign({}, process.env, { U: url }), timeout: 6000, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+    { env: Object.assign({}, process.env, { U: JSON.stringify(urls) }), timeout: FETCH_TIMEOUT_MS, encoding: 'utf8', maxBuffer: FETCH_MAX_BUFFER });
   if (res.error) throw res.error;
   const out = String(res.stdout || '');
-  let env;
-  try { env = JSON.parse(out); }
-  catch { throw new Error(`fetch of ${url} produced no response`); }
-  if (env.s !== 200) throw new Error(`fetch of ${url} returned HTTP ${env.s}`);
-  try { return JSON.parse(env.b); }
-  catch { throw new Error(`fetch of ${url} was not JSON`); }
+  let envelopes;
+  try { envelopes = JSON.parse(out); }
+  catch { throw new Error(`fetch of ${urls[0]} produced no response`); }
+  return envelopes.map((env, i) => {
+    if (env.s !== 200) throw new Error(`fetch of ${urls[i]} returned HTTP ${env.s}`);
+    try { return JSON.parse(env.b); }
+    catch { throw new Error(`fetch of ${urls[i]} was not JSON`); }
+  });
+}
+
+function fetchJsonSync(url) {
+  return fetchJsonsSync([url])[0];
+}
+
+function rosterUrl(userid) {
+  const base = (process.env.DRAFT_ROSTER_URL || 'http://localhost:5211/api/showdown/roster').replace(/\/+$/, '');
+  return base + '/' + encodeURIComponent(userid);
+}
+
+function fetchBansUrl() {
+  return process.env.DRAFT_BANS_URL || 'http://localhost:5211/api/showdown/bans';
 }
 
 // A coach's drafted roster, { found, mons: [{ slug, tier, tera, name }] }.
 function fetchRosterSync(userid) {
-  const base = (process.env.DRAFT_ROSTER_URL || 'http://localhost:5211/api/showdown/roster').replace(/\/+$/, '');
-  return fetchJsonSync(base + '/' + encodeURIComponent(userid));
+  return fetchJsonSync(rosterUrl(userid));
 }
 
 // Every mon any coach drafted this season, { mons: [{ slug, tier, tera, name }] }.
 function fetchSeasonRosterSync() {
   return fetchJsonSync(process.env.DRAFT_SEASON_ROSTER_URL || 'http://localhost:5211/api/showdown/season-roster');
+}
+
+// ── League move / item bans ──────────────────────────────────────────────────
+//
+// Two of the format's clauses ban by a hook (onValidateSet), which a `+move:` / `+item:`
+// repeal cannot lift. To let the league toggle those entries too, each is expanded into
+// the explicit `-move:` / `-item:` rules it stands for on a CLONE of the rule table
+// (the format's own table is cached on the format object: never mutate it).
+const CLAUSE_BANS = [
+  { rule: 'ohkoclause', kind: 'move', name: 'OHKO Clause', test: (m) => !!m.ohko },
+  { rule: 'zmoveclause', kind: 'item', name: 'Z-Move Clause', test: (i) => !!i.zMove },
+];
+const LEAGUE_BANS_SOURCE = 'League bans';
+
+function cloneRuleTable(ruleTable) {
+  const clone = new ruleTable.constructor();
+  for (const [key, value] of ruleTable) clone.set(key, value);
+  for (const key of Object.keys(ruleTable)) {
+    const value = ruleTable[key];
+    if (Array.isArray(value)) clone[key] = value.slice();
+    else if (value instanceof Map) clone[key] = new Map(value);
+    else clone[key] = value;
+  }
+  return clone;
+}
+
+function dexEntries(dex, kind) {
+  return kind === 'move' ? dex.moves.all() : dex.items.all();
+}
+
+function explicitRuleTable(ruleTable, dex) {
+  const clone = cloneRuleTable(ruleTable);
+  for (const clause of CLAUSE_BANS) {
+    if (!clone.has(clause.rule)) continue;
+    clone.delete(clause.rule);
+    for (const entry of dexEntries(dex, clause.kind)) {
+      if (!entry.exists || !clause.test(entry)) continue;
+      if (clone.has(`+${clause.kind}:${entry.id}`)) continue;
+      clone.set(`-${clause.kind}:${entry.id}`, clause.name);
+    }
+  }
+  return clone;
+}
+
+function applyLeagueBans(ruleTable, dex, bans) {
+  const clone = explicitRuleTable(ruleTable, dex);
+  const banned = (bans && bans.banned) || {};
+  const unbanned = (bans && bans.unbanned) || {};
+  for (const kind of ['move', 'item']) {
+    const list = kind + 's';
+    for (const id of banned[list] || []) {
+      clone.delete(`+${kind}:${id}`);
+      clone.set(`-${kind}:${id}`, LEAGUE_BANS_SOURCE);
+    }
+    for (const id of unbanned[list] || []) {
+      clone.delete(`-${kind}:${id}`);
+      clone.set(`+${kind}:${id}`, '');
+    }
+  }
+  return clone;
 }
 
 // The roster rules, factored out of validateTeam so they're unit-testable with a
@@ -498,7 +577,7 @@ exports.Formats = [
     column: 2,
   },
   {
-    name: "[Gen 9 Champions] NatDex ZST Season 4",
+    name: ZST_SEASON_4_NAME,
     desc: "Champions National Dex Doubles draft league. Megas legal (base form + stone), 66 Stat Points per mon. Custom bans and clauses below.",
     // Pokemon Champions (Regulation M-B). Megas are native here, so the league no
     // longer needs a custom mega merge, and the mod brings the Champions mechanics
@@ -516,27 +595,36 @@ exports.Formats = [
     // the TeamValidator (it has .dex and .baseValidateTeam); options.user is the
     // logged-in Showdown id, passed on the challenge / search path (ladders.js).
     validateTeam(team, options) {
+      const userid = toId(options && options.user);
+      // The league's move / item bans (and the roster, in the same spawn) are fetched
+      // BEFORE any validation, and an unreachable server fails closed: without them the
+      // team would be judged against the wrong bans.
+      let bans;
+      let roster = null;
+      try {
+        const urls = userid ? [fetchBansUrl(), rosterUrl(userid)] : [fetchBansUrl()];
+        [bans, roster] = fetchJsonsSync(urls);
+      } catch (e) {
+        return [`Couldn't reach the league server to check the league's bans (${e.message}). Try again in a moment.`];
+      }
       // Revert mega/etc. formes (Floette-Mega @ stone) to base + stone FIRST, so the
       // base validation below sees a legal team and the mon mega-evolves in battle.
       revertBattleFormes(team, this.dex);
       // Champions strips teraType during validation; snapshot it before, restore after
       // (see restoreTeraTypes), so the C-tier tera rule below still has one to check.
       const declaredTera = (team || []).map((set) => set && set.teraType);
-      const problems = this.baseValidateTeam(team, options) || [];
+      const original = this.ruleTable;
+      let problems;
+      this.ruleTable = applyLeagueBans(original, this.dex, bans);
+      try { problems = this.baseValidateTeam(team, options) || []; }
+      finally { this.ruleTable = original; }
       for (const p of restoreTeraTypes(team, declaredTera, this.dex)) problems.push(p);
 
-      const userid = toId(options && options.user);
       if (!userid) {
         problems.push(`This format only allows your own drafted team, but the server couldn't tell who you are. Reconnect with your league Showdown name.`);
         return problems;
       }
 
-      let roster;
-      try { roster = fetchRosterSync(userid); }
-      catch (e) {
-        problems.push(`Couldn't reach the league server to verify your drafted team (${e.message}). Try again in a moment.`);
-        return problems;
-      }
       if (!roster || !roster.found) {
         problems.push(`No drafted team is registered to the Showdown name "${(options && options.user) || userid}". Log in to Showdown with your league (Discord) username, then reload.`);
         return problems;
@@ -671,3 +759,9 @@ exports.toId = toId;
 exports.RANDOM_ZST_NAME = RANDOM_ZST_NAME;
 exports.formeGrantedByItem = formeGrantedByItem;
 exports.fetchJsonSync = fetchJsonSync;
+exports.fetchJsonsSync = fetchJsonsSync;
+exports.fetchBansUrl = fetchBansUrl;
+exports.CLAUSE_BANS = CLAUSE_BANS;
+exports.explicitRuleTable = explicitRuleTable;
+exports.applyLeagueBans = applyLeagueBans;
+exports.ZST_SEASON_4_NAME = ZST_SEASON_4_NAME;

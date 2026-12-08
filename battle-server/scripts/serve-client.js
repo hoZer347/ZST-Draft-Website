@@ -22,10 +22,11 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { rewriteCdnAssets } = require('../lib/client-shell');
-const { startTierSync } = require('../lib/tier-sync');
+const { BANS_FILE, startTierSync } = require('../lib/tier-sync');
 const { patchMainMenu } = require('../lib/client-format-default');
 const { ORIGIN_TOOLTIP } = require('../lib/client-origin-tooltip');
 const { requiredMovesFrom } = require('../lib/roster-teambuilder');
+const { moveAliasesFrom, expandBans, leagueBansScript } = require('../lib/client-league-bans');
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
 const MAINMENU_FILE = path.join(ROOT, 'js', 'oldclient', 'client-mainmenu.js');
@@ -74,6 +75,8 @@ const SEED_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'seed-teams.j
 // Inlined into the page so the browser and the Node tests share the exact roster ->
 // buildable-species mapping (see ROSTER_RESTRICT below and test/roster-teambuilder.test.js).
 const ROSTER_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'roster-teambuilder.js'), 'utf8');
+const LEAGUE_BANS_FILE = process.env.LEAGUE_BANS_FILE || BANS_FILE;
+const MOVE_ALIASES = moveAliasesFrom(require(path.join(ROOT, 'data', 'moves.js')).BattleMovedex);
 const REQUIRED_MOVES = requiredMovesFrom(require(path.join(ROOT, 'data', 'pokedex.js')).BattlePokedex);
 // Same deal for the C-tier Tera lock (see AUTO_TERA below and test/roster-tera.test.js).
 const TERA_LIB = fs.readFileSync(path.join(__dirname, '..', 'lib', 'roster-tera.js'), 'utf8');
@@ -536,7 +539,7 @@ function load(file) {
     // comment, so a naive `<script` match would bury CAPTURE_HEAD in a block
     // modern browsers never run. The first external script is the earliest real
     // client JS, so running just before it still beats the query-string strip.
-    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + megaSpriteFix() + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + FOCUS_TEAMBUILDER + '\n' + ORIGIN_TOOLTIP + '\n';
+    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + megaSpriteFix() + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + FOCUS_TEAMBUILDER + '\n' + ORIGIN_TOOLTIP + '\n' + leagueBans() + '\n';
     // Cache-bust our LOCAL patched data files by their mtime. Their ?v= in the shell
     // is a hardcoded constant that never moves when patch-client-tiers.js rewrites the
     // file, so browsers (and Cloudflare) would serve the stale bytes forever. Stamping
@@ -569,9 +572,17 @@ function load(file) {
   return entry;
 }
 
+// The league's move and item bans synced from the site; nothing is injected until the
+// first sync has written the file.
+function leagueBans() {
+  let bans;
+  try { bans = JSON.parse(fs.readFileSync(LEAGUE_BANS_FILE, 'utf8')); } catch { return ''; }
+  return leagueBansScript(expandBans(bans, MOVE_ALIASES));
+}
+
 // Keeps the teambuilder's league tiers in step with the site (lib/tier-sync.js).
 // TIER_SYNC=off skips it, for a test that must not touch the shared client.
-const tierSync = process.env.TIER_SYNC === 'off' ? null : startTierSync({ apiBase: API_BASE });
+const tierSync = process.env.TIER_SYNC === 'off' ? null : startTierSync({ apiBase: API_BASE, bansFile: LEAGUE_BANS_FILE });
 
 http.createServer((req, res) => {
   let url = decodeURIComponent((req.url || '/').split('?')[0]);

@@ -6,10 +6,11 @@ const os = require('os');
 const path = require('path');
 const { test } = require('node:test');
 
-const { TIERS_PATH, readTiers, formatTiers, syncTiers, startTierSync } = require('../lib/tier-sync');
+const { TIERS_PATH, BANS_PATH, readTiers, formatTiers, syncTiers, syncBans, startTierSync } = require('../lib/tier-sync');
 
 const API = 'http://site.test';
 const SITE = { zeraoramega: 'A', golisopodmega: 'S', magearnamega: 'X', garchompmegaz: 'A', rattata: 'Z' };
+const BANS = { banned: { moves: ['swagger'], items: ['brightpowder'] }, unbanned: { moves: [], items: ['firegem'] } };
 
 const site = (body, ok = true) => {
   const calls = [];
@@ -28,7 +29,7 @@ function tempFiles(patched = true) {
   const dir = tempDir();
   const tablesFile = path.join(dir, 'teambuilder-tables.js');
   fs.writeFileSync(tablesFile, patched ? 'headers "Banned (X)"' : 'freshly built, no league tiers');
-  return { file: path.join(dir, 'tiers.json'), tablesFile };
+  return { file: path.join(dir, 'tiers.json'), bansFile: path.join(dir, 'bans.json'), tablesFile };
 }
 
 test('readTiers sorts the site\'s tiers by id and counts them', () => {
@@ -71,9 +72,9 @@ test('syncTiers keeps the last tiers when the site fails or has none', async () 
 });
 
 test('startTierSync patches the client when the tiers change, and not when nothing changed', async () => {
-  const { file, tablesFile } = tempFiles();
+  const { file, bansFile, tablesFile } = tempFiles();
   let patches = 0;
-  const opts = { apiBase: API, fetchImpl: site(SITE), file, tablesFile, patch: async () => { patches++; }, log: () => {} };
+  const opts = { apiBase: API, fetchImpl: site(SITE), file, bansFile, tablesFile, patch: async () => { patches++; }, log: () => {} };
 
   const first = startTierSync(opts);
   await first.done;
@@ -87,23 +88,24 @@ test('startTierSync patches the client when the tiers change, and not when nothi
 });
 
 test('startTierSync re-patches tables a client rebuild left unpatched', async () => {
-  const { file, tablesFile } = tempFiles(false);
+  const { file, bansFile, tablesFile } = tempFiles(false);
   fs.writeFileSync(file, formatTiers(readTiers(SITE).tiers));
   let patches = 0;
-  const run = startTierSync({ apiBase: API, fetchImpl: site(SITE), file, tablesFile, patch: async () => { patches++; }, log: () => {} });
+  const run = startTierSync({ apiBase: API, fetchImpl: site(SITE), file, bansFile, tablesFile, patch: async () => { patches++; }, log: () => {} });
   await run.done;
   run.stop();
   assert.strictEqual(patches, 1);
 });
 
 test('startTierSync logs a failed sync and does not patch', async () => {
-  const { file, tablesFile } = tempFiles(false);
+  const { file, bansFile, tablesFile } = tempFiles(false);
   const logs = [];
   let patches = 0;
   const run = startTierSync({
     apiBase: API,
     fetchImpl: site(SITE, false),
     file,
+    bansFile,
     tablesFile,
     patch: async () => { patches++; },
     log: (m) => logs.push(m),
@@ -115,10 +117,10 @@ test('startTierSync logs a failed sync and does not patch', async () => {
 });
 
 test('refresh picks up an edit made on the site at once', async () => {
-  const { file, tablesFile } = tempFiles();
+  const { file, bansFile, tablesFile } = tempFiles();
   const body = { ...SITE };
   let patches = 0;
-  const run = startTierSync({ apiBase: API, fetchImpl: site(body), file, tablesFile, patch: async () => { patches++; }, log: () => {} });
+  const run = startTierSync({ apiBase: API, fetchImpl: site(body), file, bansFile, tablesFile, patch: async () => { patches++; }, log: () => {} });
   await run.done;
 
   body.rattata = 'C';
@@ -129,18 +131,19 @@ test('refresh picks up an edit made on the site at once', async () => {
 });
 
 test('a refresh during a sync runs one more sync after it, so a mid-sync edit is not lost', async () => {
-  const { file, tablesFile } = tempFiles();
+  const { file, bansFile, tablesFile } = tempFiles();
   const body = { ...SITE };
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   let fetches = 0;
-  const fetchImpl = async () => {
+  const fetchImpl = async (url) => {
+    if (url.endsWith(BANS_PATH)) return { ok: true, status: 200, json: async () => BANS };
     fetches++;
     const snapshot = { ...body };
     if (fetches === 1) await gate;
     return { ok: true, status: 200, json: async () => snapshot };
   };
-  const run = startTierSync({ apiBase: API, fetchImpl, file, tablesFile, patch: async () => {}, log: () => {} });
+  const run = startTierSync({ apiBase: API, fetchImpl, file, bansFile, tablesFile, patch: async () => {}, log: () => {} });
 
   body.rattata = 'C';
   run.refresh();
@@ -150,4 +153,75 @@ test('a refresh during a sync runs one more sync after it, so a mid-sync edit is
   run.stop();
   assert.strictEqual(fetches, 2);
   assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rattata, 'C');
+});
+
+const bySite = (routes) => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    const body = routes[url.slice(API.length)];
+    return { ok: body !== undefined, status: body !== undefined ? 200 : 503, json: async () => body };
+  };
+  return Object.assign(fetchImpl, { calls });
+};
+
+test('syncBans reads the site\'s bans endpoint and writes the file only when it changed', async () => {
+  const file = path.join(tempDir(), 'data', 'bans.json');
+  const fetchImpl = site(BANS);
+  assert.strictEqual((await syncBans({ apiBase: API, fetchImpl, file })).changed, true);
+  assert.deepStrictEqual(fetchImpl.calls, [`${API}${BANS_PATH}`]);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), BANS);
+  assert.strictEqual((await syncBans({ apiBase: API, fetchImpl, file })).changed, false);
+});
+
+test('syncBans keeps the last bans when the site fails or answers without every list', async () => {
+  const file = path.join(tempDir(), 'bans.json');
+  fs.writeFileSync(file, 'old');
+  await assert.rejects(syncBans({ apiBase: API, fetchImpl: site(BANS, false), file }), /HTTP 503/);
+  await assert.rejects(syncBans({ apiBase: API, fetchImpl: site({ banned: BANS.banned }), file }), /unbanned\.moves/);
+  await assert.rejects(syncBans({ apiBase: API, fetchImpl: site(null), file }), /banned\.moves/);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'old');
+});
+
+test('startTierSync syncs the bans with the tiers, and refresh picks up a ban edit at once', async () => {
+  const { file, bansFile, tablesFile } = tempFiles();
+  const bans = JSON.parse(JSON.stringify(BANS));
+  const logs = [];
+  const run = startTierSync({
+    apiBase: API,
+    fetchImpl: bySite({ [TIERS_PATH]: SITE, [BANS_PATH]: bans }),
+    file,
+    bansFile,
+    tablesFile,
+    patch: async () => {},
+    log: (m) => logs.push(m),
+  });
+  await run.done;
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(bansFile, 'utf8')), BANS);
+
+  bans.banned.moves.push('thunderbolt');
+  await run.refresh();
+  run.stop();
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(bansFile, 'utf8')).banned.moves, ['swagger', 'thunderbolt']);
+  assert.match(logs.join('\n'), /\[bans\] synced/);
+});
+
+test('a failed bans sync keeps the last bans and still syncs the tiers', async () => {
+  const { file, bansFile, tablesFile } = tempFiles();
+  fs.writeFileSync(bansFile, 'old');
+  const logs = [];
+  const run = startTierSync({
+    apiBase: API,
+    fetchImpl: bySite({ [TIERS_PATH]: SITE }),
+    file,
+    bansFile,
+    tablesFile,
+    patch: async () => {},
+    log: (m) => logs.push(m),
+  });
+  await run.done;
+  run.stop();
+  assert.strictEqual(fs.readFileSync(bansFile, 'utf8'), 'old');
+  assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).rattata, 'Z');
+  assert.match(logs.join('\n'), /\[bans\] sync failed, keeping the last bans/);
 });

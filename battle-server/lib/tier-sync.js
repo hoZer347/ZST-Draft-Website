@@ -17,7 +17,9 @@ const ROOT = path.join(__dirname, '..');
 const TIERS_FILE = path.join(ROOT, 'data', 'tiers.json');
 const TABLES_FILE = path.join(ROOT, 'client', 'play.pokemonshowdown.com', 'data', 'teambuilder-tables.js');
 const PATCH_SCRIPT = path.join(ROOT, 'scripts', 'patch-client-tiers.js');
+const BANS_FILE = path.join(ROOT, 'data', 'bans.json');
 const TIERS_PATH = '/api/showdown/tiers';
+const BANS_PATH = '/api/showdown/bans';
 const VALID = new Set(['S', 'A', 'B', 'C', 'X', 'Z']);
 // The header patch-client-tiers.js gives the Banned group; a client rebuild drops it.
 const PATCHED_MARKER = '"Banned (X)"';
@@ -63,6 +65,26 @@ async function syncTiers({ apiBase, fetchImpl = fetch, file = TIERS_FILE }) {
   return { changed, count: Object.keys(tiers).length, counts };
 }
 
+// Fetch the site's move and item bans and rewrite the bans file if they changed.
+// A malformed answer throws, so the previous file is kept.
+async function syncBans({ apiBase, fetchImpl = fetch, file = BANS_FILE }) {
+  const res = await fetchImpl(`${apiBase}${BANS_PATH}`);
+  if (!res.ok) throw new Error(`bans fetch HTTP ${res.status}`);
+  const body = await res.json();
+  for (const group of ['banned', 'unbanned']) {
+    for (const list of ['moves', 'items']) {
+      if (!body || !body[group] || !Array.isArray(body[group][list])) throw new Error(`bans lack ${group}.${list}`);
+    }
+  }
+  const text = JSON.stringify(body) + '\n';
+  const changed = readOr(file, null) !== text;
+  if (changed) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  return { changed };
+}
+
 function tablesPatched(tablesFile = TABLES_FILE) {
   return readOr(tablesFile, '').includes(PATCHED_MARKER);
 }
@@ -84,6 +106,7 @@ function startTierSync({
   apiBase,
   fetchImpl = fetch,
   file = TIERS_FILE,
+  bansFile = BANS_FILE,
   tablesFile = TABLES_FILE,
   patch = runPatch,
   intervalMs = SYNC_INTERVAL_MS,
@@ -103,10 +126,19 @@ function startTierSync({
       log(`[tiers] sync failed, keeping the last tiers: ${e.message}`);
     }
   };
+  const onceBans = async () => {
+    try {
+      const { changed } = await syncBans({ apiBase, fetchImpl, file: bansFile });
+      if (changed) log('[bans] synced the league move and item bans from the site');
+    } catch (e) {
+      log(`[bans] sync failed, keeping the last bans: ${e.message}`);
+    }
+  };
   const loop = async () => {
     do {
       again = false;
       await once();
+      await onceBans();
     } while (again);
   };
   const tick = () => {
@@ -123,4 +155,4 @@ function startTierSync({
   return { done, refresh: tick, stop: () => clearInterval(timer) };
 }
 
-module.exports = { TIERS_FILE, TIERS_PATH, readTiers, formatTiers, syncTiers, tablesPatched, startTierSync };
+module.exports = { TIERS_FILE, TIERS_PATH, BANS_FILE, BANS_PATH, readTiers, formatTiers, syncTiers, syncBans, tablesPatched, startTierSync };

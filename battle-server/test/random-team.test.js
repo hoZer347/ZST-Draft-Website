@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const { stubLeague, withEnv } = require('./league-stub');
 // The same engine lib/random-team.js uses: RESTRICTION_FORMAT is a champions-mod
 // format, which the npm package's dex has never heard of.
 const { Teams, Dex, TeamValidator, toID } = require('../lib/engine').requireEngine();
@@ -169,13 +170,18 @@ test('generated sets never carry a restricted move, item or ability', () => {
   }
 });
 
-test('Showdown refuses to submit a team that carries an evasion move', () => {
+const NO_LEAGUE_BANS = { banned: { moves: [], items: [] }, unbanned: { moves: [], items: [] } };
+
+test('Showdown refuses to submit a team that carries an evasion move', async () => {
   // The strong guarantee: the format's own validator (what the team builder runs
   // on submit) rejects an evasion move, so it can never reach a battle.
   const validator = new TeamValidator(RESTRICTION_FORMAT);
   const set = randomSet('garchomp');
   const bad = { ...set, moves: ['earthquake', 'doubleteam', 'dragonclaw', 'protect'] };
-  const errors = validator.validateTeam([bad]);
+  const site = await stubLeague({ '/bans': NO_LEAGUE_BANS });
+  let errors;
+  try { errors = withEnv({ DRAFT_BANS_URL: `http://127.0.0.1:${site.port}/bans` }, () => validator.validateTeam([bad])); }
+  finally { site.stop(); }
   assert.ok(errors && errors.some((e) => /evasion|double\s*team/i.test(e)),
     `expected an evasion rejection, got: ${errors}`);
 });
