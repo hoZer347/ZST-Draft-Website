@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
+  CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, bansPath, banPath, pokedexPath, pokedexEntryPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
   seasonOfLeague, rowSeason, statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
   ordinal, honourText, unsettledNote, placeText,
 } = require('../season-logic.js');
@@ -284,6 +284,16 @@ test("the current season's tier shifts need no season", () => {
 
 test("a past season's tier shifts name its league", () => {
   assert.equal(tierShiftsPath('2'), '/api/tier-shifts?season=2');
+});
+
+test("the current season's bans need no season", () => {
+  assert.equal(bansPath(CURRENT_SEASON), '/api/bans');
+  assert.equal(banPath('move', 'swagger', CURRENT_SEASON), '/api/admin/bans/move/swagger');
+});
+
+test("a past season's bans name its league", () => {
+  assert.equal(bansPath('2'), '/api/bans?season=2');
+  assert.equal(banPath('item', 'firegem', '2'), '/api/admin/bans/item/firegem?season=2');
 });
 
 test("the current season's pokedex needs no season", () => {

@@ -1682,11 +1682,150 @@ function tlShiftMark(shift) {
   return mark;
 }
 
+const BAN_KINDS = [
+  { kind: 'move', key: 'moves', title: 'Moves' },
+  { kind: 'item', key: 'items', title: 'Items' },
+];
+const BAN_CHOICES = [
+  { banned: false, label: 'Legal' },
+  { banned: true, label: 'Banned' },
+];
+const ITEM_ICON_SHEET = 'https://play.pokemonshowdown.com/sprites/itemicons-sheet.png';
+const ITEM_ICON_SIZE = 24;
+const ITEM_ICON_COLUMNS = 16;
+
+let tierShiftsMode = 'tiers';
+let bansRows = null; // array of { li, entry, kind, key, buttons, busy }
+let bansSeason = CURRENT_SEASON; // the season selection the rows are for
+let bansEditable = false;
+let bansRequest = 0;
+
 function resetTierShifts() {
   tierShiftsRequest++;
+  bansRows = null;
+  bansRequest++;
+  $('bans-body').replaceChildren();
 }
 
+function itemIcon(sprite) {
+  const icon = document.createElement('span');
+  icon.className = 'ban-icon';
+  if (sprite != null) {
+    const x = (sprite % ITEM_ICON_COLUMNS) * ITEM_ICON_SIZE;
+    const y = Math.floor(sprite / ITEM_ICON_COLUMNS) * ITEM_ICON_SIZE;
+    icon.style.backgroundImage = `url(${ITEM_ICON_SHEET})`;
+    icon.style.backgroundPosition = `-${x}px -${y}px`;
+  }
+  return icon;
+}
+
+function bansPaint(row) {
+  for (const [banned, b] of row.buttons) {
+    b.setAttribute('aria-pressed', String(banned === row.entry.banned));
+    b.disabled = !bansEditable;
+  }
+}
+
+function bansBuildRow(kind, entry) {
+  const li = document.createElement('li');
+  li.className = 'dstat-row';
+  const name = Object.assign(document.createElement('span'), { className: 'tiers-name', textContent: entry.name });
+  const seg = document.createElement('div');
+  seg.className = 'tiers-seg';
+  const buttons = new Map();
+  for (const c of BAN_CHOICES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = c.label;
+    buttons.set(c.banned, b);
+    seg.append(b);
+  }
+  if (kind === 'item') li.append(itemIcon(entry.sprite));
+  li.append(name, seg);
+  const row = { li, entry, kind, key: tiersSearchKey(entry.name), buttons, busy: false };
+  for (const [banned, b] of buttons) b.onclick = () => bansChoose(row, banned);
+  bansPaint(row);
+  return row;
+}
+
+async function bansChoose(row, banned) {
+  if (row.busy || banned === row.entry.banned || !bansEditable) return;
+  row.busy = true;
+  const season = bansSeason;
+  try {
+    const res = await Auth.authFetch(banPath(row.kind, row.entry.id, season), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ banned }),
+    });
+    if (!res.ok) return;
+    row.entry = { ...row.entry, ...(await res.json()) };
+    bansPaint(row);
+  } catch { /* the row keeps its old state */ }
+  finally { row.busy = false; }
+}
+
+function bansFilter() {
+  if (bansRows == null) return;
+  const terms = tiersSearchTerms($('bans-search').value);
+  for (const r of bansRows) r.li.hidden = !tiersMatches(r.key, terms);
+}
+
+function renderBans(data) {
+  bansEditable = !!data.editable;
+  bansRows = [];
+  const grid = document.createElement('div');
+  grid.className = 'dstat-grid bans-grid';
+  for (const { kind, key, title } of BAN_KINDS) {
+    const rows = data[key].map((entry) => bansBuildRow(kind, entry));
+    bansRows.push(...rows);
+    const card = dstatCard(title);
+    const ol = document.createElement('ol');
+    ol.className = 'dstat-list';
+    ol.append(...rows.map((r) => r.li));
+    card.append(ol);
+    grid.append(card);
+  }
+  $('bans-body').replaceChildren(grid);
+  bansFilter();
+}
+
+async function ensureBans() {
+  if (bansRows != null && bansSeason === viewSeason) return;
+  const request = ++bansRequest;
+  const season = viewSeason;
+  const body = $('bans-body');
+  bansRows = null;
+  body.replaceChildren(muted('Loading…'));
+  try {
+    const res = await Auth.authFetch(bansPath(season));
+    if (!res.ok) throw new Error(`Failed (${res.status})`);
+    const data = await res.json();
+    if (request !== bansRequest) return;
+    bansSeason = season;
+    renderBans(data);
+  } catch (e) {
+    if (request === bansRequest) body.replaceChildren(muted(`Couldn't load the bans, ${e.message}`));
+  }
+}
+
+function setTierShiftsMode(mode) {
+  tierShiftsMode = mode;
+  for (const b of $('tiershifts-mode').children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  $('tiershifts-body').hidden = mode !== 'tiers';
+  $('bans-pane').hidden = mode !== 'bans';
+  if (mode === 'bans') ensureBans();
+  else ensureTierShifts();
+}
+
+$('tiershifts-mode').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b && b.dataset.mode !== tierShiftsMode) setTierShiftsMode(b.dataset.mode);
+});
+$('bans-search').addEventListener('input', bansFilter);
+
 async function ensureTierShifts() {
+  if (tierShiftsMode === 'bans') { ensureBans(); return; }
   const request = ++tierShiftsRequest;
   const body = $('tiershifts-body');
   body.replaceChildren(muted('Loading…'));

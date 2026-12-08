@@ -45,6 +45,7 @@ class Element {
       tagName: tag.toUpperCase(), id: '', className: '', value: '', text: '',
       hidden: false, checked: false, disabled: false,
       dataset: {}, attributes: {}, children: [], listeners: {}, parentNode: null,
+      style: new Proxy({ setProperty(name, value) { this[name] = value; } }, LENIENT),
     });
   }
 

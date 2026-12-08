@@ -74,6 +74,16 @@
     return oneSeasonPath('/api/tier-shifts', season);
   }
 
+  // The move and item bans for a season selection.
+  function bansPath(season) {
+    return oneSeasonPath('/api/bans', season);
+  }
+
+  // One move or item's ban edit in a season selection.
+  function banPath(kind, id, season) {
+    return oneSeasonPath(`/api/admin/bans/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, season);
+  }
+
   // The admin tier editor's pokédex for a season selection.
   function pokedexPath(season) {
     return oneSeasonPath('/api/admin/pokedex', season);
@@ -254,7 +264,7 @@
   }
 
   return {
-    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, pokedexPath, pokedexEntryPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
+    CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, bansPath, banPath, pokedexPath, pokedexEntryPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
     statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage, ordinal, honourText, unsettledNote, placeText,
   };
 });
