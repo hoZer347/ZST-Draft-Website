@@ -48,5 +48,6 @@ tmpclaude*
 
 # runtime log from the dev-server keepalive script
 keep-server-up.log
-# the league tiers, synced from the site by serve-client.js
+# the league tiers and bans, synced from the site by serve-client.js
 battle-server/data/tiers.json
+battle-server/data/bans.json
