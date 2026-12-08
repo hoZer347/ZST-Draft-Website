@@ -23,6 +23,7 @@ erDiagram
     League ||--o{ Team : has
     League ||--o{ PokemonEntry : "pool"
     League ||--o{ PokedexEntry : "pokedex"
+    League ||--o{ LeagueBan : "move/item bans"
     League ||--o{ TierRule : "format"
     League ||--|| Draft : "one per league"
     Draft ||--o{ DraftSlot : "pick order"
@@ -57,6 +58,12 @@ erDiagram
   list, never the tier after the first sync. The pool is materialised from the S/A/B/C rows.
   A new season copies the Pokedex, tiers included. Profile fields live on `PokemonProfile`,
   shared with `PokemonEntry`.
+- **LeagueBan**: one season's override of a move's or item's default legality, unique per
+  `(LeagueId, Kind, ShowdownId)`. `Kind` is `move` or `item`, `ShowdownId` the engine id,
+  `Banned` the season's state. Only entries that differ from the format's default (built by
+  `battle-server/scripts/ban-catalog.js`) are stored; the Tier Shifts "Moves / Items" tab edits
+  them for the URL's season, never an imported one. A new season copies them; the battle server
+  and teambuilder read the current season's through `/api/showdown/bans`.
 - **PokemonEntry**: one draftable mon, S/A/B/C only. `Tier` (S/A/B/C) is the mon's tier in
   that season, shown in every season view; `DexNumber`, `Sprite` (the
   Showdown slug, e.g. `charizard-megay`, distinguishing forms that share a dex;

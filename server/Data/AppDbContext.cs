@@ -25,6 +25,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<PokemonEntry> Pokemon => Set<PokemonEntry>();
     public DbSet<PokedexEntry> Pokedex => Set<PokedexEntry>();
+    public DbSet<LeagueBan> LeagueBans => Set<LeagueBan>();
     public DbSet<TierRule> TierRules => Set<TierRule>();
     public DbSet<Draft> Drafts => Set<Draft>();
     public DbSet<DraftSlot> DraftSlots => Set<DraftSlot>();
@@ -93,6 +94,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<PokedexEntry>()
             .HasIndex(p => new { p.LeagueId, p.Name })
             .IsUnique();
+
+        b.Entity<LeagueBan>()
+            .HasIndex(x => new { x.LeagueId, x.Kind, x.ShowdownId })
+            .IsUnique();
+
+        b.Entity<LeagueBan>()
+            .HasOne(x => x.League)
+            .WithMany()
+            .HasForeignKey(x => x.LeagueId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         // The core draft invariant: a pokemon has at most one active pick. A pick
         // retired by a swap (ReplacedAt set) frees its mon to be picked again.

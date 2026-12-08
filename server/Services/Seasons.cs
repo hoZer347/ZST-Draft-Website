@@ -135,6 +135,14 @@ public static class Seasons
         db.Leagues.Add(next);
         var dex = await db.Pokedex.AsNoTracking().Where(p => p.LeagueId == currentId).ToListAsync(ct);
         db.Pokedex.AddRange(dex.Select(p => CopyPokedexEntry(p, next)));
+        var bans = await db.LeagueBans.AsNoTracking().Where(x => x.LeagueId == currentId).ToListAsync(ct);
+        db.LeagueBans.AddRange(bans.Select(x => new LeagueBan
+        {
+            League = next,
+            Kind = x.Kind,
+            ShowdownId = x.ShowdownId,
+            Banned = x.Banned,
+        }));
         await db.SaveChangesAsync(ct);
         return new(new Season(next.Id, next.Name, true), null);
     }
@@ -190,6 +198,7 @@ public static class Seasons
         await db.TierRules.Where(r => r.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.Pokemon.Where(p => p.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.Pokedex.Where(p => p.LeagueId == leagueId).ExecuteDeleteAsync(ct);
+        await db.LeagueBans.Where(x => x.LeagueId == leagueId).ExecuteDeleteAsync(ct);
         await db.Leagues.Where(l => l.Id == leagueId).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();

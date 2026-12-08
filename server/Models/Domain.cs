@@ -192,6 +192,28 @@ public sealed class PokedexEntry : PokemonProfile
     public PokedexTier Tier { get; set; }
 }
 
+/// <summary>
+/// One season's override of a move's or item's default legality in the league format. Only rows
+/// that differ from the format's default exist.
+/// </summary>
+public sealed class LeagueBan
+{
+    public const string MoveKind = "move";
+    public const string ItemKind = "item";
+
+    public int Id { get; set; }
+    public int LeagueId { get; set; }
+    public League League { get; set; } = null!;
+
+    /// <summary><see cref="MoveKind"/> or <see cref="ItemKind"/>.</summary>
+    public string Kind { get; set; } = "";
+
+    public string ShowdownId { get; set; } = "";
+
+    /// <summary>True when the season bans it, false when the season makes a default ban legal.</summary>
+    public bool Banned { get; set; }
+}
+
 /// <summary>The draft for a league. One per league.</summary>
 public class Draft
 {

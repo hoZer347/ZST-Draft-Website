@@ -62,7 +62,7 @@ public static class BuildPageRenderer
         return map;
     });
 
-    private static int ItemSprite(string name) => ItemData.Value.TryGetValue(ToId(name), out var n) ? n : -1;
+    internal static int ItemSprite(string name) => ItemData.Value.TryGetValue(ToId(name), out var n) ? n : -1;
 
     // Item id -> the forme it makes: (forme name, base species, sprite slug, dex). Covers
     // mega stones and forced-forme items (origin orbs/cores, drives, memories, ...).

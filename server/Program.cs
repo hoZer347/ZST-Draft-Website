@@ -129,6 +129,7 @@ if (builder.Environment.IsDevelopment())
 }
 
 builder.Services.AddSingleton<TeambuilderTiers>();
+builder.Services.AddSingleton<IBanCatalog, NodeBanCatalog>();
 builder.Services.AddHttpClient(TeambuilderTiers.Client, c => c.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddScoped<DraftEngine>();
 builder.Services.AddScoped<RerollEngine>();
@@ -272,6 +273,7 @@ app.MapPowerRankingsApi(CorsPolicy);
 app.MapDraftStatsApi(CorsPolicy);
 app.MapSeasonsApi(CorsPolicy);
 app.MapPokedexApi(CorsPolicy);
+app.MapBansApi(CorsPolicy);
 app.MapPastesApi(CorsPolicy);
 app.MapSpritesApi();
 
