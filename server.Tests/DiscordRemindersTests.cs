@@ -98,7 +98,7 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task MatchRemindersGoToTheMatchChannel()
+    public async Task MatchRemindersAreDmedWithTheMatchChannelAsTheFallback()
     {
         using var host = Host();
         await SeedMatchAsync(host);
@@ -108,6 +108,7 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
 
         Assert.Equal(4, m_messenger.Sent.Count);
         Assert.All(m_messenger.Sent, s => Assert.Equal(MatchChannel, s.ChannelId));
+        Assert.All(m_messenger.Sent, s => Assert.Equal(DiscordDelivery.DmThenChannel, s.Delivery));
     }
 
     #endregion
@@ -239,7 +240,8 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
 
         Assert.Equal(DraftEngineWindow, sent);
         Assert.NotEmpty(await WithDbAsync(host, db => db.Matches.Where(m => m.ScheduledFor != null).ToListAsync()));
-        Assert.All(m_messenger.Sent, s => Assert.StartsWith("Your pick is up in the ", s.Content));
+        Assert.All(m_messenger.Sent, s => Assert.Equal("Your pick is up!", s.Content));
+        Assert.All(m_messenger.Sent, s => Assert.Equal(DiscordDelivery.Channel, s.Delivery));
         Assert.All(m_messenger.Sent, s => Assert.Equal(DraftChannel, s.ChannelId));
         Assert.Equal(DraftEngineWindow, m_messenger.Sent.Select(s => s.UserId).Distinct().Count());
     }
@@ -327,13 +329,18 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
 
     private sealed class RecordingMessenger : IDiscordMessenger
     {
-        public readonly ConcurrentQueue<(string UserId, string Content, string? ChannelId)> Sent = new();
+        public readonly ConcurrentQueue<(string UserId, string Content, DiscordDelivery Delivery, string? ChannelId)> Sent = new();
 
         public Func<string, DiscordSendResult> Respond { get; set; } = _ => new DiscordSendResult(DiscordSendOutcome.Sent);
 
-        public Task<DiscordSendResult> SendAsync(string userId, string content, string? channelId, CancellationToken ct = default)
+        public Task<DiscordSendResult> SendAsync(
+            string userId,
+            string content,
+            DiscordDelivery delivery,
+            string? channelId,
+            CancellationToken ct = default)
         {
-            Sent.Enqueue((userId, content, channelId));
+            Sent.Enqueue((userId, content, delivery, channelId));
             return Task.FromResult(Respond(userId));
         }
     }

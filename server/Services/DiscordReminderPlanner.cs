@@ -11,6 +11,7 @@ public static class DiscordReminderPlanner
     public sealed record Planned(string Key, int LeagueId, string UserId, DiscordReminderKind Kind, string Content);
 
     private const int DaysInWeek = 7;
+    private const string PickUpContent = "Your pick is up!";
 
     public static async Task<List<Planned>> PlanAsync(
         AppDbContext db,
@@ -31,7 +32,7 @@ public static class DiscordReminderPlanner
             .Include(d => d.Order)
             .FirstOrDefaultAsync(d => d.LeagueId == league.Id, ct);
         if (draft?.State == DraftState.Running)
-            PlanDraft(options, league, draft, teams, planned);
+            PlanDraft(league, draft, teams, planned);
         if (draft is null || draft.State == DraftState.Complete)
             await PlanMatchesAsync(db, options, league, teams, now, planned, ct);
         return planned;
@@ -56,7 +57,6 @@ public static class DiscordReminderPlanner
     }
 
     private static void PlanDraft(
-        DiscordNotifyOptions options,
         League league,
         Draft draft,
         Dictionary<int, Team> teams,
@@ -68,15 +68,12 @@ public static class DiscordReminderPlanner
             var justPicked = draft.Order.Any(o => o.Position == slot.Position - 1 && o.TeamId == slot.TeamId && o.Done);
             if (justPicked || !teams.TryGetValue(slot.TeamId, out var team) || !DiscordApi.IsSnowflake(team.CoachId)) continue;
 
-            var clock = slot.PickDeadline is { } deadline
-                ? $" Your clock runs out <t:{deadline.ToUnixTimeSeconds()}:R>."
-                : "";
             planned.Add(new Planned(
                 $"pick:{draft.Id}:{slot.Position}:{slot.TurnStartedAt!.Value.ToUnixTimeSeconds()}",
                 league.Id,
                 team.CoachId,
                 DiscordReminderKind.PickUp,
-                $"Your pick is up in the {league.Name} draft.{clock}\n{options.SiteUrl}"));
+                PickUpContent));
         }
     }
 

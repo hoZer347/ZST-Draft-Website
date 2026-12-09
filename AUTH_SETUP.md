@@ -44,10 +44,12 @@ skipped and avatars only refresh when a coach signs in again.
 The same bot also reminds coaches of the current season, unless it is imported or simulated
 (`DiscordReminders`): when their draft turn starts, once the draft is over when their week's match opens (`NoticeDay`/`NoticeTime`, Monday 00:00 by default),
 and on `ReminderDay`/`ReminderTime` (Saturday 09:00) if it is still unplayed, all in
-`Discord:Notify:TimeZone` (America/Toronto). By default (`Delivery: Channel`) it posts in the
-league channel and pings the coach, so the bot needs View Channel and Send Messages there;
-`Dm` and `DmThenChannel` instead DM the coach, which needs the bot to share a server with them
-(invite it with the `bot` scope; no privileged intents). Supply `Discord:Notify:ChannelId` (draft turns) and
+`Discord:Notify:TimeZone` (America/Toronto). Draft turns (`PickDelivery: Channel`) are posted in
+the channel, pinging the coach, so the bot needs View Channel and Send Messages there. Match
+notices and reminders (`MatchDelivery: DmThenChannel`) DM the coach and fall back to the channel
+when their DMs are closed; any DM needs the bot to share a server with them (invite it with the
+`bot` scope; no privileged intents). Either can be `Dm`, `Channel` or `DmThenChannel`.
+Supply `Discord:Notify:ChannelId` (draft turns) and
 `Discord:Notify:MatchChannelId` (match notices and reminders; unset, they go to `ChannelId`) out
 of band like the bot token. `Discord:Notify:Enabled` is false in `appsettings.json` and is set
 only by the live watchdog (`server/keep-server-up.ps1`), never in user secrets, which verify

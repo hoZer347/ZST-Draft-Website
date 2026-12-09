@@ -36,17 +36,14 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
     public async Task EachTurnOnTheClockGetsAPickNotice()
     {
         var (leagueId, teams) = await SeedLeagueAsync();
-        var deadline = Now.AddSeconds(PickSeconds);
-        var draftId = await SeedDraftAsync(leagueId, teams, done: 0, active: [0, 1], deadline);
+        var draftId = await SeedDraftAsync(leagueId, teams, done: 0, active: [0, 1], Now.AddSeconds(PickSeconds));
 
         var planned = await PlanAsync(new DiscordNotifyOptions());
 
         var picks = planned.Where(p => p.Kind == DiscordReminderKind.PickUp).OrderBy(p => p.Key).ToList();
         Assert.Equal([CoachA, CoachB], picks.Select(p => p.UserId));
         Assert.Equal($"pick:{draftId}:0:{Now.ToUnixTimeSeconds()}", picks[0].Key);
-        Assert.Equal(
-            $"Your pick is up in the {LeagueName} draft. Your clock runs out <t:{deadline.ToUnixTimeSeconds()}:R>.\n{SiteUrl}",
-            picks[0].Content);
+        Assert.All(picks, p => Assert.Equal("Your pick is up!", p.Content));
         Assert.All(picks, p => Assert.Equal(leagueId, p.LeagueId));
         Assert.Equal(2, planned.Count);
     }
@@ -60,19 +57,6 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
         var planned = await PlanAsync(new DiscordNotifyOptions());
 
         Assert.Equal(CoachB, Assert.Single(planned).UserId);
-    }
-
-    [Fact]
-    public async Task APickWithNoDeadlineLeavesOutTheClockSentence()
-    {
-        var (leagueId, teams) = await SeedLeagueAsync();
-        await SeedDraftAsync(leagueId, teams, done: 0, active: [0], deadline: null);
-
-        var planned = await PlanAsync(new DiscordNotifyOptions());
-
-        Assert.Equal(
-            $"Your pick is up in the {LeagueName} draft.\n{SiteUrl}",
-            Assert.Single(planned).Content);
     }
 
     [Fact]

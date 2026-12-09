@@ -16,11 +16,16 @@ public sealed record DiscordSendResult(DiscordSendOutcome Outcome, string? Error
 
 public interface IDiscordMessenger
 {
-    Task<DiscordSendResult> SendAsync(string userId, string content, string? channelId, CancellationToken ct = default);
+    Task<DiscordSendResult> SendAsync(
+        string userId,
+        string content,
+        DiscordDelivery delivery,
+        string? channelId,
+        CancellationToken ct = default);
 }
 
 /// <summary>Sends a coach a message as the bot: a DM, a post in <c>channelId</c> that
-/// pings them, or a DM with the channel as the fallback (<see cref="DiscordNotifyOptions.Delivery"/>).</summary>
+/// pings them, or a DM with the channel as the fallback (<see cref="DiscordDelivery"/>).</summary>
 public sealed class DiscordMessenger(
     IHttpClientFactory http,
     IConfiguration config,
@@ -32,7 +37,12 @@ public sealed class DiscordMessenger(
     private const int DmsClosedCode = 50007;
     private const int ServerErrorFloor = 500;
 
-    public async Task<DiscordSendResult> SendAsync(string userId, string content, string? channelId, CancellationToken ct = default)
+    public async Task<DiscordSendResult> SendAsync(
+        string userId,
+        string content,
+        DiscordDelivery delivery,
+        string? channelId,
+        CancellationToken ct = default)
     {
         var token = config[BotTokenKey];
         if (string.IsNullOrWhiteSpace(token)) return Failure("no bot token");
@@ -44,7 +54,7 @@ public sealed class DiscordMessenger(
 
         try
         {
-            switch (opts.Delivery)
+            switch (delivery)
             {
                 case DiscordDelivery.Dm:
                     return await SendDmAsync(client, baseUrl, token, target, content, ct);
@@ -95,7 +105,7 @@ public sealed class DiscordMessenger(
         CancellationToken ct)
         => string.IsNullOrWhiteSpace(channelId)
             ? Task.FromResult(Failure("no channel id"))
-            : PostAsync(client, baseUrl, token, channelId, userId, $"<@{userId}> {content}", ct);
+            : PostAsync(client, baseUrl, token, channelId, userId, $"<@{userId}>, {content}", ct);
 
     private static async Task<DiscordSendResult> PostAsync(
         HttpClient client,

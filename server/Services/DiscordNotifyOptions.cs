@@ -16,7 +16,8 @@ public sealed class DiscordNotifyOptions
 
     /// <summary>False plans and sends nothing. Only the live watchdog turns it on.</summary>
     public bool Enabled { get; set; }
-    public DiscordDelivery Delivery { get; set; } = DiscordDelivery.Channel;
+    public DiscordDelivery PickDelivery { get; set; } = DiscordDelivery.Channel;
+    public DiscordDelivery MatchDelivery { get; set; } = DiscordDelivery.DmThenChannel;
     /// <summary>Where draft turns are announced, and match reminders too unless
     /// <see cref="MatchChannelId"/> is set.</summary>
     public string? ChannelId { get; set; }
@@ -35,4 +36,7 @@ public sealed class DiscordNotifyOptions
 
     public string? ChannelFor(DiscordReminderKind kind)
         => kind == DiscordReminderKind.PickUp || string.IsNullOrWhiteSpace(MatchChannelId) ? ChannelId : MatchChannelId;
+
+    public DiscordDelivery DeliveryFor(DiscordReminderKind kind)
+        => kind == DiscordReminderKind.PickUp ? PickDelivery : MatchDelivery;
 }
