@@ -29,7 +29,7 @@ public static class AuthApi
 
     public static string? AvatarUrl(string discordId, string? hash)
         => hash is null
-            ? DiscordProfileSync.IsSnowflake(discordId)
+            ? DiscordApi.IsSnowflake(discordId)
                 ? $"https://cdn.discordapp.com/embed/avatars/{(ulong.Parse(discordId) >> DefaultAvatarShift) % DefaultAvatarCount}.png"
                 : null
             : hash.StartsWith(AbsoluteUrlPrefix)

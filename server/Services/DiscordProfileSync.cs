@@ -1,6 +1,4 @@
-using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using DraftLeague.Web.Data;
 using DraftLeague.Web.Models;
@@ -20,24 +18,12 @@ public sealed class DiscordProfileSync(
     ILogger<DiscordProfileSync> log) : BackgroundService
 {
     public const string Client = "DiscordProfileSync";
-    private const string UserEndpoint = "https://discord.com/api/v10/users/";
-    private const string UserAgent = "DiscordBot (https://github.com/hoZer347/ZST-Draft-Website, 1.0)";
-    private const string BotScheme = "Bot";
-    private const string RemainingHeader = "X-RateLimit-Remaining";
-    private const string ResetAfterHeader = "X-RateLimit-Reset-After";
-    private const int MaxSnowflakeDigits = 20;
+    private const string UsersPath = "users/";
     private const int DefaultSyncMinutes = 30;
     private const int MaxAttempts = 3;
     private static readonly TimeSpan StartDelay = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan RateLimitMargin = TimeSpan.FromMilliseconds(250);
-    private static readonly TimeSpan FallbackRetryAfter = TimeSpan.FromSeconds(1);
 
     private bool loggedNoToken;
-
-    public static bool IsSnowflake(string id)
-        => id.Length is > 0 and <= MaxSnowflakeDigits
-            && id.All(char.IsAsciiDigit)
-            && ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out _);
 
     /// <summary>Carries a coach's new username onto their teams in live seasons, which show it
     /// as the coach and team name. Imported seasons keep the name they were played under.</summary>
@@ -102,7 +88,7 @@ public sealed class DiscordProfileSync(
 
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var users = (await db.Users.ToListAsync(ct)).Where(u => IsSnowflake(u.DiscordId)).ToList();
+        var users = (await db.Users.ToListAsync(ct)).Where(u => DiscordApi.IsSnowflake(u.DiscordId)).ToList();
         if (users.Count == 0) return 0;
 
         var client = http.CreateClient(Client);
@@ -144,25 +130,23 @@ public sealed class DiscordProfileSync(
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, UserEndpoint + id);
-                request.Headers.Authorization = new AuthenticationHeaderValue(BotScheme, token);
-                request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+                using var request = new HttpRequestMessage(HttpMethod.Get, DiscordApi.BaseUrl(config) + UsersPath + id);
+                DiscordApi.Authorise(request, token);
                 using var response = await client.SendAsync(request, ct);
 
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 {
-                    await Task.Delay(await RetryAfterAsync(response, ct) + RateLimitMargin, ct);
+                    await Task.Delay(await DiscordApi.RetryAfterAsync(response, ct) + DiscordApi.Margin, ct);
                     continue;
                 }
 
-                var exhausted = response.Headers.TryGetValues(RemainingHeader, out var remaining)
-                    && remaining.FirstOrDefault() == "0";
-                var resetAfter = ReadSeconds(response.Headers, ResetAfterHeader);
+                var exhausted = DiscordApi.IsExhausted(response.Headers);
+                var resetAfter = DiscordApi.ReadSeconds(response.Headers, DiscordApi.ResetAfterHeader);
 
                 if (!response.IsSuccessStatusCode)
                 {
                     log.LogWarning("Discord profile lookup for {Id} returned {Status}", id, (int)response.StatusCode);
-                    await WaitIfExhaustedAsync(exhausted, resetAfter, ct);
+                    await DiscordApi.WaitIfExhaustedAsync(exhausted, resetAfter, ct);
                     return null;
                 }
 
@@ -172,7 +156,7 @@ public sealed class DiscordProfileSync(
                 var avatar = root.TryGetProperty("avatar", out var a) && a.ValueKind == JsonValueKind.String
                     ? a.GetString()
                     : null;
-                await WaitIfExhaustedAsync(exhausted, resetAfter, ct);
+                await DiscordApi.WaitIfExhaustedAsync(exhausted, resetAfter, ct);
                 return (username, avatar);
             }
             catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException
@@ -185,30 +169,4 @@ public sealed class DiscordProfileSync(
         log.LogWarning("Discord profile lookup for {Id} stayed rate limited", id);
         return null;
     }
-
-    private static async Task WaitIfExhaustedAsync(bool exhausted, TimeSpan? resetAfter, CancellationToken ct)
-    {
-        if (exhausted && resetAfter is { } wait) await Task.Delay(wait + RateLimitMargin, ct);
-    }
-
-    private static async Task<TimeSpan> RetryAfterAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        try
-        {
-            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-            if (doc.RootElement.TryGetProperty("retry_after", out var el) && el.TryGetDouble(out var seconds))
-                return TimeSpan.FromSeconds(seconds);
-        }
-        catch (JsonException)
-        {
-        }
-        if (response.Headers.RetryAfter?.Delta is { } delta) return delta;
-        return FallbackRetryAfter;
-    }
-
-    private static TimeSpan? ReadSeconds(HttpResponseHeaders headers, string name)
-        => headers.TryGetValues(name, out var values)
-            && double.TryParse(values.FirstOrDefault(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
-                ? TimeSpan.FromSeconds(seconds)
-                : null;
 }
