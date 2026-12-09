@@ -9,11 +9,13 @@ namespace DraftLeague.Web.Services;
 /// Messages coaches of the current season when their draft turn starts, when their match
 /// week starts and when a match is still unplayed on the reminder day. Each reminder is
 /// a <see cref="DiscordReminder"/> row keyed by what it is about, so a restart or a
-/// repeated poll never sends one twice. Does nothing unless Discord:Notify:Enabled.
+/// repeated poll never sends one twice. Does nothing unless Discord:Notify:Enabled, and
+/// nothing outside the live process unless pointed at a local stub (<see cref="DiscordApi.MaySend(IConfiguration)"/>).
 /// </summary>
 public sealed class DiscordReminders(
     IServiceScopeFactory scopes,
     IOptionsMonitor<DiscordNotifyOptions> options,
+    IConfiguration config,
     TimeProvider clock,
     ILogger<DiscordReminders> log) : BackgroundService
 {
@@ -55,7 +57,7 @@ public sealed class DiscordReminders(
     public async Task<int> RunOnceAsync(CancellationToken ct = default)
     {
         var opts = options.CurrentValue;
-        if (!opts.Enabled) return 0;
+        if (!opts.Enabled || !DiscordApi.MaySend(config)) return 0;
 
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

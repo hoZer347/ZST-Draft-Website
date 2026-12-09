@@ -10,6 +10,7 @@ public static class DiscordApi
 {
     public const string ApiBaseKey = "Discord:ApiBase";
     public const string DefaultBaseUrl = "https://discord.com/api/v10/";
+    public const string LiveProcessName = "DraftLeagueLive";
     public const string RemainingHeader = "X-RateLimit-Remaining";
     public const string ResetAfterHeader = "X-RateLimit-Reset-After";
 
@@ -25,6 +26,14 @@ public static class DiscordApi
         if (string.IsNullOrWhiteSpace(configured)) return DefaultBaseUrl;
         return configured.EndsWith('/') ? configured : configured + "/";
     }
+
+    /// <summary>Only the live process may reach real Discord; a test, demo or verify instance
+    /// may only talk to a stub on this machine, so it can never message a real coach.</summary>
+    public static bool MaySend(IConfiguration config, string? processPath)
+        => new Uri(BaseUrl(config)).IsLoopback
+            || string.Equals(Path.GetFileNameWithoutExtension(processPath), LiveProcessName, StringComparison.OrdinalIgnoreCase);
+
+    public static bool MaySend(IConfiguration config) => MaySend(config, Environment.ProcessPath);
 
     public static bool IsSnowflake(string id)
         => id.Length is > 0 and <= MaxSnowflakeDigits

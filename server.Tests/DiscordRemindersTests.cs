@@ -26,6 +26,8 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
     private const string NoLongerDue = "no longer due";
     private const string DraftChannel = "200000000000000001";
     private const string MatchChannel = "200000000000000002";
+    private const string LocalStub = "http://127.0.0.1:9/api/v10/";
+    private const string RealDiscord = "https://discord.com/api/v10/";
     private const int Week = 1;
     private const int MaxAttempts = 3;
     private static readonly TimeSpan FirstBackoff = TimeSpan.FromSeconds(30);
@@ -47,6 +49,17 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
     public async Task OffByDefaultNothingIsPlannedOrSent()
     {
         using var host = Host(enabled: false);
+        await SeedMatchAsync(host);
+
+        Assert.Equal(0, await RunAsync(host));
+        Assert.Empty(m_messenger.Sent);
+        Assert.Empty(await RowsAsync(host));
+    }
+
+    [Fact]
+    public async Task ANonLiveInstanceOnRealDiscordPlansAndSendsNothing()
+    {
+        using var host = Host(apiBase: RealDiscord);
         await SeedMatchAsync(host);
 
         Assert.Equal(0, await RunAsync(host));
@@ -252,16 +265,17 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
 
     #region Host
 
-    private WebApplicationFactory<Program> Host(bool enabled = true) => Host(m_factory, enabled);
+    private WebApplicationFactory<Program> Host(bool enabled = true, string apiBase = LocalStub) => Host(m_factory, enabled, apiBase);
 
     /// <summary>The app with sending switched on or off, the clock and messenger swapped for
     /// the test's, and no hosted services polling behind the test's back.</summary>
-    private WebApplicationFactory<Program> Host(DraftLeagueFactory factory, bool enabled = true) =>
+    private WebApplicationFactory<Program> Host(DraftLeagueFactory factory, bool enabled = true, string apiBase = LocalStub) =>
         factory.WithWebHostBuilder(b =>
         {
             b.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Discord:Notify:Enabled"] = enabled.ToString(),
+                ["Discord:ApiBase"] = apiBase,
                 ["Discord:Notify:MaxAttempts"] = MaxAttempts.ToString(),
                 ["Discord:Notify:ChannelId"] = DraftChannel,
                 ["Discord:Notify:MatchChannelId"] = MatchChannel,

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.Options;
 
 namespace DraftLeague.Web.Services;
 
@@ -29,11 +28,11 @@ public interface IDiscordMessenger
 public sealed class DiscordMessenger(
     IHttpClientFactory http,
     IConfiguration config,
-    IOptionsMonitor<DiscordNotifyOptions> options,
     ILogger<DiscordMessenger> log) : IDiscordMessenger
 {
     public const string Client = "DiscordMessenger";
     private const string BotTokenKey = "Discord:BotToken";
+    private const string NotLive = "only the live server may message real Discord";
     private const int DmsClosedCode = 50007;
     private const int ServerErrorFloor = 500;
 
@@ -46,9 +45,8 @@ public sealed class DiscordMessenger(
     {
         var token = config[BotTokenKey];
         if (string.IsNullOrWhiteSpace(token)) return Failure("no bot token");
+        if (!DiscordApi.MaySend(config)) return Failure(NotLive);
 
-        var opts = options.CurrentValue;
-        var target = string.IsNullOrWhiteSpace(opts.RedirectUserId) ? userId : opts.RedirectUserId;
         var client = http.CreateClient(Client);
         var baseUrl = DiscordApi.BaseUrl(config);
 
@@ -57,20 +55,20 @@ public sealed class DiscordMessenger(
             switch (delivery)
             {
                 case DiscordDelivery.Dm:
-                    return await SendDmAsync(client, baseUrl, token, target, content, ct);
+                    return await SendDmAsync(client, baseUrl, token, userId, content, ct);
                 case DiscordDelivery.Channel:
-                    return await SendToChannelAsync(client, baseUrl, token, channelId, target, content, ct);
+                    return await SendToChannelAsync(client, baseUrl, token, channelId, userId, content, ct);
                 default:
-                    var dm = await SendDmAsync(client, baseUrl, token, target, content, ct);
+                    var dm = await SendDmAsync(client, baseUrl, token, userId, content, ct);
                     if (dm.Outcome != DiscordSendOutcome.Failed || string.IsNullOrWhiteSpace(channelId)) return dm;
-                    log.LogInformation("DM to {User} failed ({Error}), posting in the channel", target, dm.Error);
-                    return await SendToChannelAsync(client, baseUrl, token, channelId, target, content, ct);
+                    log.LogInformation("DM to {User} failed ({Error}), posting in the channel", userId, dm.Error);
+                    return await SendToChannelAsync(client, baseUrl, token, channelId, userId, content, ct);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
             && !ct.IsCancellationRequested)
         {
-            log.LogWarning(ex, "Discord send to {User} failed in transit", target);
+            log.LogWarning(ex, "Discord send to {User} failed in transit", userId);
             return new DiscordSendResult(DiscordSendOutcome.Retry, ex.Message);
         }
     }

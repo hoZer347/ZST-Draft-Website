@@ -31,9 +31,6 @@ public sealed class DiscordNotifyOptions
     public int PollSeconds { get; set; } = 15;
     public int MaxAttempts { get; set; } = 5;
 
-    /// <summary>Test target: every message goes to this id instead of the coach.</summary>
-    public string? RedirectUserId { get; set; }
-
     public string? ChannelFor(DiscordReminderKind kind)
         => kind == DiscordReminderKind.PickUp || string.IsNullOrWhiteSpace(MatchChannelId) ? ChannelId : MatchChannelId;
 

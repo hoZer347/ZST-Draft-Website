@@ -5,7 +5,6 @@ using DraftLeague.Web.Models;
 using DraftLeague.Web.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace DraftLeague.Web.Tests;
 
@@ -15,10 +14,10 @@ namespace DraftLeague.Web.Tests;
 /// </summary>
 public sealed class DiscordMessengerTests
 {
-    private const string ApiBase = "https://discord.test/api/v10/";
+    private const string ApiBase = "http://127.0.0.1:9/api/v10/";
+    private const string RealDiscord = "https://discord.com/api/v10/";
     private const string BotToken = "test-bot-token";
     private const string Coach = "100000000000000001";
-    private const string Redirect = "100000000000000009";
     private const string ChannelId = "200000000000000001";
     private const string MatchChannelId = "200000000000000002";
     private const string DmChannelId = "300000000000000001";
@@ -87,14 +86,32 @@ public sealed class DiscordMessengerTests
         Assert.Empty(m_discord.Requests);
     }
 
-    [Fact]
-    public async Task ARedirectSendsEverythingToTheTestTarget()
+    [Theory]
+    [InlineData(DiscordDelivery.Channel)]
+    [InlineData(DiscordDelivery.Dm)]
+    [InlineData(DiscordDelivery.DmThenChannel)]
+    public async Task ANonLiveProcessNeverMessagesRealDiscord(DiscordDelivery delivery)
     {
-        await SendAsync(new DiscordNotifyOptions { RedirectUserId = Redirect });
+        var result = await SendAsync(delivery: delivery, apiBase: RealDiscord);
 
-        var post = Assert.Single(m_discord.Requests);
-        Assert.Equal($"<@{Redirect}>, {Content}", post.Body.GetProperty("content").GetString());
-        Assert.DoesNotContain(Coach, post.Body.GetRawText());
+        Assert.Equal(DiscordSendOutcome.Failed, result.Outcome);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Theory]
+    [InlineData(RealDiscord, "C:/League/server/run/DraftLeagueLive.exe", true)]
+    [InlineData(RealDiscord, "C:/League/server/bin/Debug/net9.0/DraftLeague.Web.exe", false)]
+    [InlineData(RealDiscord, "C:/Program Files/dotnet/dotnet.exe", false)]
+    [InlineData(RealDiscord, null, false)]
+    [InlineData(ApiBase, "C:/League/server/bin/Debug/net9.0/DraftLeague.Web.exe", true)]
+    [InlineData("http://localhost:5197/api/v10/", null, true)]
+    public void OnlyTheLiveProcessOrALocalStubMaySend(string apiBase, string? processPath, bool expected)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Discord:ApiBase"] = apiBase })
+            .Build();
+
+        Assert.Equal(expected, DiscordApi.MaySend(config, processPath));
     }
 
     [Theory]
@@ -205,22 +222,21 @@ public sealed class DiscordMessengerTests
     #region Stubs
 
     private Task<DiscordSendResult> SendAsync(
-        DiscordNotifyOptions? options = null,
         DiscordDelivery delivery = DiscordDelivery.Channel,
         string token = BotToken,
-        string? channelId = ChannelId)
+        string? channelId = ChannelId,
+        string apiBase = ApiBase)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Discord:BotToken"] = token,
-                ["Discord:ApiBase"] = ApiBase,
+                ["Discord:ApiBase"] = apiBase,
             })
             .Build();
         var messenger = new DiscordMessenger(
             new StubFactory(m_discord),
             config,
-            new FixedOptions(options ?? new DiscordNotifyOptions()),
             NullLogger<DiscordMessenger>.Instance);
         return messenger.SendAsync(Coach, Content, delivery, channelId);
     }
@@ -257,15 +273,6 @@ public sealed class DiscordMessengerTests
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
-
-    private sealed class FixedOptions(DiscordNotifyOptions value) : IOptionsMonitor<DiscordNotifyOptions>
-    {
-        public DiscordNotifyOptions CurrentValue => value;
-
-        public DiscordNotifyOptions Get(string? name) => value;
-
-        public IDisposable? OnChange(Action<DiscordNotifyOptions, string?> listener) => null;
     }
 
     #endregion
