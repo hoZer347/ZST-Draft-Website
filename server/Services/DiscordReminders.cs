@@ -129,7 +129,7 @@ public sealed class DiscordReminders(
             reminder.UserId,
             reminder.Content,
             opts.DeliveryFor(reminder.Kind),
-            opts.ChannelFor(reminder.Kind),
+            opts.ChannelId,
             ct);
         switch (result.Outcome)
         {

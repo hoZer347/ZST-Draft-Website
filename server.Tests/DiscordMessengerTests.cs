@@ -19,7 +19,6 @@ public sealed class DiscordMessengerTests
     private const string BotToken = "test-bot-token";
     private const string Coach = "100000000000000001";
     private const string ChannelId = "200000000000000001";
-    private const string MatchChannelId = "200000000000000002";
     private const string DmChannelId = "300000000000000001";
     private const string Content = "Your pick is up!";
     private const string OpenDm = "/api/v10/users/@me/channels";
@@ -51,8 +50,8 @@ public sealed class DiscordMessengerTests
 
     [Theory]
     [InlineData(DiscordReminderKind.PickUp, DiscordDelivery.Channel)]
-    [InlineData(DiscordReminderKind.MatchUpcoming, DiscordDelivery.DmThenChannel)]
-    [InlineData(DiscordReminderKind.MatchSaturday, DiscordDelivery.DmThenChannel)]
+    [InlineData(DiscordReminderKind.MatchUpcoming, DiscordDelivery.Dm)]
+    [InlineData(DiscordReminderKind.MatchSaturday, DiscordDelivery.Dm)]
     public void DraftTurnsArePostedAndMatchesAreDmedByDefault(DiscordReminderKind kind, DiscordDelivery expected)
     {
         Assert.Equal(expected, new DiscordNotifyOptions().DeliveryFor(kind));
@@ -89,7 +88,6 @@ public sealed class DiscordMessengerTests
     [Theory]
     [InlineData(DiscordDelivery.Channel)]
     [InlineData(DiscordDelivery.Dm)]
-    [InlineData(DiscordDelivery.DmThenChannel)]
     public async Task ANonLiveProcessNeverMessagesRealDiscord(DiscordDelivery delivery)
     {
         var result = await SendAsync(delivery: delivery, apiBase: RealDiscord);
@@ -114,23 +112,6 @@ public sealed class DiscordMessengerTests
         Assert.Equal(expected, DiscordApi.MaySend(config, processPath));
     }
 
-    [Theory]
-    [InlineData(DiscordReminderKind.PickUp, ChannelId)]
-    [InlineData(DiscordReminderKind.MatchUpcoming, MatchChannelId)]
-    [InlineData(DiscordReminderKind.MatchSaturday, MatchChannelId)]
-    public void DraftTurnsAndMatchesHaveTheirOwnChannels(DiscordReminderKind kind, string expected)
-    {
-        Assert.Equal(expected, new DiscordNotifyOptions { ChannelId = ChannelId, MatchChannelId = MatchChannelId }.ChannelFor(kind));
-    }
-
-    [Theory]
-    [InlineData(DiscordReminderKind.PickUp)]
-    [InlineData(DiscordReminderKind.MatchUpcoming)]
-    [InlineData(DiscordReminderKind.MatchSaturday)]
-    public void WithoutAMatchChannelEverythingGoesToTheChannel(DiscordReminderKind kind)
-    {
-        Assert.Equal(ChannelId, new DiscordNotifyOptions { ChannelId = ChannelId }.ChannelFor(kind));
-    }
 
     #endregion
 
@@ -161,15 +142,13 @@ public sealed class DiscordMessengerTests
     }
 
     [Fact]
-    public async Task ClosedDmsFallBackToTheChannel()
+    public async Task ClosedDmsNeverPostInAChannel()
     {
         m_discord.Respond = r => r.Path == OpenDm ? DmsClosed() : null;
 
-        var result = await SendAsync(delivery: DiscordDelivery.DmThenChannel);
+        await SendAsync(delivery: new DiscordNotifyOptions().DeliveryFor(DiscordReminderKind.MatchSaturday));
 
-        Assert.Equal(DiscordSendOutcome.Sent, result.Outcome);
-        Assert.Equal($"/api/v10/channels/{ChannelId}/messages", m_discord.Requests[^1].Path);
-        Assert.Equal($"<@{Coach}>, {Content}", m_discord.Requests[^1].Body.GetProperty("content").GetString());
+        Assert.DoesNotContain(m_discord.Requests, r => r.Path.StartsWith("/api/v10/channels/"));
     }
 
     #endregion

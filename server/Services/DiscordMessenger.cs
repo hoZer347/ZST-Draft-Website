@@ -23,8 +23,8 @@ public interface IDiscordMessenger
         CancellationToken ct = default);
 }
 
-/// <summary>Sends a coach a message as the bot: a DM, a post in <c>channelId</c> that
-/// pings them, or a DM with the channel as the fallback (<see cref="DiscordDelivery"/>).</summary>
+/// <summary>Sends a coach a message as the bot: a DM, or a post in <c>channelId</c> that
+/// pings them (<see cref="DiscordDelivery"/>).</summary>
 public sealed class DiscordMessenger(
     IHttpClientFactory http,
     IConfiguration config,
@@ -52,18 +52,9 @@ public sealed class DiscordMessenger(
 
         try
         {
-            switch (delivery)
-            {
-                case DiscordDelivery.Dm:
-                    return await SendDmAsync(client, baseUrl, token, userId, content, ct);
-                case DiscordDelivery.Channel:
-                    return await SendToChannelAsync(client, baseUrl, token, channelId, userId, content, ct);
-                default:
-                    var dm = await SendDmAsync(client, baseUrl, token, userId, content, ct);
-                    if (dm.Outcome != DiscordSendOutcome.Failed || string.IsNullOrWhiteSpace(channelId)) return dm;
-                    log.LogInformation("DM to {User} failed ({Error}), posting in the channel", userId, dm.Error);
-                    return await SendToChannelAsync(client, baseUrl, token, channelId, userId, content, ct);
-            }
+            return delivery == DiscordDelivery.Dm
+                ? await SendDmAsync(client, baseUrl, token, userId, content, ct)
+                : await SendToChannelAsync(client, baseUrl, token, channelId, userId, content, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
             && !ct.IsCancellationRequested)

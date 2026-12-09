@@ -25,7 +25,6 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
     private const string CoachB = "100000000000000002";
     private const string NoLongerDue = "no longer due";
     private const string DraftChannel = "200000000000000001";
-    private const string MatchChannel = "200000000000000002";
     private const string LocalStub = "http://127.0.0.1:9/api/v10/";
     private const string RealDiscord = "https://discord.com/api/v10/";
     private const int Week = 1;
@@ -111,7 +110,7 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task MatchRemindersAreDmedWithTheMatchChannelAsTheFallback()
+    public async Task MatchRemindersAreOnlyDmed()
     {
         using var host = Host();
         await SeedMatchAsync(host);
@@ -120,8 +119,7 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
         await RunAsync(host);
 
         Assert.Equal(4, m_messenger.Sent.Count);
-        Assert.All(m_messenger.Sent, s => Assert.Equal(MatchChannel, s.ChannelId));
-        Assert.All(m_messenger.Sent, s => Assert.Equal(DiscordDelivery.DmThenChannel, s.Delivery));
+        Assert.All(m_messenger.Sent, s => Assert.Equal(DiscordDelivery.Dm, s.Delivery));
     }
 
     #endregion
@@ -278,7 +276,6 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
                 ["Discord:ApiBase"] = apiBase,
                 ["Discord:Notify:MaxAttempts"] = MaxAttempts.ToString(),
                 ["Discord:Notify:ChannelId"] = DraftChannel,
-                ["Discord:Notify:MatchChannelId"] = MatchChannel,
             }));
             b.ConfigureTestServices(s =>
             {

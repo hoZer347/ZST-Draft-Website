@@ -6,7 +6,6 @@ public enum DiscordDelivery
 {
     Dm,
     Channel,
-    DmThenChannel,
 }
 
 /// <summary>Settings for the coach reminders, bound from <see cref="Section"/>.</summary>
@@ -17,11 +16,9 @@ public sealed class DiscordNotifyOptions
     /// <summary>False plans and sends nothing. Only the live watchdog turns it on.</summary>
     public bool Enabled { get; set; }
     public DiscordDelivery PickDelivery { get; set; } = DiscordDelivery.Channel;
-    public DiscordDelivery MatchDelivery { get; set; } = DiscordDelivery.DmThenChannel;
-    /// <summary>Where draft turns are announced, and match reminders too unless
-    /// <see cref="MatchChannelId"/> is set.</summary>
+    public DiscordDelivery MatchDelivery { get; set; } = DiscordDelivery.Dm;
+    /// <summary>Where anything sent by <see cref="DiscordDelivery.Channel"/> is posted.</summary>
     public string? ChannelId { get; set; }
-    public string? MatchChannelId { get; set; }
     public string SiteUrl { get; set; } = "https://zst.loomhozer.ca/";
     public DayOfWeek NoticeDay { get; set; } = DayOfWeek.Monday;
     public TimeSpan NoticeTime { get; set; } = TimeSpan.Zero;
@@ -30,9 +27,6 @@ public sealed class DiscordNotifyOptions
     public string TimeZone { get; set; } = "America/Toronto";
     public int PollSeconds { get; set; } = 15;
     public int MaxAttempts { get; set; } = 5;
-
-    public string? ChannelFor(DiscordReminderKind kind)
-        => kind == DiscordReminderKind.PickUp || string.IsNullOrWhiteSpace(MatchChannelId) ? ChannelId : MatchChannelId;
 
     public DiscordDelivery DeliveryFor(DiscordReminderKind kind)
         => kind == DiscordReminderKind.PickUp ? PickDelivery : MatchDelivery;
