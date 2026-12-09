@@ -1046,6 +1046,41 @@ public static class ScheduleApi
         return rounds.Sum(x => x.Count);
     }
 
+    private const int DaysPerWeek = 7;
+    private const int DueHour = 23;
+    private const int DueMinute = 59;
+
+    /// <summary>
+    /// When week 1 is due once a draft finishes: Sunday 23:59 UTC of the week that starts
+    /// on the first Monday strictly after the completion's UTC date.
+    /// </summary>
+    public static DateTimeOffset FirstDueAfterDraft(DateTimeOffset completedAt)
+    {
+        var date = completedAt.UtcDateTime.Date;
+        var toMonday = ((int)DayOfWeek.Monday - (int)date.DayOfWeek + DaysPerWeek) % DaysPerWeek;
+        if (toMonday == 0) toMonday = DaysPerWeek;
+        return new DateTimeOffset(date.AddDays(toMonday + DaysPerWeek - 1), TimeSpan.Zero)
+            .AddHours(DueHour).AddMinutes(DueMinute);
+    }
+
+    /// <summary>
+    /// Moves a league's pending regular-season games to the weeks after the draft
+    /// finished. Skipped once any result is in, like <see cref="GenerateAsync"/>.
+    /// </summary>
+    public static async Task ReanchorAfterDraftAsync(AppDbContext db, int leagueId, DateTimeOffset completedAt, CancellationToken ct = default)
+    {
+        if (await db.Matches.AnyAsync(m => m.LeagueId == leagueId && m.Result != MatchResult.Pending, ct))
+            return;
+
+        var firstDue = FirstDueAfterDraft(completedAt);
+        var matches = await db.Matches
+            .Where(m => m.LeagueId == leagueId && m.PlayoffRound == null && m.ScheduledFor != null)
+            .ToListAsync(ct);
+        foreach (var match in matches)
+            match.ScheduledFor = firstDue.AddDays(DaysPerWeek * (match.Week - 1));
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>
     /// Weeks in ONE full single round-robin for <paramref name="players"/> players:
     /// (players - 1) when even, players when odd (the extra week carries the byes, so

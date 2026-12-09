@@ -175,7 +175,10 @@ tab, dimmed, with the stats it earned. Engine:
 
 Once a draft finishes the server lays down a round-robin schedule
 ([ScheduleApi](server/Api/ScheduleApi.cs)): a full single round-robin, byes for
-odd rosters, one game per pair. Coaches build their teams in the Teambuilder tab
+odd rosters, one game per pair. It is laid down when the draft starts so the Schedule
+tab shows it, then re-anchored when the draft completes: week 1 is due Sunday 23:59 UTC
+of the week starting the first Monday after the draft finished, each later week seven
+days on (skipped once any result is in). Coaches build their teams in the Teambuilder tab
 (the official Showdown client pointed at our custom `gen9championsnatdexzstseason4`
 format) and battle on the private server. That format's validator
 (`battle-server/showdown-config/custom-formats.js`) enforces the draft per coach:

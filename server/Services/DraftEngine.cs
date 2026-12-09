@@ -820,9 +820,12 @@ public class DraftEngine(AppDbContext db, IDraftNotifier notifier, ILogger<Draft
 
         if (AllRostersFull(draft) || draft.Order.All(s => s.Done))
         {
+            var justCompleted = draft.State != DraftState.Complete;
             draft.State = DraftState.Complete;
             StopClock(draft);
             RemoveOffered(draft, draft.Offered);
+            if (justCompleted)
+                await Api.ScheduleApi.ReanchorAfterDraftAsync(db, draft.LeagueId, DateTimeOffset.UtcNow, ct);
         }
         else
         {
