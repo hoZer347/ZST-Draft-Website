@@ -53,8 +53,9 @@ Supply `Discord:Notify:ChannelId` (draft turns) and
 `Discord:Notify:MatchChannelId` (match notices and reminders; unset, they go to `ChannelId`) out
 of band like the bot token. `Discord:Notify:Enabled` is false in `appsettings.json` and is set
 only by the live watchdog (`server/keep-server-up.ps1`), never in user secrets, which verify
-instances and tests share. `Discord:Notify:RedirectUserId` sends every message to one test
-account instead.
+instances and tests share. Only the live `DraftLeagueLive` process may reach real Discord: any
+other process (tests, demos, verify instances) sends nothing unless `Discord:ApiBase` points at a
+local stub.
 
 ## The two keys, and their blast radius
 
