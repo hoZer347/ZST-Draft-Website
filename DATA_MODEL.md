@@ -62,7 +62,7 @@ erDiagram
 - **LeagueBan**: one season's override of a move's or item's default legality, unique per
   `(LeagueId, Kind, ShowdownId)`. `Kind` is `move` or `item`, `ShowdownId` the engine id,
   `Banned` the season's state. Only entries that differ from the format's default (built by
-  `battle-server/scripts/ban-catalog.js`) are stored; the Tier Shifts "Moves / Items" tab edits
+  `battle-server/scripts/ban-catalog.js`) are stored; the admin Tiering tab's "Moves / Items" view edits
   them for the URL's season, never an imported one. A new season copies them; the battle server
   and teambuilder read the current season's through `/api/showdown/bans`.
 - **PokemonEntry**: one draftable mon, S/A/B/C only. `Tier` (S/A/B/C) is the mon's tier in

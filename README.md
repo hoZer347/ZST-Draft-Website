@@ -308,7 +308,8 @@ profiles; its Tier column only seeds a season that has no Pokedex yet. An admin'
 tab edits the URL season's tiers (S A B C, X banned, Z bad, ? untiered), applying at
 once to the pool; a mon drafted, picked or on offer this season can't leave S/A/B/C.
 A past season is seeded from its own pool if it has no Pokedex and edits like the
-current one, but an imported season is never edited. The Teambuilder gets the current
+current one, but an imported season is never edited. Its Moves / Items view bans or
+unbans single moves and items for that season. The Teambuilder gets the current
 season's tiers (below).
 The Standings tab counts regular-season games only.
 
