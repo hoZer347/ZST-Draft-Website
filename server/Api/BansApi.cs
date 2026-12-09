@@ -11,8 +11,8 @@ public sealed record BanRequest(bool Banned);
 /// <summary>
 /// The league's move and item bans. The format defines each entry's default; a season stores
 /// only the entries it flips (<see cref="LeagueBan"/>). The battle server reads the current
-/// season's effective bans anonymously; the Tier Shifts tab reads and (for admins) edits any
-/// season's, chosen by the <c>season</c> query like the Tiering tab.
+/// season's effective bans anonymously; the admin Tiering tab reads and edits any season's,
+/// chosen by the <c>season</c> query.
 /// </summary>
 public static class BansApi
 {
@@ -40,31 +40,28 @@ public static class BansApi
             });
         });
 
-        var api = app.MapGroup("/api").RequireAuthorization();
-        if (corsPolicy is not null) api.RequireCors(corsPolicy);
+        var admin = app.MapGroup("/api/admin").RequireAuthorization(p => p.RequireRole("admin"));
+        if (corsPolicy is not null) admin.RequireCors(corsPolicy);
 
-        api.MapGet("/bans", async (
+        admin.MapGet("/bans", async (
             string? season,
             ClaimsPrincipal me,
             AppDbContext db,
             IBanCatalog catalog,
             CancellationToken ct) =>
         {
+            if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
             if (await Seasons.LeagueIdAsync(db, season, ct) is not int leagueId) return Results.NotFound();
             if (await catalog.GetAsync(ct) is not { } cat) return Results.Json(Unavailable(), statusCode: StatusCodes.Status503ServiceUnavailable);
 
             var overrides = await OverridesAsync(db, leagueId, ct);
-            var editable = await me.IsAdminAsync(db, ct) && !await Seasons.IsImportedAsync(db, leagueId, ct);
             return Results.Ok(new
             {
-                editable,
+                editable = !await Seasons.IsImportedAsync(db, leagueId, ct),
                 moves = cat.Moves.Select(e => MoveRow(e, Effective(overrides, LeagueBan.MoveKind, e))).ToList(),
                 items = cat.Items.Select(e => ItemRow(e, Effective(overrides, LeagueBan.ItemKind, e))).ToList(),
             });
         });
-
-        var admin = app.MapGroup("/api/admin").RequireAuthorization(p => p.RequireRole("admin"));
-        if (corsPolicy is not null) admin.RequireCors(corsPolicy);
 
         admin.MapPut("/bans/{kind}/{id}", async (
             string kind,

@@ -76,7 +76,7 @@
 
   // The move and item bans for a season selection.
   function bansPath(season) {
-    return oneSeasonPath('/api/bans', season);
+    return oneSeasonPath('/api/admin/bans', season);
   }
 
   // One move or item's ban edit in a season selection.

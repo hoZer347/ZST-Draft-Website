@@ -287,12 +287,12 @@ test("a past season's tier shifts name its league", () => {
 });
 
 test("the current season's bans need no season", () => {
-  assert.equal(bansPath(CURRENT_SEASON), '/api/bans');
+  assert.equal(bansPath(CURRENT_SEASON), '/api/admin/bans');
   assert.equal(banPath('move', 'swagger', CURRENT_SEASON), '/api/admin/bans/move/swagger');
 });
 
 test("a past season's bans name its league", () => {
-  assert.equal(bansPath('2'), '/api/bans?season=2');
+  assert.equal(bansPath('2'), '/api/admin/bans?season=2');
   assert.equal(banPath('item', 'firegem', '2'), '/api/admin/bans/item/firegem?season=2');
 });
 

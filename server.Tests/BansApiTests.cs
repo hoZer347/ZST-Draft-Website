@@ -66,7 +66,7 @@ public sealed class BansApiTests : IAsyncLifetime
     private async Task<JsonElement> ListAsync(int? season = null, HttpClient? client = null)
     {
         client ??= await AdminAsync();
-        return await client.GetFromJsonAsync<JsonElement>($"/api/bans{Season(season)}");
+        return await client.GetFromJsonAsync<JsonElement>($"/api/admin/bans{Season(season)}");
     }
 
     private async Task<HttpResponseMessage> SetAsync(
@@ -139,26 +139,30 @@ public sealed class BansApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_an_admin_on_a_season_that_is_not_imported_may_edit()
+    public async Task Only_a_season_that_is_not_imported_is_editable()
     {
-        var coach = await _factory.SignedInAsAsync(Coach);
-
         Assert.True((await ListAsync()).GetProperty("editable").GetBoolean());
         Assert.False((await ListAsync(_importedId)).GetProperty("editable").GetBoolean());
-        Assert.False((await ListAsync(client: coach)).GetProperty("editable").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_coach_may_not_list_the_bans()
+    {
+        var coach = await _factory.SignedInAsAsync(Coach);
+        Assert.Equal(HttpStatusCode.Forbidden, (await coach.GetAsync("/api/admin/bans")).StatusCode);
     }
 
     [Fact]
     public async Task Listing_needs_a_signed_in_caller()
     {
-        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync("/api/bans")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateClient().GetAsync("/api/admin/bans")).StatusCode);
     }
 
     [Fact]
     public async Task An_unknown_season_is_not_found()
     {
         var client = await AdminAsync();
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/bans?season=999999")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/admin/bans?season=999999")).StatusCode);
     }
 
     // ── editing ──────────────────────────────────────────────────────────
@@ -263,7 +267,7 @@ public sealed class BansApiTests : IAsyncLifetime
         _factory.Catalog.Value = null;
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await _factory.CreateClient().GetAsync("/api/showdown/bans")).StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await (await AdminAsync()).GetAsync("/api/bans")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await (await AdminAsync()).GetAsync("/api/admin/bans")).StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await SetAsync(MoveKind, Thunderbolt, true)).StatusCode);
     }
 
