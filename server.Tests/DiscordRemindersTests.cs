@@ -253,7 +253,7 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
 
         Assert.Equal(DraftEngineWindow, sent);
         Assert.NotEmpty(await WithDbAsync(host, db => db.Matches.Where(m => m.ScheduledFor != null).ToListAsync()));
-        Assert.All(m_messenger.Sent, s => Assert.Equal("Your pick is up!", s.Content));
+        Assert.All(m_messenger.Sent, s => Assert.Equal("Your pick is up!\n[zst.loomhozer.ca](<https://zst.loomhozer.ca/>)", s.Content));
         Assert.All(m_messenger.Sent, s => Assert.Equal(DiscordDelivery.Channel, s.Delivery));
         Assert.All(m_messenger.Sent, s => Assert.Equal(DraftChannel, s.ChannelId));
         Assert.Equal(DraftEngineWindow, m_messenger.Sent.Select(s => s.UserId).Distinct().Count());

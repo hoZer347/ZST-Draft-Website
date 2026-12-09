@@ -13,6 +13,7 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
 {
     private const string LeagueName = "ZST Test";
     private const string SiteUrl = "https://zst.loomhozer.ca/";
+    private const string SiteLink = "[zst.loomhozer.ca](<https://zst.loomhozer.ca/>)";
     private const string CoachA = "100000000000000001";
     private const string CoachB = "100000000000000002";
     private const string CoachC = "100000000000000003";
@@ -43,7 +44,7 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
         var picks = planned.Where(p => p.Kind == DiscordReminderKind.PickUp).OrderBy(p => p.Key).ToList();
         Assert.Equal([CoachA, CoachB], picks.Select(p => p.UserId));
         Assert.Equal($"pick:{draftId}:0:{Now.ToUnixTimeSeconds()}", picks[0].Key);
-        Assert.All(picks, p => Assert.Equal("Your pick is up!", p.Content));
+        Assert.All(picks, p => Assert.Equal($"Your pick is up!\n{SiteLink}", p.Content));
         Assert.All(picks, p => Assert.Equal(leagueId, p.LeagueId));
         Assert.Equal(2, planned.Count);
     }
@@ -108,7 +109,7 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
         Assert.Equal($"match:{matchId}:{teams[0]}", notices[0].Key);
         var due = SundayDue.ToUnixTimeSeconds();
         Assert.Equal(
-            $"Week {Week} of {LeagueName}: your match against Coach B is due <t:{due}:F> (<t:{due}:R>).\n{SiteUrl}",
+            $"Week {Week} of {LeagueName}: your match against Coach B is due <t:{due}:F> (<t:{due}:R>).\n{SiteLink}",
             notices[0].Content);
         Assert.Contains("against Coach A", notices[1].Content);
         Assert.DoesNotContain(planned, p => p.Kind == DiscordReminderKind.MatchSaturday);
@@ -164,8 +165,24 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
         Assert.Equal([CoachA, CoachB], reminders.Select(p => p.UserId));
         Assert.Equal($"saturday:{matchId}:{teams[0]}", reminders[0].Key);
         Assert.Equal(
-            $"Reminder: your Week {Week} match against Coach B in {LeagueName} hasn't been played yet. It's due <t:{SundayDue.ToUnixTimeSeconds()}:R>.\n{SiteUrl}",
+            $"Reminder: your Week {Week} match against Coach B in {LeagueName} hasn't been played yet. Due in 34 hours.\n{SiteLink}",
             reminders[0].Content);
+    }
+
+    [Theory]
+    [InlineData(34 * 60 - 1, "34 hours")]
+    [InlineData(60, "1 hour")]
+    [InlineData(1, "1 hour")]
+    [InlineData(61, "2 hours")]
+    public void TheReminderCountsWholeHoursLeftRoundedUp(int minutesLeft, string expected)
+    {
+        Assert.Equal(expected, DiscordReminderPlanner.HoursLeft(SundayDue, SundayDue.AddMinutes(-minutesLeft)));
+    }
+
+    [Fact]
+    public void TheSiteIsAMaskedLinkWithoutAPreview()
+    {
+        Assert.Equal(SiteLink, DiscordReminderPlanner.SiteLink(SiteUrl));
     }
 
     [Fact]

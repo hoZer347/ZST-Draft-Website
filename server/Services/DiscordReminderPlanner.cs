@@ -12,6 +12,7 @@ public static class DiscordReminderPlanner
 
     private const int DaysInWeek = 7;
     private const string PickUpContent = "Your pick is up!";
+    private const int OneHour = 1;
 
     public static async Task<List<Planned>> PlanAsync(
         AppDbContext db,
@@ -32,7 +33,7 @@ public static class DiscordReminderPlanner
             .Include(d => d.Order)
             .FirstOrDefaultAsync(d => d.LeagueId == league.Id, ct);
         if (draft?.State == DraftState.Running)
-            PlanDraft(league, draft, teams, planned);
+            PlanDraft(options, league, draft, teams, planned);
         if (draft is null || draft.State == DraftState.Complete)
             await PlanMatchesAsync(db, options, league, teams, now, planned, ct);
         return planned;
@@ -56,7 +57,20 @@ public static class DiscordReminderPlanner
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(at, zone), TimeSpan.Zero);
     }
 
+    /// <summary>Whole hours until <paramref name="due"/>, rounded up so a reminder never
+    /// promises more time than is left.</summary>
+    public static string HoursLeft(DateTimeOffset due, DateTimeOffset now)
+    {
+        var hours = (int)Math.Ceiling((due - now).TotalHours);
+        return hours == OneHour ? $"{hours} hour" : $"{hours} hours";
+    }
+
+    /// <summary>A masked link showing the site's host; the angle brackets stop Discord
+    /// adding a preview card under every reminder.</summary>
+    public static string SiteLink(string url) => $"[{new Uri(url).Host}](<{url}>)";
+
     private static void PlanDraft(
+        DiscordNotifyOptions options,
         League league,
         Draft draft,
         Dictionary<int, Team> teams,
@@ -73,7 +87,7 @@ public static class DiscordReminderPlanner
                 league.Id,
                 team.CoachId,
                 DiscordReminderKind.PickUp,
-                PickUpContent));
+                $"{PickUpContent}\n{SiteLink(options.SiteUrl)}"));
         }
     }
 
@@ -108,6 +122,7 @@ public static class DiscordReminderPlanner
                 label = $"Week {match.Week}";
 
             var unix = due.ToUnixTimeSeconds();
+            var link = SiteLink(options.SiteUrl);
             var saturday = now >= ReminderAt(due, options);
             foreach (var (team, opponent) in new[] { (home, away), (away, home) })
             {
@@ -118,14 +133,14 @@ public static class DiscordReminderPlanner
                     league.Id,
                     team.CoachId,
                     DiscordReminderKind.MatchUpcoming,
-                    $"{label} of {league.Name}: your match against {opponent.CoachName} is due <t:{unix}:F> (<t:{unix}:R>).\n{options.SiteUrl}"));
+                    $"{label} of {league.Name}: your match against {opponent.CoachName} is due <t:{unix}:F> (<t:{unix}:R>).\n{link}"));
                 if (saturday)
                     planned.Add(new Planned(
                         $"saturday:{match.Id}:{team.Id}",
                         league.Id,
                         team.CoachId,
                         DiscordReminderKind.MatchSaturday,
-                        $"Reminder: your {label} match against {opponent.CoachName} in {league.Name} hasn't been played yet. It's due <t:{unix}:R>.\n{options.SiteUrl}"));
+                        $"Reminder: your {label} match against {opponent.CoachName} in {league.Name} hasn't been played yet. Due in {HoursLeft(due, now)}.\n{link}"));
             }
         }
     }
