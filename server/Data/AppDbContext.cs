@@ -46,6 +46,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DeviceRegistration> DeviceRegistrations => Set<DeviceRegistration>();
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
     public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
+    public DbSet<DiscordReminder> DiscordReminders => Set<DiscordReminder>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder cfg)
     {
@@ -54,6 +55,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<DiscordReminder>()
+            .HasIndex(r => r.Key)
+            .IsUnique();
+
         // Discord's snowflake is the identity for the whole system, one row
         // per Discord account, no duplicates.
         b.Entity<User>()

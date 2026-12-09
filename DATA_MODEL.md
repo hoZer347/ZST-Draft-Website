@@ -47,7 +47,8 @@ erDiagram
   (`GET /api/seasons`, `POST /api/admin/seasons` starts the next,
   `DELETE /api/admin/seasons/{id}?confirm=<name>` deletes one and all its rows). `Imported` marks a
   season built from collected history (README, Past seasons): its `CreatedAt` is the
-  day its draft began, and nothing may change it afterwards.
+  day its draft began, and nothing may change it afterwards. `Simulated` marks one filled by
+  a dev season simulator.
   `PickTimerSeconds` (default 300) is the per-pick clock.
 - **TierRule**: per-tier format, unique per `(LeagueId, Tier)`. `SlotsPerTeam` (how
   many of this tier a team drafts) and `OptionsOffered` (how many random options a
@@ -203,6 +204,16 @@ forfeited series is one decided game with no scores), see
 auto-reported from the Showdown server to `/api/showdown/report`, scored, and scraped
 into stats by [ReplayStatsScraper](server/Services/ReplayStatsScraper.cs). See the
 README for that pipeline.
+
+## Discord reminders
+
+`DiscordReminders` holds one row per message the bot owes a coach: unique `Key` (what it is
+about, e.g. `pick:{draftId}:{position}:{turnStart}`, `match:{matchId}:{teamId}`,
+`saturday:{matchId}:{teamId}`), `LeagueId`, `UserId` (Discord id), `Kind` (PickUp,
+MatchUpcoming, MatchSaturday), `Content`, `CreatedAt`, `SentAt`, `Attempts`, `NextAttemptAt`
+and `FailureReason` (set on a permanent failure, retries exhausted, or "no longer due").
+[DiscordReminders](server/Services/DiscordReminders.cs) queues and sends them from the plan
+in [DiscordReminderPlanner](server/Services/DiscordReminderPlanner.cs); see AUTH_SETUP.md.
 
 ## Team pastes
 

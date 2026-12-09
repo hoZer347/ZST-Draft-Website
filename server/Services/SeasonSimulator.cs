@@ -38,6 +38,8 @@ public class SeasonSimulator(AppDbContext db, HttpClient http, ILogger<SeasonSim
         var draft = await db.Drafts.Include(d => d.League).FirstOrDefaultAsync(d => d.Id == draftId, ct)
                     ?? throw new InvalidOperationException("Draft not found");
         var leagueId = draft.LeagueId;
+        draft.League.Simulated = true;
+        await db.SaveChangesAsync(ct);
         var data = LoadData();
 
         // ── wipe the league back to a blank slate ──────────────────────────

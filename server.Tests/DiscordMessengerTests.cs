@@ -1,0 +1,254 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using DraftLeague.Web.Models;
+using DraftLeague.Web.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace DraftLeague.Web.Tests;
+
+/// <summary>
+/// How a reminder reaches Discord: a ping in the league channel, a DM, or a DM falling back to
+/// the channel, and how each answer Discord gives is read as sent, retry later or give up.
+/// </summary>
+public sealed class DiscordMessengerTests
+{
+    private const string ApiBase = "https://discord.test/api/v10/";
+    private const string BotToken = "test-bot-token";
+    private const string Coach = "100000000000000001";
+    private const string Redirect = "100000000000000009";
+    private const string ChannelId = "200000000000000001";
+    private const string MatchChannelId = "200000000000000002";
+    private const string DmChannelId = "300000000000000001";
+    private const string Content = "Your pick is up in the ZST Test draft.";
+    private const string OpenDm = "/api/v10/users/@me/channels";
+    private const int DmsClosedCode = 50007;
+    private const double RetryAfterSeconds = 2.5;
+
+    private readonly StubDiscord m_discord = new();
+
+    #region Channel
+
+    [Fact]
+    public async Task TheChannelPostPingsTheCoachAndOnlyThem()
+    {
+        var result = await SendAsync(new DiscordNotifyOptions());
+
+        Assert.Equal(DiscordSendOutcome.Sent, result.Outcome);
+        var post = Assert.Single(m_discord.Requests);
+        Assert.Equal($"/api/v10/channels/{ChannelId}/messages", post.Path);
+        Assert.Equal($"Bot {BotToken}", post.Authorization);
+        Assert.Equal($"<@{Coach}> {Content}", post.Body.GetProperty("content").GetString());
+        Assert.Equal([Coach], post.Body.GetProperty("allowed_mentions").GetProperty("users").EnumerateArray().Select(u => u.GetString()));
+    }
+
+    [Fact]
+    public void ChannelDeliveryIsTheDefault()
+    {
+        Assert.Equal(DiscordDelivery.Channel, new DiscordNotifyOptions().Delivery);
+        Assert.False(new DiscordNotifyOptions().Enabled);
+    }
+
+    [Fact]
+    public async Task NoChannelIdIsAFailureWithoutACall()
+    {
+        var result = await SendAsync(new DiscordNotifyOptions(), channelId: null);
+
+        Assert.Equal(DiscordSendOutcome.Failed, result.Outcome);
+        Assert.Equal("no channel id", result.Error);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Fact]
+    public async Task NoBotTokenIsAFailureWithoutACall()
+    {
+        var result = await SendAsync(new DiscordNotifyOptions(), token: "");
+
+        Assert.Equal(DiscordSendOutcome.Failed, result.Outcome);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Fact]
+    public async Task ARedirectSendsEverythingToTheTestTarget()
+    {
+        await SendAsync(new DiscordNotifyOptions { RedirectUserId = Redirect });
+
+        var post = Assert.Single(m_discord.Requests);
+        Assert.Equal($"<@{Redirect}> {Content}", post.Body.GetProperty("content").GetString());
+        Assert.DoesNotContain(Coach, post.Body.GetRawText());
+    }
+
+    [Theory]
+    [InlineData(DiscordReminderKind.PickUp, ChannelId)]
+    [InlineData(DiscordReminderKind.MatchUpcoming, MatchChannelId)]
+    [InlineData(DiscordReminderKind.MatchSaturday, MatchChannelId)]
+    public void DraftTurnsAndMatchesHaveTheirOwnChannels(DiscordReminderKind kind, string expected)
+    {
+        Assert.Equal(expected, new DiscordNotifyOptions { ChannelId = ChannelId, MatchChannelId = MatchChannelId }.ChannelFor(kind));
+    }
+
+    [Theory]
+    [InlineData(DiscordReminderKind.PickUp)]
+    [InlineData(DiscordReminderKind.MatchUpcoming)]
+    [InlineData(DiscordReminderKind.MatchSaturday)]
+    public void WithoutAMatchChannelEverythingGoesToTheChannel(DiscordReminderKind kind)
+    {
+        Assert.Equal(ChannelId, new DiscordNotifyOptions { ChannelId = ChannelId }.ChannelFor(kind));
+    }
+
+    #endregion
+
+    #region Direct messages
+
+    [Fact]
+    public async Task ADmOpensTheChannelThenPostsInIt()
+    {
+        var result = await SendAsync(new DiscordNotifyOptions { Delivery = DiscordDelivery.Dm });
+
+        Assert.Equal(DiscordSendOutcome.Sent, result.Outcome);
+        Assert.Equal(2, m_discord.Requests.Count);
+        Assert.Equal(OpenDm, m_discord.Requests[0].Path);
+        Assert.Equal(Coach, m_discord.Requests[0].Body.GetProperty("recipient_id").GetString());
+        Assert.Equal($"/api/v10/channels/{DmChannelId}/messages", m_discord.Requests[1].Path);
+        Assert.Equal(Content, m_discord.Requests[1].Body.GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task ClosedDmsAreAFailure()
+    {
+        m_discord.Respond = r => r.Path == OpenDm ? DmsClosed() : null;
+
+        var result = await SendAsync(new DiscordNotifyOptions { Delivery = DiscordDelivery.Dm });
+
+        Assert.Equal(DiscordSendOutcome.Failed, result.Outcome);
+        Assert.Equal("DMs closed", result.Error);
+    }
+
+    [Fact]
+    public async Task ClosedDmsFallBackToTheChannel()
+    {
+        m_discord.Respond = r => r.Path == OpenDm ? DmsClosed() : null;
+
+        var result = await SendAsync(new DiscordNotifyOptions { Delivery = DiscordDelivery.DmThenChannel });
+
+        Assert.Equal(DiscordSendOutcome.Sent, result.Outcome);
+        Assert.Equal($"/api/v10/channels/{ChannelId}/messages", m_discord.Requests[^1].Path);
+        Assert.Equal($"<@{Coach}> {Content}", m_discord.Requests[^1].Body.GetProperty("content").GetString());
+    }
+
+    #endregion
+
+    #region Answers
+
+    [Fact]
+    public async Task ARateLimitIsARetryAfterDiscordsWait()
+    {
+        m_discord.Respond = _ => Json(
+            HttpStatusCode.TooManyRequests,
+            $"{{\"message\":\"You are being rate limited.\",\"retry_after\":{RetryAfterSeconds}}}");
+
+        var result = await SendAsync(new DiscordNotifyOptions());
+
+        Assert.Equal(DiscordSendOutcome.Retry, result.Outcome);
+        Assert.Equal(TimeSpan.FromSeconds(RetryAfterSeconds), result.RetryAfter);
+    }
+
+    [Fact]
+    public async Task AServerErrorIsARetry()
+    {
+        m_discord.Respond = _ => Json(HttpStatusCode.BadGateway, "{}");
+
+        Assert.Equal(DiscordSendOutcome.Retry, (await SendAsync(new DiscordNotifyOptions())).Outcome);
+    }
+
+    [Fact]
+    public async Task AnUnreachableDiscordIsARetry()
+    {
+        m_discord.Respond = _ => throw new HttpRequestException("no route");
+
+        Assert.Equal(DiscordSendOutcome.Retry, (await SendAsync(new DiscordNotifyOptions())).Outcome);
+    }
+
+    [Fact]
+    public async Task MissingAccessIsAFailureNamingDiscordsError()
+    {
+        m_discord.Respond = _ => Json(HttpStatusCode.Forbidden, "{\"message\":\"Missing Access\",\"code\":50001}");
+
+        var result = await SendAsync(new DiscordNotifyOptions());
+
+        Assert.Equal(DiscordSendOutcome.Failed, result.Outcome);
+        Assert.Contains("Missing Access", result.Error);
+        Assert.Contains("50001", result.Error);
+    }
+
+    #endregion
+
+    #region Stubs
+
+    private Task<DiscordSendResult> SendAsync(
+        DiscordNotifyOptions options,
+        string token = BotToken,
+        string? channelId = ChannelId)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Discord:BotToken"] = token,
+                ["Discord:ApiBase"] = ApiBase,
+            })
+            .Build();
+        var messenger = new DiscordMessenger(
+            new StubFactory(m_discord),
+            config,
+            new FixedOptions(options),
+            NullLogger<DiscordMessenger>.Instance);
+        return messenger.SendAsync(Coach, Content, channelId);
+    }
+
+    private static HttpResponseMessage DmsClosed() =>
+        Json(HttpStatusCode.Forbidden, $"{{\"message\":\"Cannot send messages to this user\",\"code\":{DmsClosedCode}}}");
+
+    private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed record Seen(string Path, string? Authorization, JsonElement Body);
+
+    private sealed class StubDiscord : HttpMessageHandler
+    {
+        public readonly List<Seen> Requests = [];
+
+        public Func<Seen, HttpResponseMessage?> Respond { get; set; } = _ => null;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var body = request.Content is null
+                ? default
+                : JsonDocument.Parse(await request.Content.ReadAsStringAsync(ct)).RootElement.Clone();
+            var seen = new Seen(request.RequestUri!.AbsolutePath, request.Headers.Authorization?.ToString(), body);
+            lock (Requests)
+                Requests.Add(seen);
+
+            return Respond(seen) ?? (seen.Path == OpenDm
+                ? Json(HttpStatusCode.OK, $"{{\"id\":\"{DmChannelId}\"}}")
+                : Json(HttpStatusCode.OK, "{\"id\":\"1\"}"));
+        }
+    }
+
+    private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed class FixedOptions(DiscordNotifyOptions value) : IOptionsMonitor<DiscordNotifyOptions>
+    {
+        public DiscordNotifyOptions CurrentValue => value;
+
+        public DiscordNotifyOptions Get(string? name) => value;
+
+        public IDisposable? OnChange(Action<DiscordNotifyOptions, string?> listener) => null;
+    }
+
+    #endregion
+}

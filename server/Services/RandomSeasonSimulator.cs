@@ -56,6 +56,8 @@ public class RandomSeasonSimulator(
                     ?? throw new InvalidOperationException("Draft not found");
         var league = draft.League;
         var leagueId = league.Id;
+        league.Simulated = true;
+        await db.SaveChangesAsync(ct);
         var tierRules = league.TierRules.OrderBy(r => r.Tier).ToList();
         if (tierRules.Count == 0) throw new InvalidOperationException("League has no tier rules");
         var quota = tierRules.ToDictionary(r => r.Tier, r => r.SlotsPerTeam);
@@ -208,6 +210,7 @@ public class RandomSeasonSimulator(
     public async Task<int> PlayOutAsync(int draftId, CancellationToken ct = default)
     {
         var leagueId = await db.Drafts.Where(d => d.Id == draftId).Select(d => d.LeagueId).FirstAsync(ct);
+        await db.Leagues.Where(l => l.Id == leagueId).ExecuteUpdateAsync(u => u.SetProperty(l => l.Simulated, true), ct);
         Task<int> PlayedAsync() => db.Matches.CountAsync(m => m.LeagueId == leagueId && m.Result != MatchResult.Pending, ct);
         var before = await PlayedAsync();
 

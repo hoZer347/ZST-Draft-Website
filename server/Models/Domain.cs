@@ -50,6 +50,9 @@ public class League
     /// are final: the site never seeds, schedules or generates games for it.</summary>
     public bool Imported { get; set; }
 
+    /// <summary>Filled in by a dev season simulator. Its coaches are never messaged.</summary>
+    public bool Simulated { get; set; }
+
     public List<Team> Teams { get; set; } = [];
     public List<PokemonEntry> Pool { get; set; } = [];
     public List<TierRule> TierRules { get; set; } = [];

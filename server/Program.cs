@@ -7,6 +7,7 @@ using DraftLeague.Web.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 
@@ -155,6 +156,13 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<SpriteCache>());
 builder.Services.AddHttpClient(DiscordProfileSync.Client, c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<DiscordProfileSync>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordProfileSync>());
+// Reminds coaches of their draft turn and upcoming matches (off unless Discord:Notify:Enabled).
+builder.Services.Configure<DiscordNotifyOptions>(builder.Configuration.GetSection(DiscordNotifyOptions.Section));
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient(DiscordMessenger.Client, c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddSingleton<IDiscordMessenger, DiscordMessenger>();
+builder.Services.AddSingleton<DiscordReminders>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordReminders>());
 // Random-team generator for the teambuilder "pre-build" option (best-effort;
 // no-ops if the battle-server/Node isn't present).
 builder.Services.AddScoped<NodeTeamGenerator>();

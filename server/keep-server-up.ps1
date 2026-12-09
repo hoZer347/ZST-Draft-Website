@@ -103,6 +103,7 @@ function Start-Showdown {
 }
 
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:Discord__Notify__Enabled = 'true'
 $env:ASPNETCORE_URLS        = 'http://localhost:5211'
 
 "$PID" | Out-File -FilePath $pidf -Encoding ascii -NoNewline

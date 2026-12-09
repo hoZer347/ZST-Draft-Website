@@ -31,6 +31,26 @@ public class RandomSeasonSimTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task A_simulated_season_never_reminds_its_real_coaches()
+    {
+        const string realCoach = "100000000000000001";
+        await Factory.SignedInAsAsync(realCoach);
+        var draftId = await DraftIdAsync();
+
+        using (var scope = Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<RandomSeasonSimulator>()
+                .SimulateAsync(draftId, teamCount: 4, seed: 7, realBattles: false);
+
+        using var check = Factory.Services.CreateScope();
+        var db = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        var leagueId = (await db.Drafts.FirstAsync(d => d.Id == draftId)).LeagueId;
+        Assert.True((await db.Leagues.FirstAsync(l => l.Id == leagueId)).Simulated);
+        Assert.Contains(await db.Teams.Where(t => t.LeagueId == leagueId).ToListAsync(), t => t.CoachId == realCoach);
+        Assert.Contains(await db.Matches.Where(m => m.LeagueId == leagueId).ToListAsync(), m => m.ScheduledFor > DateTimeOffset.UtcNow);
+        Assert.Empty(await DiscordReminderPlanner.PlanAsync(db, new DiscordNotifyOptions(), DateTimeOffset.UtcNow.AddDays(14)));
+    }
+
+    [Fact]
     public async Task Random_season_builds_a_valid_draft_and_pending_schedule_without_battles()
     {
         var draftId = await DraftIdAsync();
