@@ -153,8 +153,28 @@ function applyNickname(set, nicknames) {
   return true;
 }
 
+const NAME_COL = '<span class="col pokemonnamecol">';
+const COL_END = '</span>';
+
+function escapeHTML(s) {
+  return String(s).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;').split('"').join('&quot;');
+}
+
+// A Pokemon search row for a nicknamed pick: the nickname, the species in italics under it.
+function nicknameSearchRow(html, nickname) {
+  const start = String(html).indexOf(NAME_COL);
+  if (!nickname || start < 0) return html;
+  const nameStart = start + NAME_COL.length;
+  const end = html.indexOf(COL_END, nameStart);
+  if (end < 0) return html;
+  return html.slice(0, start) +
+    '<span class="col pokemonnamecol zst-nickcol"><span class="zst-nick">' + escapeHTML(nickname) + COL_END +
+    '<span class="zst-nickreal">' + html.slice(nameStart, end) + COL_END + COL_END +
+    html.slice(end + COL_END.length);
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { rosterSpeciesIds, filterPokemonResults, requiredMovesFrom, samePickIds, tbID, rosterNicknames, applyNickname };
+  module.exports = { rosterSpeciesIds, filterPokemonResults, requiredMovesFrom, samePickIds, tbID, rosterNicknames, applyNickname, nicknameSearchRow };
 }
 // The browser injection (serve-client.js) inlines this SOURCE, so expose the same
 // functions on window there, exactly as it runs in the Node tests.
@@ -164,4 +184,5 @@ if (typeof window !== 'undefined') {
   window.zstTbID = tbID;
   window.zstRosterNicknames = rosterNicknames;
   window.zstApplyNickname = applyNickname;
+  window.zstNicknameSearchRow = nicknameSearchRow;
 }

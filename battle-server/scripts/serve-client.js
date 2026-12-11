@@ -384,17 +384,46 @@ const ROSTER_RESTRICT = `<script>${ROSTER_LIB}</script>
     R.prototype.__zstNicknames = true;
     return true;
   }
+  // The Pokemon search list shows a nicknamed pick by its nickname, the species under it.
+  function installSearchNicknames() {
+    var S = window.BattleSearch;
+    if (!S || !S.prototype || typeof S.prototype.renderPokemonRow !== 'function' || typeof S.prototype.setType !== 'function') return false;
+    if (S.prototype.__zstNicknames) return true;
+    // The typed search keeps only a shortened format id, so note the team's own.
+    var setType = S.prototype.setType;
+    S.prototype.setType = function (type, format) {
+      this.__zstFormat = format;
+      return setType.apply(this, arguments);
+    };
+    var renderPokemonRow = S.prototype.renderPokemonRow;
+    S.prototype.renderPokemonRow = function (pokemon) {
+      var html = renderPokemonRow.apply(this, arguments);
+      try {
+        if (!NICKNAMES || !pokemon || !FORMATS[this.__zstFormat]) return html;
+        return window.zstNicknameSearchRow(html, NICKNAMES[window.zstTbID(pokemon.name)]);
+      } catch (e) { dbg('search nickname error ' + e); return html; }
+    };
+    S.prototype.__zstNicknames = true;
+    return true;
+  }
   // Poll: (re)fetch as the live login name resolves (auto-login runs async, esp. after
   // a hard refresh), build the allow-sets once rosters + Dex are ready, install the hook.
   var iv = setInterval(function () {
     fetchRosters();
     computeAllowed();
-    var hooked = installHook() && installNicknames();
+    var hooked = installHook() && installNicknames() && installSearchNicknames();
     if (hooked && ALLOWED_OWN && ALLOWED_SEASON && NICKNAMES) clearInterval(iv);
   }, 300);
   setTimeout(function () { clearInterval(iv); }, 120000);
 })();
 </script>`;
+
+const NICKNAME_STYLE = `<style>
+.utilichart .pokemonnamecol.zst-nickcol { padding-top: 2px; height: 27px; }
+.zst-nickcol .zst-nick, .zst-nickcol .zst-nickreal { display: block; overflow: hidden; text-overflow: ellipsis; }
+.zst-nickcol .zst-nick { line-height: 14px; }
+.zst-nickcol .zst-nickreal { font-style: italic; font-size: 8pt; line-height: 12px; opacity: .75; }
+</style>`;
 
 // Land a coach in the TEAMBUILDER, not the text lobby, when the draft app's
 // Teambuilder tab opens this client at /teambuilder. On desktop the teambuilder is a
@@ -562,7 +591,7 @@ function load(file) {
     // comment, so a naive `<script` match would bury CAPTURE_HEAD in a block
     // modern browsers never run. The first external script is the earliest real
     // client JS, so running just before it still beats the query-string strip.
-    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + megaSpriteFix() + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + FOCUS_TEAMBUILDER + '\n' + ORIGIN_TOOLTIP + '\n' + leagueBans() + '\n';
+    html = html.replace(/<script[^>]*\bsrc=/i, CAPTURE_HEAD + '\n$&') + AUTOLOGIN + '\n' + LOCK_IDENTITY + '\n' + CUSTOM_DEX + '\n' + megaSpriteFix() + '\n' + AUTO_TERA + '\n' + FORMAT_FILTER + '\n' + ROSTER_RESTRICT + '\n' + NICKNAME_STYLE + '\n' + FOCUS_TEAMBUILDER + '\n' + ORIGIN_TOOLTIP + '\n' + leagueBans() + '\n';
     // Cache-bust our LOCAL patched data files by their mtime. Their ?v= in the shell
     // is a hardcoded constant that never moves when patch-client-tiers.js rewrites the
     // file, so browsers (and Cloudflare) would serve the stale bytes forever. Stamping
