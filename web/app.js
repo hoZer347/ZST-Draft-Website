@@ -27,7 +27,7 @@ const el = {
   draftSettings: $('draft-settings'), setWeeks: $('set-weeks'), setTimeout: $('set-timeout'), weeksHint: $('weeks-hint'),
   devSignin: $('dev-signin'), devSigninSelect: $('dev-signin-select'),
   // team page
-  teamPage: $('team-page'), teamBody: $('team-body'), teamBanner: $('team-banner'), teamRoster: $('team-roster'), teamPlayerList: $('team-player-list'),
+  teamPage: $('team-page'), teamBody: $('team-body'), teamBanner: $('team-banner'), teamCustoms: $('team-customs'), teamRoster: $('team-roster'), teamPlayerList: $('team-player-list'),
   // tier list
   tlSearch: $('tl-search'), tlTiers: $('tl-tiers'), tlType1: $('tl-type1'), tlType2: $('tl-type2'), tlRoles: $('tl-roles'),
   tlAvailable: $('tl-available'), tlClear: $('tl-clear'), tlCount: $('tl-count'), tlBody: $('tl-body'),
@@ -454,6 +454,16 @@ async function removePlayer(p, li) {
 const STAT_ROWS = [['HP', 'hp'], ['Atk', 'atk'], ['Def', 'def'], ['SpA', 'spAtk'], ['SpD', 'spDef'], ['Spe', 'speed']];
 
 let teamPageId = null; // discordId of the team currently open
+let teamData = null; // the open team's payload, kept so the nicknames toggle can re-render it
+let teamCanEdit = false;
+if (el.teamCustoms) {
+  el.teamCustoms.checked = monCustomsOn();
+  el.teamCustoms.onchange = () => {
+    setMonCustomsOn(el.teamCustoms.checked);
+    if (teamData) renderTeam(teamData, teamCanEdit);
+  };
+}
+
 // Coaches with a team in the viewed season, for the team page's roster. Cached while
 // the page is open (switching teams reuses it) and dropped on close so a reopen picks
 // up any roster change.
@@ -602,11 +612,13 @@ async function openTeam(discordId) {
     const data = await res.json();
     if (teamPageId !== discordId) return; // another team took the page
     const me = Auth.user();
+    teamCanEdit = me?.discordId === data.discordId || !!me?.isAdmin;
+    teamData = data;
     renderTeamBanner(el.teamBanner, data, {
-      canEdit: me?.discordId === data.discordId || !!me?.isAdmin,
+      canEdit: teamCanEdit,
       season: viewSeason,
     });
-    renderTeam(data);
+    renderTeam(data, teamCanEdit);
   } catch (e) {
     el.teamBody.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: `Couldn't load team, ${e.message}` }));
   }
@@ -628,12 +640,13 @@ function closeTeam() {
   el.teamRoster.hidden = true;
   teamRosterTeams = null; // refetch on next open so a roster change shows up
   teamPageId = null;
+  teamData = null;
 }
 
 // pickMvp lives in pool-logic.js (loaded before this file) so it can be
 // unit-tested headlessly; it's a global here.
 
-function renderTeam(data) {
+function renderTeam(data, canEdit = false) {
   if (!data.mons.length) {
     el.teamBody.replaceChildren(Object.assign(document.createElement('p'), {
       className: 'muted', textContent: 'No mons drafted yet.',
@@ -664,13 +677,13 @@ function renderTeam(data) {
   const col = (mons) => {
     const c = document.createElement('div');
     c.className = 'tm-col';
-    c.append(...mons.map(monCard));
+    c.append(...mons.map((m) => monCard(m, { canEdit })));
     return c;
   };
   el.teamBody.replaceChildren(col(left), col(right));
 }
 
-function monCard(m) {
+function monCard(m, { canEdit = false } = {}) {
   const card = document.createElement('div');
   card.className = `tm-card tm--${m.tier}` + (m.__mvp ? ' mvp' : '') + (m.replaced ? ' tm-card--replaced' : '');
 
@@ -685,7 +698,10 @@ function monCard(m) {
 
   const name = document.createElement('div');
   name.className = 'tm-name';
-  name.textContent = m.name;
+  const nameText = document.createElement('span');
+  nameText.className = 'tm-name-text';
+  nameText.textContent = m.name;
+  name.append(nameText);
   const badge = document.createElement('span');
   badge.className = `tier-badge tier-badge--${m.tier}`;
   badge.textContent = m.tier;
@@ -766,6 +782,7 @@ function monCard(m) {
   card.append(main);
   // Battle stats scraped from the season's replays, down the right side.
   if (battle) card.append(battle);
+  decorateMonCard(card, m, canEdit);
   return card;
 }
 

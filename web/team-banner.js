@@ -1,7 +1,7 @@
 const TEAM_BANNER_TITLE_MAX = 60;
 const TEAM_BANNER_ACCEPT = 'image/png,image/jpeg,image/webp';
 
-function teamBannerButton(className, glyph, label) {
+function iconButton(className, glyph, label) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = className;
@@ -86,17 +86,17 @@ function renderTeamBanner(box, data, { canEdit, season, onChange }) {
       file.value = '';
       if (picked) send('/image', { method: 'PUT', body: picked });
     };
-    const upload = teamBannerButton('team-banner-upload', '\u2B06', 'Upload image');
+    const upload = iconButton('team-banner-upload', '\u2B06', 'Upload image');
     upload.onclick = () => file.click();
     tools.append(upload, file);
     if (banner.imageUrl) {
-      const remove = teamBannerButton('team-banner-remove', '\u2715', 'Remove image');
+      const remove = iconButton('team-banner-remove', '\u2715', 'Remove image');
       remove.onclick = () => send('/image', { method: 'DELETE' });
       tools.append(remove);
     }
     media.append(tools);
 
-    const edit = teamBannerButton('team-banner-edit-title', '\u270E', 'Edit title');
+    const edit = iconButton('team-banner-edit-title', '\u270E', 'Edit title');
     edit.onclick = () => {
       const input = document.createElement('input');
       input.className = 'team-banner-title-input';

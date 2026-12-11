@@ -1196,6 +1196,58 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
 }
 .tm-sprite { grid-area: sprite; width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; }
 .tm-name { grid-area: name; font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tm-name-text { min-width: 0; overflow-wrap: anywhere; }
+.tm-top:has(.tm-species) {
+  grid-template-areas:
+    'sprite name name'
+    'sprite species bst'
+    'sprite types bst'
+    'abilities abilities abilities';
+}
+.tm-top:has(.tm-species) .tm-name { flex-wrap: nowrap; line-height: 1.2; }
+.tm-top:has(.tm-species) .tm-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-top:has(.tm-species) .tm-types { margin: 0; }
+.tm-species { grid-area: species; min-width: 0; margin-bottom: 4px; font-size: 11px; line-height: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-edit-nickname,
+.tm-sprite-tools button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tm-edit-nickname:hover,
+.tm-sprite-tools button:hover { border-color: var(--accent); }
+.tm-nickname-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.tm-top { position: relative; }
+.tm-sprite-tools { position: absolute; top: 0; left: 0; width: 56px; display: flex; justify-content: center; gap: 2px; opacity: 0; transition: opacity .12s; }
+.tm-top:hover .tm-sprite-tools,
+.tm-top:focus-within .tm-sprite-tools { opacity: 1; }
+@media (hover: none) {
+  .tm-sprite-tools { opacity: 1; }
+}
+.tm-custom-error { grid-column: 1 / -1; margin: 0; color: var(--accent); font-size: 12px; }
+.team-customs-toggle { display: block; text-align: right; margin: 0 0 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.team-customs-toggle input { vertical-align: middle; margin: 0 4px 0 0; }
+@media (max-width: 620px) {
+  .team-customs-toggle { font-size: 13px; padding: 4px 0; }
+}
 .tm-types { grid-area: types; display: flex; gap: 4px; margin: 3px 0; flex-wrap: wrap; }
 .tm-abilities { grid-area: abilities; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .tm-bst { grid-area: bst; text-align: center; line-height: 1; }

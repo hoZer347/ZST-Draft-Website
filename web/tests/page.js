@@ -123,6 +123,26 @@ class Element {
     this.append(...nodes);
   }
 
+  insertSiblings(offset, nodes) {
+    const parent = this.parentNode;
+    const wrapped = nodes.map((node) => (node instanceof Element ? node : Object.assign(element(TEXT), { text: String(node) })));
+    for (const node of wrapped) node.remove();
+    const at = parent.children.indexOf(this) + offset;
+    for (const node of wrapped) node.parentNode = parent;
+    parent.children.splice(at, 0, ...wrapped);
+  }
+
+  after(...nodes) {
+    this.insertSiblings(1, nodes);
+  }
+
+  replaceWith(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    this.insertSiblings(0, nodes.filter((node) => node !== this));
+    if (!nodes.includes(this)) this.remove();
+  }
+
   remove() {
     if (!this.parentNode) return;
     this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
