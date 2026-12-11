@@ -288,7 +288,7 @@ function browserHistory(location, dispatch) {
   };
 }
 
-function loadPage({ url = `${ORIGIN}/` } = {}) {
+function loadPage({ url = `${ORIGIN}/`, globals = {} } = {}) {
   const root = parse(read(PAGE));
   const document = new Proxy({
     documentElement: root.querySelector('html'),
@@ -324,6 +324,7 @@ function loadPage({ url = `${ORIGIN}/` } = {}) {
     removeEventListener() {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     Option: option,
+    ...globals,
   });
   vm.runInContext('globalThis.window = globalThis.self = globalThis;', context);
   const local = root.querySelectorAll('script')
