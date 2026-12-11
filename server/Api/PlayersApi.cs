@@ -235,6 +235,7 @@ public static class PlayersApi
                         tera = o.TeraType,
                         name = o.PokemonEntry.Name,
                         slug = o.PokemonEntry.Sprite,
+                        nickname = (string?)null,
                     }).First(),
                 })
                 .ToListAsync(ct))
@@ -253,6 +254,7 @@ public static class PlayersApi
                     // The sprite slug distinguishes mega / regional formes (e.g.
                     // "charizard-megay"); the validator resolves it against the dex.
                     slug = p.PokemonEntry.Sprite,
+                    nickname = db.PickCustoms.Where(c => c.PickId == p.Id).Select(c => c.Nickname).FirstOrDefault(),
                 })
                 .ToListAsync(ct);
             mons.AddRange(pending.Select(e => e.mon));

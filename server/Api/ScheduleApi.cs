@@ -213,6 +213,7 @@ public static class ScheduleApi
             return Results.Ok(new
             {
                 leagueId,
+                leagueName = league.Name,
                 myTeamId,
                 currentWeek,
                 teams,
