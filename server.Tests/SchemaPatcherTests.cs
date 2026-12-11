@@ -76,6 +76,43 @@ public class SchemaPatcherTests : IDisposable
         }
     }
 
+    [Fact]
+    public void An_existing_database_gains_the_pick_customs_table_tied_to_its_picks()
+    {
+        int pickId;
+        using (var db = Open())
+        {
+            db.Database.EnsureCreated();
+            var league = new League { Name = "Live", OwnerId = "owner", Draft = new Draft() };
+            var team = new Team { Name = "Team", CoachId = "coach", CoachName = "Coach" };
+            league.Teams.Add(team);
+            db.Leagues.Add(league);
+            db.SaveChanges();
+            var pick = new Pick
+            {
+                DraftId = league.Draft.Id, TeamId = team.Id, PickNumber = 1, Tier = Tier.B,
+                PokemonEntry = new PokemonEntry { LeagueId = league.Id, Name = "Raichu", Tier = Tier.B },
+            };
+            db.Picks.Add(pick);
+            db.SaveChanges();
+            pickId = pick.Id;
+            db.Database.ExecuteSqlRaw("DROP TABLE \"PickCustoms\"");
+        }
+
+        using (var db = Open())
+        {
+            SchemaPatcher.Apply(db);
+
+            Assert.Contains("PickCustoms", Names(db, "SELECT name AS Value FROM sqlite_master WHERE type = 'table'"));
+            db.PickCustoms.Add(new() { PickId = pickId, Nickname = "Sparky", SpriteFile = "a.webp" });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("PRAGMA foreign_keys = ON");
+            db.Database.ExecuteSqlRaw("DELETE FROM \"Picks\"");
+            Assert.Empty(db.PickCustoms.AsNoTracking().ToList());
+            Assert.Equal("Live", db.Leagues.Single().Name);
+        }
+    }
+
     private static string? IndexSql(AppDbContext db, string name) =>
         db.Database.SqlQueryRaw<string>("SELECT sql AS Value FROM sqlite_master WHERE type = 'index' AND name = {0}", name)
             .ToList().SingleOrDefault();
