@@ -17,6 +17,9 @@ const ROW = {
 const ALL = 'all';
 const PHONE = 620;
 const HEADER_HEIGHT = 97;
+const WINDOW_WIDTH = 1385;
+const STATS_TAB = 'body:has(#app:not([hidden]) #view-stats:not([hidden]))';
+const PINNED = ['header', '.stats-head'];
 const STATS_ANCESTORS = ['html', 'body', 'main', '#app', '#view-stats', '.stats-view', '#stats-body'];
 const SCROLLING = /overflow(-x|-y)?\s*:\s*(auto|scroll|hidden|clip)/;
 
@@ -139,4 +142,41 @@ test('the header height offset follows the header whenever it resizes', () => {
   header.offsetHeight = HEADER_HEIGHT;
   watch.callback();
   assert.equal(page.document.documentElement.style['--header-h'], `${HEADER_HEIGHT}px`);
+});
+
+test('scrolling the Stats table sideways leaves the site header and the Stats filters on screen', () => {
+  const statsRules = rules(css).filter(({ selectors }) => selectors.some((selector) => selector.startsWith(STATS_TAB)));
+  const body = statsRules.find(({ selectors }) => selectors.includes(STATS_TAB));
+  assert.ok(body, 'a Stats tab rule for body itself');
+  assert.match(body.body, /width: max-content;/, 'body spans the table so pinned blocks can slide with the scroll');
+  assert.match(body.body, /min-width: 100%;/);
+  for (const name of PINNED) {
+    const pinned = statsRules.find(({ selectors, body: rule }) =>
+      selectors.some((selector) => selector.endsWith(` ${name}`)) && rule.includes('position: sticky'));
+    assert.ok(pinned, `${name} is pinned on the Stats tab`);
+    assert.match(pinned.body, /left: (0|var\(--main-pad\));/, `${name} holds the left edge`);
+    assert.match(pinned.body, /width: [^;]*var\(--window-w/, `${name} stays one window wide`);
+    assert.doesNotMatch(pinned.body, /\btop:/, `${name} still scrolls away vertically on a desktop`);
+  }
+  assert.match(css, /^main \{[^}]*padding: var\(--main-pad\);/m, 'the filters pin at the gutter main pads with');
+});
+
+test('the window width offset follows the window whenever it resizes', () => {
+  const observed = [];
+  class ResizeObserver {
+    constructor(callback) {
+      this.callback = callback;
+    }
+
+    observe(target) {
+      observed.push({ target, callback: this.callback });
+    }
+  }
+  const page = loadPage({ globals: { ResizeObserver } });
+  const root = page.document.documentElement;
+  const watch = observed.find(({ target }) => target === root);
+  assert.ok(watch, 'the root element is observed');
+  root.clientWidth = WINDOW_WIDTH;
+  watch.callback();
+  assert.equal(root.style['--window-w'], `${WINDOW_WIDTH}px`);
 });
