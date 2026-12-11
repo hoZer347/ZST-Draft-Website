@@ -31,13 +31,15 @@
   // Build the URL to open. `name` is the coach's Discord username (the client
   // auto-logs in as it, see serve-client.js). `matchups` is an optional
   // [{w: week, o: opponentName}] list the teambuilder seeds a folder of blank
-  // teams from. Always returns the real teambuilder URL, never about:blank.
-  function buildTeambuilderUrl(name, matchups, teams, demo, rosterKey) {
+  // teams from, into a folder named `season`. Always returns the real teambuilder
+  // URL, never about:blank.
+  function buildTeambuilderUrl(name, matchups, teams, demo, rosterKey, season) {
     let url = TEAMBUILDER_BASE;
     if (name) url += '?name=' + encodeURIComponent(name);
     if (Array.isArray(matchups) && matchups.length) {
       url += (url.indexOf('?') >= 0 ? '&' : '?') +
         'matchups=' + encodeURIComponent(JSON.stringify(matchups));
+      if (season) url += '&season=' + encodeURIComponent(season);
     }
     // Optional pre-built teams (packed strings), one per matchup slot, the client
     // seeds each week's team with its content instead of leaving it blank.
@@ -70,8 +72,8 @@
   // and the new tab's auto-login collides with it (nametaken → never logs in).
   // Reusing the tab closes the previous session first, which is what lets login
   // succeed. Do not add noopener back.
-  function openTeambuilderWith(openFn, name, matchups, teams, demo, rosterKey) {
-    return openFn(buildTeambuilderUrl(name, matchups, teams, demo, rosterKey), TEAMBUILDER_TAB);
+  function openTeambuilderWith(openFn, name, matchups, teams, demo, rosterKey, season) {
+    return openFn(buildTeambuilderUrl(name, matchups, teams, demo, rosterKey, season), TEAMBUILDER_TAB);
   }
 
   return { TEAMBUILDER_BASE, buildTeambuilderUrl, openTeambuilderWith };

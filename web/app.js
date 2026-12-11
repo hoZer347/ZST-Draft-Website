@@ -3564,7 +3564,7 @@ function openTeambuilder() {
   // The "Week X vs <opponent>" folder is seeded with BLANK teams for the coach to
   // fill, we never pre-fill them. Only the admin's demo teams (when built) carry
   // content; those ride along in demoTeamsCache.
-  openTeambuilderWith((...a) => window.open(...a), Auth.user()?.username, matchups, null, demoTeamsCache, rosterKeyCache);
+  openTeambuilderWith((...a) => window.open(...a), Auth.user()?.username, matchups, null, demoTeamsCache, rosterKeyCache, currentSchedule?.leagueName);
   if (!matchups.length) warmMatchups().catch(() => {});
 }
 
