@@ -92,6 +92,22 @@ public class PickCustomsTests : DraftScenarioBase
     // ── nicknames ──────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task The_showdown_roster_carries_each_picks_nickname_for_the_teambuilder()
+    {
+        var owner = await Factory.SignedInAsAsync(Owner);
+        var pick = await SeedPickAsync(Owner);
+        async Task<JsonElement> RosterMonAsync() =>
+            Assert.Single((await owner.GetFromJsonAsync<JsonElement>($"/api/showdown/roster/{Owner}")).GetProperty("mons").EnumerateArray());
+
+        Assert.Null(Str(await RosterMonAsync(), "nickname"));
+        Assert.Equal(HttpStatusCode.OK, (await NameAsync(owner, pick, "Sparky")).StatusCode);
+
+        var mon = await RosterMonAsync();
+        Assert.Equal(Species, Str(mon, "name"));
+        Assert.Equal("Sparky", Str(mon, "nickname"));
+    }
+
+    [Fact]
     public async Task A_mon_with_nothing_set_reports_its_pick_id_and_no_customs()
     {
         var owner = await Factory.SignedInAsAsync(Owner);

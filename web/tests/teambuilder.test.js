@@ -126,3 +126,10 @@ test('opens with name even when there are no matchups', () => {
   openTeambuilderWith((url) => { opened = url; }, 'SoloCoach', []);
   assert.match(opened, /[?&]name=SoloCoach(&|$)/);
 });
+
+test('the season name rides along with the matchups for the folder', () => {
+  const url = new URL(buildTeambuilderUrl('Coach', [{ w: 1, o: 'Alice' }], null, null, null, 'ZST Season 5'));
+  assert.equal(url.searchParams.get('season'), 'ZST Season 5');
+  assert.doesNotMatch(buildTeambuilderUrl('Coach', [], null, null, null, 'ZST Season 5'), /season=/, 'nothing to seed, no folder');
+  assert.doesNotMatch(buildTeambuilderUrl('Coach', [{ w: 1, o: 'Alice' }]), /season=/);
+});

@@ -111,3 +111,23 @@ test('weeks (blank) and demo (filled) coexist; unrelated teams are preserved', (
   assert.equal(byKey[`${MATCHUP_FOLDER}/Week 1 vs Alice`], '', 'week blank');
   assert.equal(byKey[`${DEMO_FOLDER}/Bob`], 'Garchomp||||||||||', 'demo filled');
 });
+
+// ── the season folder ───────────────────────────────────────────────────────
+
+test('matchup weeks go in a folder named for the season the site passes', () => {
+  const res = seedTeams('', { matchups: [{ w: 1, o: 'Alice' }], folder: 'ZST Season 5' });
+  assert.deepEqual(linesOf(res).map(parse).map((l) => l.key), ['ZST Season 5/Week 1 vs Alice']);
+});
+
+test('a new season seeds its own folder beside last season\'s teams', () => {
+  const last = `${FORMAT}]${MATCHUP_FOLDER}/Week 1 vs Alice|Charizard||||||||||`;
+  const res = seedTeams(last, { matchups: [{ w: 1, o: 'Alice' }], folder: 'ZST Season 5' });
+  const keys = linesOf(res).map(parse).map((l) => l.key);
+  assert.deepEqual(keys, [`${MATCHUP_FOLDER}/Week 1 vs Alice`, 'ZST Season 5/Week 1 vs Alice']);
+  assert.equal(parse(linesOf(res)[0]).packed, 'Charizard||||||||||', 'last season untouched');
+});
+
+test('a season name loses the packed delimiters, and a blank one falls back', () => {
+  assert.equal(parse(linesOf(seedTeams('', { matchups: [{ w: 1, o: 'A' }], folder: 'ZST|5/x' }))[0]).key, 'ZST 5 x/Week 1 vs A');
+  assert.equal(parse(linesOf(seedTeams('', { matchups: [{ w: 1, o: 'A' }], folder: '  ' }))[0]).key, `${MATCHUP_FOLDER}/Week 1 vs A`);
+});

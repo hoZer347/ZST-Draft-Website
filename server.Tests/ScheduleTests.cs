@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DraftLeague.Web.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DraftLeague.Web.Tests;
 
@@ -40,6 +43,20 @@ public class ScheduleTests : DraftScenarioBase
         Assert.Equal(1, matches[0].Week);
         var teamIds = byTeam.Keys.OrderBy(x => x).ToArray();
         Assert.Equal(teamIds, new[] { matches[0].Home, matches[0].Away }.OrderBy(x => x).ToArray());
+    }
+
+    [Fact]
+    public async Task The_schedule_names_its_season_for_the_teambuilder_folder()
+    {
+        var (admin, draftId, _) = await StartWithAsync("coach-1", "coach-2");
+        var leagueId = LeagueId(await StateAsync(admin, draftId));
+        using var scope = Factory.Services.CreateScope();
+        var name = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Leagues
+            .Where(l => l.Id == leagueId).Select(l => l.Name).SingleAsync();
+
+        var sched = await admin.GetFromJsonAsync<JsonElement>($"/api/leagues/{leagueId}/schedule");
+
+        Assert.Equal(name, Str(sched, "leagueName"));
     }
 
     [Fact]
