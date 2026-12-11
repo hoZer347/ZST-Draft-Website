@@ -49,6 +49,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
     public DbSet<DiscordReminder> DiscordReminders => Set<DiscordReminder>();
     public DbSet<CoachBanner> CoachBanners => Set<CoachBanner>();
+    public DbSet<PickCustom> PickCustoms => Set<PickCustom>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder cfg)
     {
@@ -60,7 +61,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         b.Entity<CoachBanner>(e =>
         {
             e.HasKey(x => x.CoachId);
-            e.Property(x => x.Title).HasMaxLength(TeamBanners.TitleMaxLength);
+            e.Property(x => x.Title).HasMaxLength(UploadedImages.TitleMaxLength);
+        });
+
+        b.Entity<PickCustom>(e =>
+        {
+            e.HasKey(x => x.PickId);
+            e.Property(x => x.Nickname).HasMaxLength(PickCustom.NicknameMaxLength);
+            e.HasOne(x => x.Pick).WithOne().HasForeignKey<PickCustom>(x => x.PickId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<DiscordReminder>()

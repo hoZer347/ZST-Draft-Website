@@ -3,7 +3,7 @@ using SkiaSharp;
 
 namespace DraftLeague.Web.Services;
 
-public static class TeamBanners
+public static class UploadedImages
 {
     public const int TitleMaxLength = 60;
     public const int MaxUploadBytes = 5 * 1024 * 1024;
@@ -11,8 +11,10 @@ public static class TeamBanners
     public const int MaxSide = 8000;
     public const long MaxPixels = 40_000_000;
     public const int StoredMaxSide = 1280;
+    public const int SpriteStoredMaxSide = 256;
     public const int WebpQuality = 85;
     public const string BannersFolder = "banners";
+    public const string SpritesFolder = "sprites";
     public const string StoredExtension = ".webp";
 
     private const int ReadChunkBytes = 81920;
@@ -30,7 +32,10 @@ public static class TeamBanners
     public static string FolderFor(IConfiguration config) =>
         Path.Combine(SeasonHistoryImporter.DataRootFor(config), BannersFolder);
 
-    public static (bool Valid, string? Title) NormaliseTitle(string? raw)
+    public static string SpritesFolderFor(IConfiguration config) =>
+        Path.Combine(SeasonHistoryImporter.DataRootFor(config), SpritesFolder);
+
+    public static (bool Valid, string? Text) NormaliseText(string? raw, int maxLength)
     {
         if (raw is null) return (true, null);
         var sb = new StringBuilder(raw.Length);
@@ -48,7 +53,7 @@ public static class TeamBanners
             sb.Append(c);
         }
         if (sb.Length == 0) return (true, null);
-        return sb.Length > TitleMaxLength ? (false, null) : (true, sb.ToString());
+        return sb.Length > maxLength ? (false, null) : (true, sb.ToString());
     }
 
     /// <summary>Reads at most <see cref="MaxUploadBytes"/>; null when the body is larger.</summary>
@@ -65,7 +70,7 @@ public static class TeamBanners
         return ms.ToArray();
     }
 
-    public static Processed Process(byte[] data)
+    public static Processed Process(byte[] data, int storedMaxSide)
     {
         using var codec = SKCodec.Create(new MemoryStream(data));
         if (codec is null
@@ -86,7 +91,7 @@ public static class TeamBanners
 
         using var rotated = ApplyOrigin(decoded, codec.EncodedOrigin);
         var oriented = rotated ?? decoded;
-        var scale = Math.Min(1.0, (double)StoredMaxSide / Math.Max(oriented.Width, oriented.Height));
+        var scale = Math.Min(1.0, (double)storedMaxSide / Math.Max(oriented.Width, oriented.Height));
         var width = Math.Max(1, (int)Math.Round(oriented.Width * scale));
         var height = Math.Max(1, (int)Math.Round(oriented.Height * scale));
 

@@ -790,3 +790,16 @@ public sealed class CoachBanner
     /// <summary>Stored file name inside the banners folder, null for the default avatar.</summary>
     public string? ImageFile { get; set; }
 }
+
+/// <summary>A nickname and custom sprite for one pick (a mon on one team in one season). Deleted when both are empty.</summary>
+public sealed class PickCustom
+{
+    public const int NicknameMaxLength = 18;
+
+    public int PickId { get; set; }
+    public Pick Pick { get; set; } = null!;
+    public string? Nickname { get; set; }
+
+    /// <summary>Stored file name inside the sprites folder, null for the stock sprite.</summary>
+    public string? SpriteFile { get; set; }
+}

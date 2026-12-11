@@ -113,6 +113,9 @@ public static class PlayersApi
                 .OrderBy(p => p.PokemonEntry.Tier).ThenBy(p => p.PickNumber)
                 .Select(p => new
                 {
+                    pickId = p.Id,
+                    nickname = db.PickCustoms.Where(c => c.PickId == p.Id).Select(c => c.Nickname).FirstOrDefault(),
+                    customSprite = db.PickCustoms.Where(c => c.PickId == p.Id).Select(c => c.SpriteFile == null ? null : PickCustomsApi.SpriteRoute + c.SpriteFile).FirstOrDefault(),
                     p.PickNumber,
                     p.WasReroll,
                     replaced = p.ReplacedAt != null,

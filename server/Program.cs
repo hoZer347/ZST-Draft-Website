@@ -220,6 +220,7 @@ using (var scope = app.Services.CreateScope())
     SchemaPatcher.Apply(db);
     if (app.Environment.IsDevelopment()) await DevSeed.SeedAsync(db);
     await PoolSprites.AlignAsync(db);
+    await StoredImages.SweepOrphansAsync(db, app.Configuration);
     foreach (var leagueId in await db.Leagues.Select(l => l.Id).ToListAsync())
         await Playoffs.SyncAsync(db, leagueId);
     scope.ServiceProvider.GetRequiredService<TeambuilderTiers>().Request();
@@ -276,6 +277,7 @@ app.MapMobileApi(CorsPolicy);
 app.MapRerollApi(CorsPolicy);
 app.MapPlayersApi(CorsPolicy);
 app.MapBannersApi(CorsPolicy);
+app.MapPickCustomsApi(CorsPolicy);
 app.MapScheduleApi(CorsPolicy);
 app.MapPlayoffsApi(CorsPolicy);
 app.MapPowerRankingsApi(CorsPolicy);
