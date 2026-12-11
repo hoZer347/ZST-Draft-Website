@@ -242,9 +242,11 @@ in one season, so past seasons can be named too): `PickId` (the key, cascade-del
 `Pick`), `Nickname` (at most 18 characters, Showdown's own limit) and `SpriteFile`. A row with
 neither field set is deleted. Sprite uploads follow the banner rules but are scaled down to
 256 pixels at most and stored at `<data root>/sprites/<32 hex>.webp`. The team payload carries
-`pickId`, `nickname` and `customSprite` on each mon. Files left by deleted picks (draft reset,
-rollback) and by failed writes are swept at startup from both the `banners` and `sprites`
-folders when no row references them and they are over an hour old.
+`pickId`, `nickname` and `customSprite` on each mon, and `/api/showdown/roster/{user}` carries
+the `nickname` the teambuilder names a set after when the coach adds that mon to a league team.
+Files left by deleted picks (draft reset, rollback) and by failed writes are swept at startup
+from both the `banners` and `sprites` folders when no row references them and they are over an
+hour old.
 See [PickCustomsApi](server/Api/PickCustomsApi.cs) and [StoredImages](server/Services/StoredImages.cs).
 
 | Method | Route | Who |

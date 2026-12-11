@@ -193,7 +193,9 @@ arrives without one would otherwise fall back to the species' primary type and b
 rejected (Aerodactyl drafted Tera Flying validating as Tera Rock). Scrims
 (`gen9championsnatdexscrims`) let any mon Terastallize to the type its coach chose,
 except a C-tier pick, which is stamped with its drafted type from
-`/api/showdown/season-roster`.
+`/api/showdown/season-roster`. Opening the Teambuilder seeds a blank team per matchup into a
+folder named for the current season, and adding a drafted mon to a league team names it
+after its Teams-tab nickname unless the coach already named it.
 
 Random ZST (`gen9championsnatdexrandomzst`) is a doubles practice format with
 server-built teams ([random-zst-teams.js](battle-server/showdown-config/random-zst-teams.js)):
