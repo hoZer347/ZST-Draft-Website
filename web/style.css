@@ -39,7 +39,8 @@
    header / pick list on the right). Nothing should push the page past the
    viewport now, but if some inner content is too wide it clips here rather than
    adding a page-wide horizontal scrollbar. The Stats tab is the exception: the
-   page scrolls its wide table sideways so the table's header can stick to the window. */
+   page scrolls its wide table sideways so the table's header can stick to the window;
+   the site header and the Stats filter bar are pinned to the left edge (see below). */
 html { overflow-x: hidden; }
 html:has(#app:not([hidden]) #view-stats:not([hidden])) { overflow-x: visible; }
 
@@ -146,19 +147,20 @@ main {
      capped at 760px and those views broke out with width:100vw, 100vw counts
      the scrollbar gutter, so the breakout ran a few px past the right edge and
      clipped the draft header / pick list there. */
-  padding: 20px;
+  --main-pad: 20px;
+  padding: var(--main-pad);
   display: grid;
   /* Single column capped at the available width (minmax's 0 floor lets it shrink
      below content). Without this the implicit `auto` track grows to the widest
-     view, the stats table, pushing it past the viewport instead of letting the
-     table scroll inside #stats-body. */
+     content, pushing it past the viewport instead of letting it scroll inside its
+     own wrapper. */
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
 /* The signed-in wrapper is main's grid item; min-width:0 (vs the default auto)
-   lets it stay within the column so the wide stats table overflows #stats-body
-   and scrolls there, not off the page. */
+   lets it stay within the column so wide content scrolls inside its own wrapper,
+   not off the page. */
 #app { min-width: 0; }
 
 .card {
@@ -382,9 +384,16 @@ main {
 /* Stats view: sortable table of accrued battle stats. The page itself scrolls the
    wide table both ways, so its header row sticks under the top of the window (no
    scrolling wrapper, which would become the header's sticky container instead).
-   The view stays a viewport-wide grid item (min-width:0) so the filters lay out on
-   screen, and only the table overflows to the right. */
+   Body grows to the table's width so the site header and filter bar, which are
+   window-wide (--window-w, set by JS), have room to slide with sticky left. */
 :root { --stuck-top: 0px; }
+body:has(#app:not([hidden]) #view-stats:not([hidden])) { width: max-content; min-width: 100%; }
+body:has(#app:not([hidden]) #view-stats:not([hidden])):not(.team-open) header { position: sticky; left: 0; width: var(--window-w, 100vw); }
+body:has(#app:not([hidden]) #view-stats:not([hidden])) .stats-head {
+  position: sticky;
+  left: var(--main-pad);
+  width: calc(var(--window-w, 100vw) - 2 * var(--main-pad));
+}
 .stats-view { min-width: 0; }
 #stats-summary { margin-bottom: 8px; }
 .stats-table {

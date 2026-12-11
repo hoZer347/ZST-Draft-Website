@@ -3463,7 +3463,15 @@ function syncHeaderHeight() {
 syncHeaderHeight();
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncHeaderHeight).observe(document.querySelector('header'));
 
-window.addEventListener('resize', () => { sizePicks(); syncHeaderHeight(); });
+// The Stats page scrolls sideways, so the header and filter bar are pinned to this width
+// (clientWidth excludes the vertical scrollbar, which 100vw does not).
+function syncWindowWidth() {
+  document.documentElement.style.setProperty('--window-w', `${document.documentElement.clientWidth}px`);
+}
+syncWindowWidth();
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncWindowWidth).observe(document.documentElement);
+
+window.addEventListener('resize', () => { sizePicks(); syncHeaderHeight(); syncWindowWidth(); });
 
 // The teambuilder lives on our own Showdown server now, not an embed. We open
 // the official Showdown client pointed at our server (the ~~host:port syntax),
