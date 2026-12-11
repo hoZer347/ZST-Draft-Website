@@ -780,3 +780,13 @@ public class TeamPasteGame
     public required string Side { get; set; }
     public PasteLink How { get; set; }
 }
+
+/// <summary>A coach's custom team banner, one per coach across seasons. Kept apart from User and Team so the Discord sync never touches it.</summary>
+public sealed class CoachBanner
+{
+    public required string CoachId { get; set; }
+    public string? Title { get; set; }
+
+    /// <summary>Stored file name inside the banners folder, null for the default avatar.</summary>
+    public string? ImageFile { get; set; }
+}

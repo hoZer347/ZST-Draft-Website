@@ -1,4 +1,5 @@
 using DraftLeague.Web.Models;
+using DraftLeague.Web.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -47,6 +48,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
     public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
     public DbSet<DiscordReminder> DiscordReminders => Set<DiscordReminder>();
+    public DbSet<CoachBanner> CoachBanners => Set<CoachBanner>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder cfg)
     {
@@ -55,6 +57,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<CoachBanner>(e =>
+        {
+            e.HasKey(x => x.CoachId);
+            e.Property(x => x.Title).HasMaxLength(TeamBanners.TitleMaxLength);
+        });
+
         b.Entity<DiscordReminder>()
             .HasIndex(r => r.Key)
             .IsUnique();

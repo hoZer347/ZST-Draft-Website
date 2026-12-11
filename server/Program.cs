@@ -275,6 +275,7 @@ app.MapAuthApi(CorsPolicy);
 app.MapMobileApi(CorsPolicy);
 app.MapRerollApi(CorsPolicy);
 app.MapPlayersApi(CorsPolicy);
+app.MapBannersApi(CorsPolicy);
 app.MapScheduleApi(CorsPolicy);
 app.MapPlayoffsApi(CorsPolicy);
 app.MapPowerRankingsApi(CorsPolicy);

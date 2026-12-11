@@ -92,12 +92,16 @@ public static class PlayersApi
                 return Results.NotFound();
             var user = await db.Users.FirstOrDefaultAsync(u => u.DiscordId == discordId, ct);
             var team = await db.Teams.FirstOrDefaultAsync(t => t.LeagueId == leagueId && t.CoachId == discordId, ct);
+            var banner = BannersApi.ToDto(await db.CoachBanners.FirstOrDefaultAsync(b => b.CoachId == discordId, ct));
+            var avatarUrl = (await ScheduleApi.CoachAvatarsAsync(db, [discordId], ct))[discordId];
 
             if (team is null)
                 return Results.Ok(new
                 {
                     discordId,
                     username = user?.Username ?? discordId,
+                    avatarUrl,
+                    banner,
                     teamId = (int?)null,
                     mons = Array.Empty<object>(),
                     replaced = Array.Empty<object>(),
@@ -158,6 +162,8 @@ public static class PlayersApi
             {
                 discordId,
                 username = team.CoachName,
+                avatarUrl,
+                banner,
                 teamId = (int?)team.Id,
                 teamTurns = team.BattleTurns, // Presence denominator for every mon
                 mons = picks.Where(p => !p.replaced),
