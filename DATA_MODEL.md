@@ -20,6 +20,7 @@ under one lock; clients only render state and post intents.
 erDiagram
     User ||--o{ RefreshToken : has
     User ||--o{ Team : "coaches (by DiscordId)"
+    User ||--o| CoachBanner : "banner (by DiscordId)"
     League ||--o{ Team : has
     League ||--o{ PokemonEntry : "pool"
     League ||--o{ PokedexEntry : "pokedex"
@@ -214,6 +215,24 @@ MatchUpcoming, MatchSaturday), `Content`, `CreatedAt`, `SentAt`, `Attempts`, `Ne
 and `FailureReason` (set on a permanent failure, retries exhausted, or "no longer due").
 [DiscordReminders](server/Services/DiscordReminders.cs) queues and sends them from the plan
 in [DiscordReminderPlanner](server/Services/DiscordReminderPlanner.cs); see AUTH_SETUP.md.
+
+## Coach banners
+
+`CoachBanners` holds the custom banner on a coach's Team page: `CoachId` (Discord id, the
+key), `Title` (at most 60 characters, null for the coach name) and `ImageFile` (null for the
+Discord avatar). One row per coach, shown in every season, and kept apart from `User` and
+`Team` so the Discord sync never touches it. A row with neither field set is deleted.
+Uploads are PNG, JPEG or WebP up to 5 MB, 16 to 8000 pixels a side and 40 million pixels;
+the stored file is always our own re-encode (orientation applied, scaled down to 1280 pixels
+at most, WebP) at `<data root>/banners/<32 hex>.webp`, and a new name on every replace.
+See [TeamBanners](server/Services/TeamBanners.cs) and [BannersApi](server/Api/BannersApi.cs).
+
+| Method | Route | Who |
+| --- | --- | --- |
+| PUT | `/api/players/{discordId}/banner/title` | that coach or an admin |
+| PUT | `/api/players/{discordId}/banner/image` | that coach or an admin; 413 over 5 MB, 415 for other formats |
+| DELETE | `/api/players/{discordId}/banner/image` | that coach or an admin |
+| GET | `/api/banners/{file}` | anyone (image tags send no token) |
 
 ## Team pastes
 

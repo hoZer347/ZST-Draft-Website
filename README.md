@@ -286,6 +286,10 @@ in the URL as `?tab=<view>&team=<discordId>&series=<round:index>#<season>` (no f
 for the newest season), so Back and Forward step between them and a link or reload
 opens that view. An old `?season=<id>` link is dropped.
 
+A coach's Team page opens with a banner (custom title and image, defaulting to the coach's
+name and Discord avatar) that the coach or an admin edits; it is one per coach across seasons,
+and its images live in `<data root>/banners` (see [coach banners](DATA_MODEL.md#coach-banners)).
+
 Any coach name opens that coach's Team page in the season of the view it was clicked in
 (for a row spanning seasons, such as All on Stats or Draft Stats, that row's own season).
 The Tier Shifts tab lists the mons whose tier rose, dropped, or that were added to or
