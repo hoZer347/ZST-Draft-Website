@@ -1038,7 +1038,74 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
    renderTeam) wrap into one tower when they no longer fit side by side, and the
    roster moves above once one column no longer fits beside it. */
 .team-page .layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-#team-roster { flex: 1 0 240px; }
+.team-side { flex: 1 0 240px; display: grid; gap: 16px; min-width: 0; }
+.team-banner { padding: 0; overflow: hidden; display: grid; }
+.team-banner-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 200px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+}
+.team-banner-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(18px);
+  transform: scale(1.2);
+}
+.team-banner-img {
+  position: relative;
+  max-width: 100%;
+  max-height: 200px;
+  object-fit: contain;
+}
+.team-banner-default { display: grid; place-items: center; }
+.team-banner-default .team-banner-avatar { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; background: var(--line); }
+.team-banner-default .team-banner-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.team-banner-avatar--blank { background: var(--line); }
+.team-banner-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.team-banner-tools button,
+.team-banner-edit-title {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.team-banner-tools button:hover,
+.team-banner-edit-title:hover { border-color: var(--accent); }
+.team-banner-text { padding: 12px 16px; display: grid; gap: 2px; min-width: 0; }
+.team-banner-titlerow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.team-banner-title { font-weight: 700; font-size: 18px; overflow-wrap: anywhere; min-width: 0; margin: 0; }
+.team-banner-coach { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.team-banner-title-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.team-banner-error { color: var(--accent); font-size: 13px; margin: 0; padding: 0 16px 12px; }
+@media (max-width: 620px) {
+  .team-banner-media { height: 160px; }
+  .team-banner-img { max-height: 160px; }
+}
 .team-body {
   flex: 999 1 0;
   min-width: min(100%, var(--tm-col));

@@ -27,7 +27,7 @@ const el = {
   draftSettings: $('draft-settings'), setWeeks: $('set-weeks'), setTimeout: $('set-timeout'), weeksHint: $('weeks-hint'),
   devSignin: $('dev-signin'), devSigninSelect: $('dev-signin-select'),
   // team page
-  teamPage: $('team-page'), teamBody: $('team-body'), teamRoster: $('team-roster'), teamPlayerList: $('team-player-list'),
+  teamPage: $('team-page'), teamBody: $('team-body'), teamBanner: $('team-banner'), teamRoster: $('team-roster'), teamPlayerList: $('team-player-list'),
   // tier list
   tlSearch: $('tl-search'), tlTiers: $('tl-tiers'), tlType1: $('tl-type1'), tlType2: $('tl-type2'), tlRoles: $('tl-roles'),
   tlAvailable: $('tl-available'), tlClear: $('tl-clear'), tlCount: $('tl-count'), tlBody: $('tl-body'),
@@ -508,6 +508,7 @@ async function openTeamsTab() {
 
   // Nobody has a roster yet. Say so, rather than letting the click do nothing.
   teamPageId = null;
+  hideTeamBanner();
   el.teamBody.replaceChildren(muted('No teams yet, they appear once a draft has started.'));
   el.teamPage.hidden = false;
   document.body.classList.add('team-open');
@@ -586,6 +587,7 @@ function unlinkCoach(node) {
 
 async function openTeam(discordId) {
   teamPageId = discordId;
+  hideTeamBanner();
   el.teamBody.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Loading…' }));
   el.teamPage.hidden = false;
   // Lift the header above the overlay and slot the overlay beneath it, so the nav
@@ -599,14 +601,25 @@ async function openTeam(discordId) {
     if (!res.ok) throw new Error(`Failed (${res.status})`);
     const data = await res.json();
     if (teamPageId !== discordId) return; // another team took the page
+    const me = Auth.user();
+    renderTeamBanner(el.teamBanner, data, {
+      canEdit: me?.discordId === data.discordId || !!me?.isAdmin,
+      season: viewSeason,
+    });
     renderTeam(data);
   } catch (e) {
     el.teamBody.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: `Couldn't load team, ${e.message}` }));
   }
 }
 
+function hideTeamBanner() {
+  el.teamBanner.hidden = true;
+  el.teamBanner.replaceChildren();
+}
+
 function closeTeam() {
   if (!el.teamPage) return;
+  hideTeamBanner();
   document.body.classList.remove('team-open');
   setActiveTab(currentView); // hand the highlight back to the view underneath
   el.teamPage.hidden = true;
