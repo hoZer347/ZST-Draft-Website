@@ -289,6 +289,8 @@ opens that view. An old `?season=<id>` link is dropped.
 A coach's Team page opens with a banner (custom title and image, defaulting to the coach's
 name and Discord avatar) that the coach or an admin edits; it is one per coach across seasons,
 and its images live in `<data root>/banners` (see [coach banners](DATA_MODEL.md#coach-banners)).
+Each mon on that page can carry a nickname and a custom sprite, edited by the same coach or an
+admin, with sprites in `<data root>/sprites` (see [mon nicknames and custom sprites](DATA_MODEL.md#mon-nicknames-and-custom-sprites)).
 
 Any coach name opens that coach's Team page in the season of the view it was clicked in
 (for a row spanning seasons, such as All on Stats or Draft Stats, that row's own season).

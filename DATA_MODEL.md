@@ -21,6 +21,7 @@ erDiagram
     User ||--o{ RefreshToken : has
     User ||--o{ Team : "coaches (by DiscordId)"
     User ||--o| CoachBanner : "banner (by DiscordId)"
+    Pick ||--o| PickCustom : "nickname and sprite"
     League ||--o{ Team : has
     League ||--o{ PokemonEntry : "pool"
     League ||--o{ PokedexEntry : "pokedex"
@@ -225,7 +226,7 @@ Discord avatar). One row per coach, shown in every season, and kept apart from `
 Uploads are PNG, JPEG or WebP up to 5 MB, 16 to 8000 pixels a side and 40 million pixels;
 the stored file is always our own re-encode (orientation applied, scaled down to 1280 pixels
 at most, WebP) at `<data root>/banners/<32 hex>.webp`, and a new name on every replace.
-See [TeamBanners](server/Services/TeamBanners.cs) and [BannersApi](server/Api/BannersApi.cs).
+See [UploadedImages](server/Services/UploadedImages.cs) and [BannersApi](server/Api/BannersApi.cs).
 
 | Method | Route | Who |
 | --- | --- | --- |
@@ -233,6 +234,25 @@ See [TeamBanners](server/Services/TeamBanners.cs) and [BannersApi](server/Api/Ba
 | PUT | `/api/players/{discordId}/banner/image` | that coach or an admin; 413 over 5 MB, 415 for other formats |
 | DELETE | `/api/players/{discordId}/banner/image` | that coach or an admin |
 | GET | `/api/banners/{file}` | anyone (image tags send no token) |
+
+## Mon nicknames and custom sprites
+
+`PickCustoms` holds a nickname and a custom sprite for one pick (a drafted mon on one team
+in one season, so past seasons can be named too): `PickId` (the key, cascade-deletes with the
+`Pick`), `Nickname` (at most 18 characters, Showdown's own limit) and `SpriteFile`. A row with
+neither field set is deleted. Sprite uploads follow the banner rules but are scaled down to
+256 pixels at most and stored at `<data root>/sprites/<32 hex>.webp`. The team payload carries
+`pickId`, `nickname` and `customSprite` on each mon. Files left by deleted picks (draft reset,
+rollback) and by failed writes are swept at startup from both the `banners` and `sprites`
+folders when no row references them and they are over an hour old.
+See [PickCustomsApi](server/Api/PickCustomsApi.cs) and [StoredImages](server/Services/StoredImages.cs).
+
+| Method | Route | Who |
+| --- | --- | --- |
+| PUT | `/api/picks/{pickId}/nickname` | the pick's team coach or an admin; 400 over 18 characters |
+| PUT | `/api/picks/{pickId}/sprite` | the pick's team coach or an admin; 413 over 5 MB, 415 for other formats |
+| DELETE | `/api/picks/{pickId}/sprite` | the pick's team coach or an admin |
+| GET | `/api/sprites/{file}` | anyone |
 
 ## Team pastes
 
