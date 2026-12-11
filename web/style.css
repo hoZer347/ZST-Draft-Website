@@ -38,9 +38,10 @@
    width:100vw breakout, which counted the scrollbar gutter and clipped the draft
    header / pick list on the right). Nothing should push the page past the
    viewport now, but if some inner content is too wide it clips here rather than
-   adding a page-wide horizontal scrollbar. Genuinely wide content that needs
-   scrolling (the stats table) keeps its own overflow-x:auto. */
+   adding a page-wide horizontal scrollbar. The Stats tab is the exception: the
+   page scrolls its wide table sideways so the table's header can stick to the window. */
 html { overflow-x: hidden; }
+html:has(#app:not([hidden]) #view-stats:not([hidden])) { overflow-x: visible; }
 
 body {
   margin: 0;
@@ -325,7 +326,7 @@ main {
   .nav-backdrop.open { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .45); }
 
   /* Tighter page gutters on a phone. */
-  main { padding: 14px; gap: 12px; }
+  main { --main-pad: 14px; padding: var(--main-pad); gap: 12px; }
 }
 
 /* Big confirm-participation toggle in the header. Green "Ready up" flips to an
@@ -378,19 +379,25 @@ main {
 .player-ready-toggle.is-ready { color: var(--ok); border-color: var(--ok); }
 .player-ready-toggle:hover { color: var(--accent); border-color: var(--accent); }
 
-/* Stats view: sortable table of accrued battle stats. Fills main; the wide
-   table scrolls inside #stats-body, not the page. The view is a grid item of
-   main, so it needs min-width:0, without it the default min-width:auto lets the
-   item grow to the table's full width and spill past the viewport (clipped by the
-   page's overflow-x:hidden) instead of letting #stats-body's overflow-x scroll. */
+/* Stats view: sortable table of accrued battle stats. The page itself scrolls the
+   wide table both ways, so its header row sticks under the top of the window (no
+   scrolling wrapper, which would become the header's sticky container instead).
+   The view stays a viewport-wide grid item (min-width:0) so the filters lay out on
+   screen, and only the table overflows to the right. */
+:root { --stuck-top: 0px; }
 .stats-view { min-width: 0; }
 #stats-summary { margin-bottom: 8px; }
-.stats-view #stats-body { overflow-x: auto; }
-.stats-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.stats-table {
+  --layer-pinned: 1;
+  --layer-stuck: 2;
+  --layer-corner: 3;
+  --layer-dragging: 4;
+  border-collapse: collapse; width: 100%; font-size: 13px;
+}
 .stats-table th, .stats-table td { padding: 6px 10px; text-align: center; white-space: nowrap; }
 .stats-table th {
   position: sticky;
-  top: 0;
+  top: var(--stuck-top);
   background: var(--card);
   border-bottom: 1px solid var(--line);
   cursor: pointer;
@@ -461,7 +468,7 @@ main {
     color-mix(in srgb, var(--tc, transparent) 8%, var(--bg)) var(--frozen-w));
   background-repeat: no-repeat;
   background-size: var(--frozen-w) 100%;
-  z-index: 1;
+  z-index: var(--layer-pinned);
 }
 .stats-table td:nth-child(1) { background-position: 0 0; }      /* shows 0–44px of the gradient */
 .stats-table td:nth-child(2) { background-position: -44px 0; }  /* shows 44–180px, continuing it */
@@ -490,13 +497,13 @@ main {
 .stats-table tbody tr:hover td:nth-child(1),
 .stats-table tbody tr:hover td:nth-child(2),
 .stats-table tbody tr:hover td:nth-child(3) { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
-.stats-table th { z-index: 2; }                                   /* header row above body cells */
-.stats-table th:nth-child(1), .stats-table th:nth-child(2), .stats-table th:nth-child(3) { z-index: 3; } /* frozen corner on top */
+.stats-table th { z-index: var(--layer-stuck); }
+.stats-table th:nth-child(1), .stats-table th:nth-child(2), .stats-table th:nth-child(3) { z-index: var(--layer-corner); }
 /* Combined, the third column is Season, a plain scrolling cell: nothing pins, tints or outlines it. */
 .stats-table--combined td:nth-child(3) {
   position: static; width: auto; min-width: 0; max-width: none; background-image: none; z-index: auto;
 }
-.stats-table--combined th:nth-child(3) { left: auto; width: auto; min-width: 0; max-width: none; z-index: 2; }
+.stats-table--combined th:nth-child(3) { left: auto; width: auto; min-width: 0; max-width: none; z-index: var(--layer-stuck); }
 .stats-table--combined tbody tr:hover td:nth-child(3) { background: none; }
 .stats-table--combined tbody tr.stats-row--mine td:nth-child(2) {
   box-shadow: inset -1px 0 0 var(--accent), inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent);
@@ -505,8 +512,13 @@ main {
 
 /* On a phone the frozen block (~308px) swallows most of the width, leaving no room
    for the actual stats. So below 620px only the sprite stays frozen: the Pokémon
-   name and Trainer un-pin and scroll away with the stats, dragging only the icon. */
+   name and Trainer un-pin and scroll away with the stats, dragging only the icon.
+   The sticky site header would slide away as the page scrolls sideways, so on the
+   Stats tab it is fixed instead, and the table header sticks just beneath it. */
 @media (max-width: 620px) {
+  :root { --stuck-top: var(--header-h, 56px); }
+  body:has(#app:not([hidden]) #view-stats:not([hidden])) header { position: fixed; top: 0; left: 0; right: 0; }
+  body:has(#app:not([hidden]) #view-stats:not([hidden])) main { padding-top: calc(var(--header-h, 56px) + var(--main-pad)); }
   .stats-table td:nth-child(2), .stats-table td:nth-child(3) {
     position: static;
     width: auto; min-width: 0; max-width: none;
@@ -519,7 +531,7 @@ main {
   .stats-table th:nth-child(2), .stats-table th:nth-child(3) {
     left: auto;
     width: auto; min-width: 0; max-width: none;
-    z-index: 2;
+    z-index: var(--layer-stuck);
   }
   /* The frozen block is now just the 44px icon, so its wash is that wide. */
   .stats-table--combined { --frozen-w: 308px; }
@@ -554,7 +566,7 @@ main {
 /* A dragged header follows the pointer, see-through so the accent bar marking where it lands shows. */
 .stats-table th.stats-movable { -webkit-touch-callout: none; }
 .stats-table th.stats-col--dragging {
-  z-index: 5; cursor: grabbing; color: var(--text); opacity: .7;
+  z-index: var(--layer-dragging); cursor: grabbing; color: var(--text); opacity: .7;
   box-shadow: 0 2px 10px color-mix(in srgb, #000 35%, transparent);
 }
 .stats-table th.stats-drop--before { box-shadow: inset 3px 0 0 var(--accent); }
