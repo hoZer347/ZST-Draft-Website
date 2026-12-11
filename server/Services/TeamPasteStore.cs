@@ -66,7 +66,7 @@ public static class TeamPasteStore
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     public static string FilePath(IConfiguration config) =>
-        Path.Combine(Path.GetDirectoryName(SeasonHistoryImporter.RootFor(config)) ?? string.Empty, PastesFolder, PastesFile);
+        Path.Combine(SeasonHistoryImporter.DataRootFor(config), PastesFolder, PastesFile);
 
     public static async Task<PasteFileRead> ReadFileAsync(IConfiguration config, CancellationToken ct)
     {

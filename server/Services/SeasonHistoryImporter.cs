@@ -122,6 +122,9 @@ public sealed class SeasonHistoryImporter(
 
     private string Root() => RootFor(config);
 
+    public static string DataRootFor(IConfiguration config) =>
+        Path.GetDirectoryName(RootFor(config)) ?? string.Empty;
+
     public static string RootFor(IConfiguration config)
     {
         var configured = config[RootKey];
