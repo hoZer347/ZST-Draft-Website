@@ -130,8 +130,31 @@ function filterPokemonResults(rows, allowed) {
   return out;
 }
 
+// { speciesid: nickname } for the coach's nicknamed picks, keyed by every id the pick
+// unlocks in the picker, so choosing any of them names the set.
+function rosterNicknames(mons, getSpecies, requiredMoves) {
+  const out = {};
+  const list = Array.isArray(mons) ? mons : [];
+  for (const m of list) {
+    if (!m || !m.nickname) continue;
+    const ids = rosterSpeciesIds([m], getSpecies, requiredMoves);
+    for (const id in ids) out[id] = m.nickname;
+  }
+  return out;
+}
+
+// Names a just-added set after its pick's nickname, unless the coach already named it.
+// The packed team format splits on '|' and ']', so neither may reach set.name.
+function applyNickname(set, nicknames) {
+  if (!set || set.name || !nicknames) return false;
+  const nickname = String(nicknames[tbID(set.species)] || '').split('|').join('').split(']').join('').trim();
+  if (!nickname) return false;
+  set.name = nickname;
+  return true;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { rosterSpeciesIds, filterPokemonResults, requiredMovesFrom, samePickIds, tbID };
+  module.exports = { rosterSpeciesIds, filterPokemonResults, requiredMovesFrom, samePickIds, tbID, rosterNicknames, applyNickname };
 }
 // The browser injection (serve-client.js) inlines this SOURCE, so expose the same
 // functions on window there, exactly as it runs in the Node tests.
@@ -139,4 +162,6 @@ if (typeof window !== 'undefined') {
   window.rosterSpeciesIds = rosterSpeciesIds;
   window.filterPokemonResults = filterPokemonResults;
   window.zstTbID = tbID;
+  window.zstRosterNicknames = rosterNicknames;
+  window.zstApplyNickname = applyNickname;
 }

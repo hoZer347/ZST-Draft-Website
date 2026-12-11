@@ -6,7 +6,7 @@
 //   • unit-tested headlessly by the Node runner (test/seed-teams.test.js).
 //
 // The rule it enforces (do not "fix" without updating the tests):
-//   • Matchup weeks ("ZST Season 4 / Week N vs <opp>", or the round name for a
+//   • Matchup weeks ("<current season> / Week N vs <opp>", or the round name for a
 //     playoff game) are seeded BLANK, one empty team per matchup, for the coach to
 //     fill. Never pre-filled. Existing entries (a team the coach already edited) are
 //     left untouched.
@@ -24,7 +24,7 @@
   'use strict';
 
   var FORMAT = 'gen9championsnatdexzstseason4';
-  var MATCHUP_FOLDER = 'ZST Season 4';
+  var MATCHUP_FOLDER = 'ZST Season 4'; // links opened before the site sent its season name
   var DEMO_FOLDER = 'Demo teams';
 
   // `|` and `/` are the packed-line delimiters, so strip them from any name that
@@ -46,6 +46,7 @@
   function seedTeams(rawTeams, opts) {
     opts = opts || {};
     var matchups = opts.matchups || [];
+    var folder = clean(opts.folder) || MATCHUP_FOLDER;
     var demo = opts.demo || [];
     var lines = rawTeams ? rawTeams.split('\n') : [];
     var changed = false;
@@ -60,7 +61,7 @@
     // ── matchup weeks: ensure-exists, always BLANK, never overwrite ──
     for (var j = 0; j < matchups.length; j++) {
       var opp = clean(matchups[j].o) || 'TBD';
-      var key = MATCHUP_FOLDER + '/' + (matchups[j].l || 'Week ' + matchups[j].w) + ' vs ' + opp;
+      var key = folder + '/' + (matchups[j].l || 'Week ' + matchups[j].w) + ' vs ' + opp;
       if (Object.prototype.hasOwnProperty.call(idx, key)) continue; // leave coach edits alone
       idx[key] = lines.length;
       lines.push(FORMAT + ']' + key + '|'); // trailing '|' + nothing = a blank team

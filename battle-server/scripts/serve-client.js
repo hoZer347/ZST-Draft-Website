@@ -109,10 +109,11 @@ const CAPTURE_HEAD = `${BATTLE_SERVER_HEAD}<script>${LOGIN_LIB}</script>
   try {
     var q = new URLSearchParams(location.search);
     var matchups = []; try { var mp = q.get('matchups'); if (mp) matchups = JSON.parse(mp) || []; } catch (e) {}
+    var season = q.get('season') || '';
     var demo = []; try { var dm = q.get('demo'); if (dm) demo = JSON.parse(dm) || []; } catch (e) {}
     if ((matchups.length || demo.length) && typeof seedTeams === 'function') {
       var raw = ''; try { raw = localStorage.getItem('showdown_teams') || ''; } catch (e) {}
-      var res = seedTeams(raw, { matchups: matchups, demo: demo });
+      var res = seedTeams(raw, { matchups: matchups, demo: demo, folder: season });
       if (res.changed) { try { localStorage.setItem('showdown_teams', res.text); } catch (e) {} }
     }
   } catch (e) {}
@@ -286,6 +287,8 @@ const ROSTER_RESTRICT = `<script>${ROSTER_LIB}</script>
   //  ALLOWED_OWN    - the coach's OWN drafted mons (ZST Season 4, a league team).
   //  ALLOWED_SEASON - every mon owned by ANY coach (Scrims, free practice).
   var ALLOWED_OWN = null, ALLOWED_SEASON = null;
+  var NICKNAMES = null;   // the coach's own picks' nicknames, by species id
+  var FORMATS = ${FORMAT_ALLOW_SET};
   var MONS = null;        // coach's own roster mons, held until window.Dex loads (CDN, async)
   var MONS_SEASON = null; // season-wide owned mons
   var tried = {};         // name -> 1, so each candidate is fetched at most once
@@ -328,6 +331,7 @@ const ROSTER_RESTRICT = `<script>${ROSTER_LIB}</script>
   }
   function computeAllowed() {
     if (!ALLOWED_OWN && MONS) { var a = build(MONS); if (a) { ALLOWED_OWN = a; window.__zstAllowed = a; dbg('own restriction ACTIVE (' + Object.keys(a).length + ' mons)'); } }
+    if (!NICKNAMES && MONS && window.Dex && window.Dex.species) NICKNAMES = window.zstRosterNicknames(MONS, function (slug) { return window.Dex.species.get(slug); }, window.__zstRequiredMoves);
     if (!ALLOWED_SEASON && MONS_SEASON) { var b = build(MONS_SEASON); if (b) { ALLOWED_SEASON = b; window.__zstAllowedSeason = b; dbg('season restriction ACTIVE (' + Object.keys(b).length + ' mons)'); } }
   }
   function isScrims(fmt) { return ('' + (fmt || '')).toLowerCase().indexOf('scrims') >= 0; }
@@ -361,13 +365,32 @@ const ROSTER_RESTRICT = `<script>${ROSTER_LIB}</script>
     dbg('DexSearch hook installed');
     return true;
   }
+  // Adding a drafted mon to a league team names it after the coach's nickname for that
+  // pick. setPokemon blanks set.name on every species change, so a set whose species
+  // just changed has no name the coach typed.
+  function installNicknames() {
+    var R = window.TeambuilderRoom;
+    if (!R || !R.prototype || typeof R.prototype.setPokemon !== 'function') return false;
+    if (R.prototype.__zstNicknames) return true;
+    var setPokemon = R.prototype.setPokemon;
+    R.prototype.setPokemon = function (val, selectNext) {
+      var before = this.curSet && this.curSet.species;
+      setPokemon.call(this, val, selectNext);
+      try {
+        if (!NICKNAMES || !this.curTeam || !FORMATS[this.curTeam.format] || !this.curSet || this.curSet.species === before) return;
+        if (window.zstApplyNickname(this.curSet, NICKNAMES)) { this.updateSetTop(); this.save(); }
+      } catch (e) { dbg('nickname error ' + e); }
+    };
+    R.prototype.__zstNicknames = true;
+    return true;
+  }
   // Poll: (re)fetch as the live login name resolves (auto-login runs async, esp. after
   // a hard refresh), build the allow-sets once rosters + Dex are ready, install the hook.
   var iv = setInterval(function () {
     fetchRosters();
     computeAllowed();
-    var hooked = installHook();
-    if (hooked && ALLOWED_OWN && ALLOWED_SEASON) clearInterval(iv);
+    var hooked = installHook() && installNicknames();
+    if (hooked && ALLOWED_OWN && ALLOWED_SEASON && NICKNAMES) clearInterval(iv);
   }, 300);
   setTimeout(function () { clearInterval(iv); }, 120000);
 })();
