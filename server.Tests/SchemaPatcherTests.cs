@@ -53,6 +53,29 @@ public class SchemaPatcherTests : IDisposable
         }
     }
 
+    [Fact]
+    public void An_existing_database_gains_the_coach_banners_table_and_keeps_its_rows()
+    {
+        using (var db = Open())
+        {
+            db.Database.EnsureCreated();
+            db.Leagues.Add(new() { Name = "Live", OwnerId = "owner" });
+            db.SaveChanges();
+            db.Database.ExecuteSqlRaw("DROP TABLE \"CoachBanners\"");
+        }
+
+        using (var db = Open())
+        {
+            SchemaPatcher.Apply(db);
+
+            Assert.Contains("CoachBanners", Names(db, "SELECT name AS Value FROM sqlite_master WHERE type = 'table'"));
+            db.CoachBanners.Add(new() { CoachId = "coach", Title = "Title", ImageFile = "a.webp" });
+            db.SaveChanges();
+            Assert.Equal("Title", db.CoachBanners.Single().Title);
+            Assert.Equal("Live", db.Leagues.Single().Name);
+        }
+    }
+
     private static string? IndexSql(AppDbContext db, string name) =>
         db.Database.SqlQueryRaw<string>("SELECT sql AS Value FROM sqlite_master WHERE type = 'index' AND name = {0}", name)
             .ToList().SingleOrDefault();

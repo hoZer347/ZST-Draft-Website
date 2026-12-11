@@ -32,7 +32,7 @@ test('the roster moves above the cards once a column no longer fits beside it', 
   assert.equal(layout.display, 'flex');
   assert.equal(layout['flex-wrap'], 'wrap');
   assert.equal(rule('.team-body')['min-width'], 'min(100%, var(--tm-col))');
-  assert.match(rule('#team-roster').flex, /^1 0 \d+px$/);
+  assert.match(rule('.team-side').flex, /^1 0 \d+px$/);
 });
 
 test('no media query fixes the team columns by viewport width', () => {
