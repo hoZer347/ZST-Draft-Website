@@ -2531,7 +2531,7 @@ function renderStats() {
   body.replaceChildren(table);
 }
 
-// The mobile sticky "Filters" button sits below the sticky header, so it needs
+// The mobile sticky "Filters" button and Stats table header sit below the site header, so they need
 // the header's live height. Publish it as a CSS var; the header can wrap to two
 // rows on a narrow phone, so it isn't a constant.
 function syncHeaderHeight() {
@@ -2539,6 +2539,7 @@ function syncHeaderHeight() {
   if (h) document.documentElement.style.setProperty('--header-h', `${h.offsetHeight}px`);
 }
 syncHeaderHeight();
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncHeaderHeight).observe(document.querySelector('header'));
 
 window.addEventListener('resize', () => { sizePicks(); syncHeaderHeight(); });
 
