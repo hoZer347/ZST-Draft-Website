@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { Dex } = require('../lib/engine').requireEngine();
-const { rosterNicknames, applyNickname } = require('../lib/roster-teambuilder');
+const { rosterNicknames, applyNickname, nicknameSearchRow } = require('../lib/roster-teambuilder');
 
 const LEAGUE_FORMAT = 'gen9championsnatdexzstseason4';
 const OTHER_FORMAT = 'gen9ou';
@@ -60,6 +60,22 @@ test('the packed team delimiters never reach the set name', () => {
   assert.strictEqual(blank.name, '');
 });
 
+const ROW = '<li class="result"><a data-entry="pokemon|Charizard-Mega-Y"><span class="col numcol">S</span> ' +
+  '<span class="col pokemonnamecol">Cha<b>riz</b>ard<small>-Mega-Y</small></span> <span class="col typecol"></span></a></li>';
+
+test('a nicknamed search row shows the nickname over the italic species, match bolding kept', () => {
+  assert.strictEqual(nicknameSearchRow(ROW, 'Blaze'),
+    '<li class="result"><a data-entry="pokemon|Charizard-Mega-Y"><span class="col numcol">S</span> ' +
+    '<span class="col pokemonnamecol zst-nickcol"><span class="zst-nick">Blaze</span>' +
+    '<span class="zst-nickreal">Cha<b>riz</b>ard<small>-Mega-Y</small></span></span> <span class="col typecol"></span></a></li>');
+});
+
+test('a search row without a nickname or a name column is unchanged, and markup is escaped', () => {
+  assert.strictEqual(nicknameSearchRow(ROW, undefined), ROW);
+  assert.strictEqual(nicknameSearchRow('<li class="result">Unrecognized pokemon</li>', 'Blaze'), '<li class="result">Unrecognized pokemon</li>');
+  assert.ok(nicknameSearchRow(ROW, '<i>"&').includes('<span class="zst-nick">&lt;i&gt;&quot;&amp;</span>'));
+});
+
 // ── the injected script ─────────────────────────────────────────────────────
 // ROSTER_RESTRICT as serve-client.js splices it into the client, run in a vm against
 // a stand-in TeambuilderRoom whose setPokemon blanks the name like the real one.
@@ -91,10 +107,20 @@ function makeRoomClass() {
   return TeambuilderRoom;
 }
 
+function makeSearchClass() {
+  function Search() {}
+  Search.prototype.setType = function (type, format) { this.engine = { typedSearch: { format: format.slice(-10) } }; };
+  Search.prototype.renderPokemonRow = function (pokemon) {
+    return '<li class="result"><span class="col pokemonnamecol">' + pokemon.name + '</span> </li>';
+  };
+  return Search;
+}
+
 async function boot(mons) {
   let tick = () => {};
   const sandbox = {
     TeambuilderRoom: makeRoomClass(),
+    BattleSearch: makeSearchClass(),
     DexSearch: function () {},
     Dex: { species: { get: getSpecies } },
     __zstName: 'coach',
@@ -148,4 +174,17 @@ test('a team in another format keeps the stock behaviour', async () => {
   r.setPokemon('Charizard-Mega-Y');
   assert.strictEqual(r.curSet.name, '');
   assert.strictEqual(r.saves, 0);
+});
+
+function searchRow(sandbox, format, name) {
+  const search = new sandbox.BattleSearch();
+  search.setType('pokemon', format);
+  return search.renderPokemonRow({ name });
+}
+
+test('the Pokemon search list names a nicknamed pick in league formats only', async () => {
+  const sandbox = await boot(MONS);
+  assert.ok(searchRow(sandbox, LEAGUE_FORMAT, 'Keldeo-Resolute').includes('<span class="zst-nick">Sword</span><span class="zst-nickreal">Keldeo-Resolute</span>'));
+  assert.ok(!searchRow(sandbox, LEAGUE_FORMAT, 'Corsola-Galar').includes('zst-nick'));
+  assert.ok(!searchRow(sandbox, OTHER_FORMAT, 'Keldeo').includes('zst-nick'));
 });
