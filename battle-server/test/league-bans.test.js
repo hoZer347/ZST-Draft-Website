@@ -42,7 +42,7 @@ test('the catalog marks what the format already bans', () => {
 test('the catalog leaves out variants, Z and Max moves and what the format has no way to allow', () => {
   for (const id of ['hiddenpowerfire', 'breakneckblitz', 'maxstrike', 'gmaxwildfire', 'baddybad'])
     assert.strictEqual(entry('moves', id), undefined, id);
-  for (const id of ['baxcalibrite', 'crucibellite'])
+  for (const id of ['crucibellite'])
     assert.strictEqual(entry('items', id), undefined, id);
 });
 
@@ -54,17 +54,16 @@ test('the catalog lists each kind once, sorted by name', () => {
   }
 });
 
-test('explicitRuleTable turns the OHKO and Z-Move clauses into bans without touching the format', () => {
+test('explicitRuleTable turns the Z-Move clause into bans without touching the format', () => {
   const format = Dex.formats.get(SEASON_FORMAT);
   const original = Dex.formats.getRuleTable(format);
   const explicit = explicitRuleTable(original, Dex.forFormat(format));
   assert.notStrictEqual(explicit, original);
-  assert.ok(!explicit.has('ohkoclause'));
   assert.ok(!explicit.has('zmoveclause'));
   assert.ok(explicit.has('-move:fissure'));
   assert.ok(explicit.has('-item:normaliumz'));
-  assert.ok(original.has('ohkoclause'));
-  assert.ok(!original.has('-move:fissure'));
+  assert.ok(original.has('zmoveclause'));
+  assert.ok(!original.has('-item:normaliumz'));
 });
 
 test('a league ban rejects a move and an item the format allows', () => {

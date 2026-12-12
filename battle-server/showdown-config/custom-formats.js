@@ -196,12 +196,11 @@ function fetchSeasonRosterSync() {
 
 // ── League move / item bans ──────────────────────────────────────────────────
 //
-// Two of the format's clauses ban by a hook (onValidateSet), which a `+move:` / `+item:`
-// repeal cannot lift. To let the league toggle those entries too, each is expanded into
-// the explicit `-move:` / `-item:` rules it stands for on a CLONE of the rule table
+// The Z-Move Clause bans by a hook (onValidateSet), which a `+item:` repeal cannot lift.
+// To let the league toggle those entries too, it is expanded into the explicit `-item:`
+// rules it stands for on a CLONE of the rule table
 // (the format's own table is cached on the format object: never mutate it).
 const CLAUSE_BANS = [
-  { rule: 'ohkoclause', kind: 'move', name: 'OHKO Clause', test: (m) => !!m.ohko },
   { rule: 'zmoveclause', kind: 'item', name: 'Z-Move Clause', test: (i) => !!i.zMove },
 ];
 const LEAGUE_BANS_SOURCE = 'League bans';
@@ -475,7 +474,7 @@ const ZST_BANLIST = [
 ];
 
 // Berries gen 9 dropped whose only use is Natural Gift, which the National Dex keeps.
-// The item check in NATDEX_HOOKS rejects anything gen 7+ doesn't have, so each one is
+// The engine's NatDex Mod item check rejects anything gen 7+ doesn't have, so each one is
 // unbanned by name. scripts/patch-client-tiers.js lists every item a ZST format unbans
 // in the teambuilder, so after adding one, re-run it and restart :8787 and :8791.
 const ZST_UNBANLIST = [
@@ -502,72 +501,6 @@ const RANDOM_ZST_POKEMON = {
     const entry = Object.getPrototypeOf(this).getSwitchRequestData.call(this, forAlly);
     if (this.set.zstOrigin) entry.zstOrigin = this.set.zstOrigin;
     return entry;
-  },
-};
-
-// The two National Dex hooks, lifted from the engine's own "[Gen 9 Champions] NatDex
-// Draft" (config/formats.ts). The Champions mod only carries the mons and moves that
-// game ships with (it cut ~194 gen-9 moves and trimmed learnsets: Archaludon lost Body
-// Press, Garchomp lost Aqua Tail), so NatDex Mod alone would leave every past-gen move
-// unlearnable and every past-gen mon "Illegal". These defer to the gen-9 National Dex AG
-// validator for learnsets and to gen 9's natDexTier for species legality, which is what
-// puts the cut moves and mons back. checkCanLearn falls back to the champions verdict
-// when National Dex says no, so Champions-only species (its new megas) still validate.
-// Both run inside baseValidateTeam, so the roster check in validateTeam layers on top.
-// Keep them in sync if the engine's copy changes.
-const NATDEX_HOOKS = {
-  checkCanLearn(move, species, setSources, set) {
-    if (!this.ruleTable.has('natdexmod')) return this.checkCanLearn(move, species, setSources, set);
-    const { TeamValidator } = require('../sim/team-validator');
-    const natDex = TeamValidator.get(`gen${this.gen}nationaldexag`)
-      .checkCanLearn(move, species, this.allSources(species), set);
-    if (typeof natDex === 'string') return this.checkCanLearn(move, species, setSources, set);
-    return natDex;
-  },
-  onValidateSet(set) {
-    if (!this.ruleTable.has('natdexmod')) return;
-    const species = this.dex.species.get(set.species);
-    let tier = species.tier;
-    if (tier === 'Illegal') tier = this.dex.mod('gen9').species.get(species.name).natDexTier;
-    if (tier === 'Illegal') {
-      if (this.ruleTable.has(`+pokemon:${species.id}`)) return;
-      return [`${set.name || set.species} does not exist in the National Dex.`];
-    }
-    const requireObtainable = this.ruleTable.has('obtainable');
-    if (requireObtainable) {
-      if (species.natDexTier === 'Unreleased') {
-        const basePokemon = this.toID(species.baseSpecies);
-        if (this.ruleTable.has(`+pokemon:${species.id}`) || this.ruleTable.has(`+basepokemon:${basePokemon}`) ||
-          this.ruleTable.has('+pokemontag:unobtainable')) {
-          return;
-        }
-        return [`${set.name || set.species} does not exist in the National Dex.`];
-      }
-      for (const moveid of set.moves) {
-        const move = this.dex.moves.get(moveid);
-        if (move.isNonstandard === 'Unobtainable' && move.gen === this.dex.gen) {
-          if (this.ruleTable.has(`+move:${move.id}`)) continue;
-          const problem = `${set.name}'s move ${move.name} does not exist in the National Dex.`;
-          if (this.ruleTable.has('omunobtainablemoves')) {
-            const { outOfBattleSpecies } = this.getValidationSpecies(set);
-            if (!this.omCheckCanLearn(move, outOfBattleSpecies, this.allSources(outOfBattleSpecies), set, problem)) continue;
-          }
-          return [problem];
-        }
-      }
-    }
-    // Any item that was legal in Gen 7 (Normal Gem for example) should be usable.
-    if (!set.item) return;
-    let item = this.dex.items.get(set.item);
-    let gen = this.dex.gen;
-    while (item.isNonstandard && gen >= 7) {
-      item = this.dex.forGen(gen).items.get(item.id);
-      gen--;
-    }
-    if (requireObtainable && item.isNonstandard) {
-      if (this.ruleTable.has(`+item:${item.id}`)) return;
-      return [`${set.name}'s item ${item.name} does not exist in Gen ${this.dex.gen}.`];
-    }
   },
 };
 
@@ -649,7 +582,6 @@ exports.Formats = [
     ruleset: ZST_RULESET.slice(),
     banlist: ZST_BANLIST.slice(),
     unbanlist: ZST_UNBANLIST.slice(),
-    ...NATDEX_HOOKS,
   },
   {
     // Teams are generated by the server, not brought: showdown-config/random-zst-teams.js
@@ -678,7 +610,6 @@ exports.Formats = [
     ruleset: [...ZST_RULESET, '!Sleep Clause Mod'],
     banlist: ZST_BANLIST.slice(),
     unbanlist: ZST_UNBANLIST.slice(),
-    ...NATDEX_HOOKS,
   },
   {
     // The season simulator's format: ZST Season 4 minus the two things a headless run
@@ -707,7 +638,6 @@ exports.Formats = [
     ruleset: ZST_RULESET.slice(),
     banlist: ZST_BANLIST.slice(),
     unbanlist: ZST_UNBANLIST.slice(),
-    ...NATDEX_HOOKS,
   },
   {
     // Open doubles scrims: bring any team, no tier/legality restrictions, just the

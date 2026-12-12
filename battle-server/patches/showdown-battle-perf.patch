@@ -1,0 +1,147 @@
+diff --git a/sim/battle.ts b/sim/battle.ts
+index 84f14a50c..80e0d2d3d 100644
+--- a/sim/battle.ts
++++ b/sim/battle.ts
+@@ -65,6 +65,56 @@ export function extractChannelMessages<T extends ChannelID | -1>(message: string
+ 	return channelMessages;
+ }
+ 
++/**
++ * Dex effects are deep-frozen, so the callbacks they have never change.
++ * Caching each frozen effect's callback names lets event handler lookups
++ * skip effects without probing them for a dynamically built key.
++ * Unfrozen effects (such as formats) map to null and are always probed.
++ */
++const effectCallbackNames = new WeakMap<Effect, Set<string> | null>();
++
++function getEffectCallbackNames(effect: Effect) {
++	let callbackNames = effectCallbackNames.get(effect);
++	if (callbackNames === undefined) {
++		callbackNames = null;
++		if (Object.isFrozen(effect)) {
++			callbackNames = new Set();
++			for (let obj: object | null = effect; obj; obj = Object.getPrototypeOf(obj)) {
++				for (const key of Object.getOwnPropertyNames(obj)) {
++					if (key.startsWith('on')) callbackNames.add(key);
++				}
++			}
++		}
++		effectCallbackNames.set(effect, callbackNames);
++	}
++	return callbackNames;
++}
++
++interface EventCallbackNames {
++	on: string;
++	onAlly: string;
++	onAny: string;
++	onFoe: string;
++	onSource: string;
++}
++
++const eventCallbackNames = new Map<string, EventCallbackNames>();
++
++function getEventCallbackNames(eventName: string) {
++	let callbackNames = eventCallbackNames.get(eventName);
++	if (!callbackNames) {
++		callbackNames = {
++			on: `on${eventName}`,
++			onAlly: `onAlly${eventName}`,
++			onAny: `onAny${eventName}`,
++			onFoe: `onFoe${eventName}`,
++			onSource: `onSource${eventName}`,
++		};
++		eventCallbackNames.set(eventName, callbackNames);
++	}
++	return callbackNames;
++}
++
+ interface BattleOptions {
+ 	format?: Format;
+ 	formatid: ID;
+@@ -1033,8 +1083,9 @@ export class Battle {
+ 	}
+ 
+ 	getCallback(target: Pokemon | Side | Field | Battle, effect: Effect, callbackName: string) {
+-		let callback: Function | undefined = (effect as any)[callbackName];
+-
++		const callbackNames = getEffectCallbackNames(effect);
++		let callback: Function | undefined = callbackNames && !callbackNames.has(callbackName) ?
++			undefined : (effect as any)[callbackName];
+ 		// Abilities and items Start at different times during the SwitchIn event, so we run their onStart handlers
+ 		// during the SwitchIn event instead of running the Start event during switch-ins
+ 		if (target instanceof Pokemon && callbackName === 'onSwitchIn') {
+@@ -1074,47 +1125,48 @@ export class Battle {
+ 		const shouldBubbleDown = target instanceof Side;
+ 		// events usually run through EachEvent should never have any handlers besides `on${eventName}` so don't check for them
+ 		const prefixedHandlers = !['BeforeTurn', 'Update', 'Weather', 'WeatherChange', 'TerrainChange'].includes(eventName);
++		const callbackNames = getEventCallbackNames(eventName);
+ 		if (target instanceof Pokemon && (target.isActive || source?.isActive)) {
+-			handlers = this.findPokemonEventHandlers(target, `on${eventName}`);
++			handlers = this.findPokemonEventHandlers(target, callbackNames.on);
+ 			if (prefixedHandlers) {
+ 				for (const allyActive of target.alliesAndSelf()) {
+-					handlers.push(...this.findPokemonEventHandlers(allyActive, `onAlly${eventName}`));
+-					handlers.push(...this.findPokemonEventHandlers(allyActive, `onAny${eventName}`));
++					handlers.push(...this.findPokemonEventHandlers(allyActive, callbackNames.onAlly));
++					handlers.push(...this.findPokemonEventHandlers(allyActive, callbackNames.onAny));
+ 				}
+ 				for (const foeActive of target.foes()) {
+-					handlers.push(...this.findPokemonEventHandlers(foeActive, `onFoe${eventName}`));
+-					handlers.push(...this.findPokemonEventHandlers(foeActive, `onAny${eventName}`));
++					handlers.push(...this.findPokemonEventHandlers(foeActive, callbackNames.onFoe));
++					handlers.push(...this.findPokemonEventHandlers(foeActive, callbackNames.onAny));
+ 				}
+ 			}
+ 			target = target.side;
+ 		}
+ 		if (source && prefixedHandlers) {
+-			handlers.push(...this.findPokemonEventHandlers(source, `onSource${eventName}`));
++			handlers.push(...this.findPokemonEventHandlers(source, callbackNames.onSource));
+ 		}
+ 		if (target instanceof Side) {
+ 			for (const side of this.sides) {
+ 				if (shouldBubbleDown) {
+ 					for (const active of side.active) {
+ 						if (side === target || side === target.allySide) {
+-							handlers = handlers.concat(this.findPokemonEventHandlers(active, `on${eventName}`));
++							handlers = handlers.concat(this.findPokemonEventHandlers(active, callbackNames.on));
+ 						} else if (prefixedHandlers) {
+-							handlers = handlers.concat(this.findPokemonEventHandlers(active, `onFoe${eventName}`));
++							handlers = handlers.concat(this.findPokemonEventHandlers(active, callbackNames.onFoe));
+ 						}
+-						if (prefixedHandlers) handlers = handlers.concat(this.findPokemonEventHandlers(active, `onAny${eventName}`));
++						if (prefixedHandlers) handlers = handlers.concat(this.findPokemonEventHandlers(active, callbackNames.onAny));
+ 					}
+ 				}
+ 				if (side.n < 2 || !side.allySide) {
+ 					if (side === target || side === target.allySide) {
+-						handlers.push(...this.findSideEventHandlers(side, `on${eventName}`));
++						handlers.push(...this.findSideEventHandlers(side, callbackNames.on));
+ 					} else if (prefixedHandlers) {
+-						handlers.push(...this.findSideEventHandlers(side, `onFoe${eventName}`));
++						handlers.push(...this.findSideEventHandlers(side, callbackNames.onFoe));
+ 					}
+-					if (prefixedHandlers) handlers.push(...this.findSideEventHandlers(side, `onAny${eventName}`));
++					if (prefixedHandlers) handlers.push(...this.findSideEventHandlers(side, callbackNames.onAny));
+ 				}
+ 			}
+ 		}
+-		handlers.push(...this.findFieldEventHandlers(this.field, `on${eventName}`));
+-		handlers.push(...this.findBattleEventHandlers(`on${eventName}`));
++		handlers.push(...this.findFieldEventHandlers(this.field, callbackNames.on));
++		handlers.push(...this.findBattleEventHandlers(callbackNames.on));
+ 		return handlers;
+ 	}
+ 
+@@ -1724,7 +1776,9 @@ export class Battle {
+ 				}
+ 				this.runEvent('DisableMove', pokemon);
+ 				for (const moveSlot of pokemon.moveSlots) {
+-					const activeMove = this.dex.getActiveMove(moveSlot.id);
++					// only moves with a DisableMove handler can observe or mutate their copy
++					const move = this.dex.moves.get(moveSlot.id);
++					const activeMove = move.onDisableMove ? this.dex.getActiveMove(moveSlot.id) : move as ActiveMove;
+ 					this.singleEvent('DisableMove', activeMove, null, pokemon);
+ 					if (activeMove.flags['cantusetwice'] && pokemon.lastMove?.id === moveSlot.id) {
+ 						pokemon.disableMove(pokemon.lastMove.id);
