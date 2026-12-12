@@ -1,7 +1,7 @@
 # Moving the live battle server to upstream Pokemon Showdown master
 
-Live cache now: server `00c061991` (behind 397), client `085dfab` (behind 417). Target: server
-`24c80eefd`, client `e6e9bf8`, both `origin/master`. The server and client must move together:
+Deployed 12 Dec 2026: server `24c80eefd`, client `e6e9bf8`, both `origin/master` (from server
+`00c061991`, client `085dfab`). The server and client must move together:
 the new server text layout (`data/text`, `{TRAINER1}` placeholders) is read by the client build, and
 the old client throws `BattleText[atk]` undefined (the `origin-tooltip` test) against it.
 
@@ -105,9 +105,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'server\dep
 ```
 
 Step 6 `npm test` needs the cache's `config/config.js` to hold the dev flags (`noipchecks`,
-`noguestsecurity`, `nothrottle`) and `users.js` to carry the same-name merge. The live cache has both
-(`scripts/showdown.js` applies them on every start); on a fresh cache run the server once first, or the
-two `lone-join` tests fail with "no login".
+`noguestsecurity`, `nothrottle`) and `users.js` to carry the same-name merge. `scripts/showdown.js`
+applies them on every start, and the step 3 re-checkout wipes them, so the two `lone-join` tests fail
+with "no login" until step 7 has started the server once. Run `npm test` again after step 7.
 
 ## Verify on the live site
 
