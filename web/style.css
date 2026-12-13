@@ -235,16 +235,18 @@ main {
   .tabs--split .tab-group { justify-content: center; }
 }
 
-/* Too narrow for one row: the title on top, then the ready button and account
-   on one line with the selects giving way, then the tabs. */
+/* Too narrow for one row: the account stays in the top right corner beside the
+   centred title, wrapping inside its column, and the ready button takes the row
+   below. The side columns are equal so the title stays centred. */
 @media (max-width: 920px) {
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
-  h1 { flex: 1 1 100%; }
-  .header-right, .account { display: contents; }
-  .header-left { margin-right: auto; }
-  header .ready-btn, .avatar, .linkish { flex: none; }
-  .view-as { flex: 1 1 0; min-width: 40px; text-overflow: ellipsis; }
-  .tabs { order: 1; flex-basis: 100%; }
+  header { grid-template-columns: minmax(var(--header-side), 1fr) auto minmax(var(--header-side), 1fr); --header-side: 0px; }
+  .header-left { grid-area: 2 / 1 / 3 / -1; }
+  .header-left:not(:has(> :not([hidden]))) { display: none; }
+  .header-right { min-width: 0; }
+  .account { flex-wrap: wrap; justify-content: flex-end; min-width: 0; row-gap: 4px; }
+  .username { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .view-as { min-width: 40px; text-overflow: ellipsis; }
+  .tabs { grid-area: 3 / 1 / 4 / -1; }
 }
 
 /* ── Mobile navigation (hamburger + slide-in drawer) ──────────────────────
@@ -256,15 +258,18 @@ main {
 
 @media (max-width: 620px) {
   /* Compact, sticky header so the menu button stays reachable while scrolling
-     and layers above the drawer + scrim. The hamburger joins the title's row. */
-  header { position: sticky; top: 0; z-index: 60; gap: 10px 6px; padding: 10px 14px; }
-  h1 { flex-basis: calc(100% - 46px); font-size: 16px; }
+     and layers above the drawer + scrim. The hamburger and the account share the
+     title's row, each side wide enough for the account's longest link. */
+  header { position: sticky; top: 0; z-index: 60; gap: 10px 6px; padding: 10px 14px; --header-side: 96px; }
+  h1 { font-size: 16px; }
   .view-as { min-width: 36px; }
   header .ready-btn { padding: 6px 10px; font-size: 12px; }
   .username { display: none; } /* the avatar already identifies you; reclaim width */
 
   /* Hamburger, far left of the header. */
   .nav-toggle {
+    grid-area: 1 / 1;
+    justify-self: start;
     display: inline-flex;
     flex-direction: column;
     justify-content: center;

@@ -121,22 +121,39 @@ function mediaBlocks(css, width) {
 
 const mediaBlock = (css, width, rule) => mediaBlocks(css, width).find((block) => block.includes(rule)) ?? '';
 
-test('a narrow page stacks the title above the ready up and sign in row', () => {
+test('the account, view-as picker and back to admin link sit apart from the ready button', () => {
+  const page = loadPage();
+  const header = page.document.querySelector('header');
+  const right = header.querySelector('.header-right');
+  const left = header.querySelector('.header-left');
+
+  for (const id of ['account', 'avatar', 'username', 'view-as', 'stop-view-as', 'signin-player', 'logout']) {
+    assert.ok(right.querySelector(`#${id}`), id);
+    assert.equal(left.querySelector(`#${id}`), null, id);
+  }
+});
+
+test('a narrow page keeps the account in the top right corner beside the centred title', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
   const narrow = mediaBlock(css, 920, 'header {');
 
-  assert.match(narrow, /header \{[^}]*flex-wrap: wrap;/);
-  assert.match(narrow, /h1 \{ flex: 1 1 100%; \}/);
-  assert.match(narrow, /\.header-right, \.account \{ display: contents; \}/);
-  assert.match(narrow, /\.header-left \{ margin-right: auto; \}/);
-  assert.match(narrow, /\.tabs \{ order: 1; flex-basis: 100%; \}/);
+  assert.match(narrow, /header \{ grid-template-columns: minmax\(var\(--header-side\), 1fr\) auto minmax\(var\(--header-side\), 1fr\);/);
+  assert.doesNotMatch(narrow, /display: contents/);
+  assert.doesNotMatch(narrow, /\.header-right \{[^}]*grid-area/);
+  assert.match(css, /^\.header-right \{ grid-area: 1 \/ 3;/m);
+  assert.match(narrow, /\.account \{[^}]*flex-wrap: wrap;[^}]*justify-content: flex-end;/);
+  assert.match(narrow, /\.header-left \{ grid-area: 2 \/ 1 \/ 3 \/ -1; \}/);
+  assert.match(narrow, /\.header-left:not\(:has\(> :not\(\[hidden\]\)\)\) \{ display: none; \}/);
+  assert.match(narrow, /\.tabs \{ grid-area: 3 \/ 1 \/ 4 \/ -1; \}/);
 });
 
-test('on a phone the title shares its row with the hamburger', () => {
+test('on a phone the hamburger, title and account share the top row', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
   const phone = mediaBlock(css, 620, 'header {');
 
-  assert.match(phone, /h1 \{ flex-basis: calc\(100% - 46px\);/);
+  assert.match(phone, /header \{[^}]*--header-side: \d+px;/);
+  assert.match(phone, /\.nav-toggle \{\s*grid-area: 1 \/ 1;\s*justify-self: start;/);
+  assert.doesNotMatch(phone, /h1 \{[^}]*flex-basis/);
   assert.match(phone, /\.tab-group \{ display: contents; \}/);
 });
 
