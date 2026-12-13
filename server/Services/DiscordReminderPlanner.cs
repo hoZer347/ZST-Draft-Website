@@ -1,6 +1,7 @@
 using DraftLeague.Web.Data;
 using DraftLeague.Web.Models;
 using Microsoft.EntityFrameworkCore;
+using System.Text;
 
 namespace DraftLeague.Web.Services;
 
@@ -13,6 +14,7 @@ public static class DiscordReminderPlanner
     private const int DaysInWeek = 7;
     private const string PickUpContent = "Your pick is up!";
     private const int OneHour = 1;
+    private const string MarkdownSpecials = "\\*_~`|>";
 
     public static async Task<List<Planned>> PlanAsync(
         AppDbContext db,
@@ -35,7 +37,11 @@ public static class DiscordReminderPlanner
         if (draft?.State == DraftState.Running)
             PlanDraft(options, league, draft, teams, planned);
         if (draft is null || draft.State == DraftState.Complete)
+        {
             await PlanMatchesAsync(db, options, league, teams, now, planned, ct);
+            if (!string.IsNullOrWhiteSpace(options.ReplaysChannelId))
+                await PlanStartsAsync(db, options, league, teams, now, planned, ct);
+        }
         return planned;
     }
 
@@ -91,6 +97,65 @@ public static class DiscordReminderPlanner
         }
     }
 
+    private static string Label(Match match, int? rounds)
+        => match.PlayoffRound is int round ? Playoffs.RoundName(round, rounds!.Value) : $"Week {match.Week}";
+
+    private static string EscapeMarkdown(string text)
+    {
+        var escaped = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (MarkdownSpecials.Contains(c)) escaped.Append('\\');
+            escaped.Append(c);
+        }
+        return escaped.ToString();
+    }
+
+    private static async Task PlanStartsAsync(
+        AppDbContext db,
+        DiscordNotifyOptions options,
+        League league,
+        Dictionary<int, Team> teams,
+        DateTimeOffset now,
+        List<Planned> planned,
+        CancellationToken ct)
+    {
+        var started = await db.Matches
+            .AsNoTracking()
+            .Where(m => m.LeagueId == league.Id && m.Result == MatchResult.Pending && m.LiveBattleRoom != null)
+            .ToListAsync(ct);
+        int? rounds = null;
+
+        foreach (var match in started)
+        {
+            if (match.LiveBattleStartedAt is not DateTimeOffset startedAt || now - startedAt >= options.StartWindow) continue;
+            if (!teams.TryGetValue(match.HomeTeamId, out var home) || !teams.TryGetValue(match.AwayTeamId, out var away)) continue;
+
+            string label;
+            if (match.PlayoffRound is int round)
+            {
+                rounds ??= await Playoffs.RoundCountAsync(db, league.Id, ct);
+                var game = await db.Matches.CountAsync(
+                    m => m.LeagueId == league.Id
+                        && m.PlayoffRound == round
+                        && m.PlayoffSlot == match.PlayoffSlot
+                        && m.Id <= match.Id,
+                    ct);
+                label = $"{Label(match, rounds)}, game {game}";
+            }
+            else
+                label = Label(match, rounds);
+
+            var userId = new[] { home.CoachId, away.CoachId }.FirstOrDefault(DiscordApi.IsSnowflake) ?? "";
+            planned.Add(new Planned(
+                $"start:{match.Id}",
+                league.Id,
+                userId,
+                DiscordReminderKind.MatchStart,
+                $"{label} of {league.Name}: **{EscapeMarkdown(home.CoachName)}** vs **{EscapeMarkdown(away.CoachName)}** has started. Watch live: {options.WatchUrl}{match.LiveBattleRoom}"));
+        }
+    }
+
     private static async Task PlanMatchesAsync(
         AppDbContext db,
         DiscordNotifyOptions options,
@@ -112,14 +177,9 @@ public static class DiscordReminderPlanner
             if (now >= due || now < NoticeAt(due, options)) continue;
             if (!teams.TryGetValue(match.HomeTeamId, out var home) || !teams.TryGetValue(match.AwayTeamId, out var away)) continue;
 
-            string label;
-            if (match.PlayoffRound is int round)
-            {
+            if (match.PlayoffRound is not null)
                 rounds ??= await Playoffs.RoundCountAsync(db, league.Id, ct);
-                label = Playoffs.RoundName(round, rounds.Value);
-            }
-            else
-                label = $"Week {match.Week}";
+            var label = Label(match, rounds);
 
             var unix = due.ToUnixTimeSeconds();
             var link = SiteLink(options.SiteUrl);

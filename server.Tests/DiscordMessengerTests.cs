@@ -198,6 +198,57 @@ public sealed class DiscordMessengerTests
 
     #endregion
 
+    #region Announcements
+
+    private const string Announcement = "Week 1 of ZST: **Coach A** vs **Coach B** has started. Watch live: https://play.loomhozer.ca/battle-x-1";
+
+    [Fact]
+    public async Task AnAnnouncementIsPostedToTheChannelWithNoPings()
+    {
+        var result = await AnnounceAsync();
+
+        Assert.Equal(DiscordSendOutcome.Sent, result.Outcome);
+        var post = Assert.Single(m_discord.Requests);
+        Assert.Equal($"/api/v10/channels/{ChannelId}/messages", post.Path);
+        Assert.Equal($"Bot {BotToken}", post.Authorization);
+        Assert.Equal(Announcement, post.Body.GetProperty("content").GetString());
+        Assert.Empty(post.Body.GetProperty("allowed_mentions").GetProperty("parse").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task AnAnnouncementWithNoChannelFailsWithoutCallingDiscord()
+    {
+        var result = await AnnounceAsync(channelId: " ");
+
+        Assert.Equal(DiscordSendOutcome.Failed, result.Outcome);
+        Assert.Equal("no channel id", result.Error);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Fact]
+    public async Task ANonLiveProcessNeverAnnouncesOnRealDiscord()
+    {
+        var result = await AnnounceAsync(apiBase: RealDiscord);
+
+        Assert.Equal(DiscordSendOutcome.Failed, result.Outcome);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Fact]
+    public async Task AnAnnouncementDiscordIsBusyForIsRetried()
+    {
+        m_discord.Respond = _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+        var result = await AnnounceAsync();
+
+        Assert.Equal(DiscordSendOutcome.Retry, result.Outcome);
+    }
+
+    private Task<DiscordSendResult> AnnounceAsync(string? channelId = ChannelId, string apiBase = ApiBase)
+        => Messenger(BotToken, apiBase).AnnounceAsync(channelId, Announcement);
+
+    #endregion
+
     #region Stubs
 
     private Task<DiscordSendResult> SendAsync(
@@ -205,6 +256,9 @@ public sealed class DiscordMessengerTests
         string token = BotToken,
         string? channelId = ChannelId,
         string apiBase = ApiBase)
+        => Messenger(token, apiBase).SendAsync(Coach, Content, delivery, channelId);
+
+    private DiscordMessenger Messenger(string token, string apiBase)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -213,11 +267,10 @@ public sealed class DiscordMessengerTests
                 ["Discord:ApiBase"] = apiBase,
             })
             .Build();
-        var messenger = new DiscordMessenger(
+        return new DiscordMessenger(
             new StubFactory(m_discord),
             config,
             NullLogger<DiscordMessenger>.Instance);
-        return messenger.SendAsync(Coach, Content, delivery, channelId);
     }
 
     private static HttpResponseMessage DmsClosed() =>

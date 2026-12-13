@@ -5,6 +5,7 @@ public enum DiscordReminderKind
     PickUp = 0,
     MatchUpcoming = 1,
     MatchSaturday = 2,
+    MatchStart = 3,
 }
 
 /// <summary>A message the bot owes a coach. The unique Key is what makes planning

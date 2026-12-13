@@ -21,6 +21,8 @@ public interface IDiscordMessenger
         DiscordDelivery delivery,
         string? channelId,
         CancellationToken ct = default);
+
+    Task<DiscordSendResult> AnnounceAsync(string? channelId, string content, CancellationToken ct = default);
 }
 
 /// <summary>Sends a coach a message as the bot: a DM, or a post in <c>channelId</c> that
@@ -64,6 +66,26 @@ public sealed class DiscordMessenger(
         }
     }
 
+    public async Task<DiscordSendResult> AnnounceAsync(string? channelId, string content, CancellationToken ct = default)
+    {
+        var token = config[BotTokenKey];
+        if (string.IsNullOrWhiteSpace(token)) return Failure("no bot token");
+        if (!DiscordApi.MaySend(config)) return Failure(NotLive);
+        if (string.IsNullOrWhiteSpace(channelId)) return Failure("no channel id");
+
+        try
+        {
+            var body = new { content, allowed_mentions = new { parse = Array.Empty<string>() } };
+            return await PostAsync(http.CreateClient(Client), DiscordApi.BaseUrl(config), token, channelId, body, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
+            && !ct.IsCancellationRequested)
+        {
+            log.LogWarning(ex, "Discord announcement to channel {Channel} failed in transit", channelId);
+            return new DiscordSendResult(DiscordSendOutcome.Retry, ex.Message);
+        }
+    }
+
     private static DiscordSendResult Failure(string error) => new(DiscordSendOutcome.Failed, error);
 
     private static async Task<DiscordSendResult> SendDmAsync(
@@ -81,7 +103,7 @@ public sealed class DiscordMessenger(
         using var doc = await JsonDocument.ParseAsync(await opened.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         var channel = doc.RootElement.TryGetProperty("id", out var id) ? id.GetString() : null;
         if (string.IsNullOrEmpty(channel)) return Failure("no DM channel id returned");
-        return await PostAsync(client, baseUrl, token, channel, userId, content, ct);
+        return await PostAsync(client, baseUrl, token, channel, MentionBody(userId, content), ct);
     }
 
     private static Task<DiscordSendResult> SendToChannelAsync(
@@ -94,18 +116,19 @@ public sealed class DiscordMessenger(
         CancellationToken ct)
         => string.IsNullOrWhiteSpace(channelId)
             ? Task.FromResult(Failure("no channel id"))
-            : PostAsync(client, baseUrl, token, channelId, userId, $"<@{userId}>, {content}", ct);
+            : PostAsync(client, baseUrl, token, channelId, MentionBody(userId, $"<@{userId}>, {content}"), ct);
+
+    private static object MentionBody(string userId, string content)
+        => new { content, allowed_mentions = new { users = new[] { userId } } };
 
     private static async Task<DiscordSendResult> PostAsync(
         HttpClient client,
         string baseUrl,
         string token,
         string channelId,
-        string userId,
-        string content,
+        object body,
         CancellationToken ct)
     {
-        var body = new { content, allowed_mentions = new { users = new[] { userId } } };
         using var request = Request(HttpMethod.Post, $"{baseUrl}channels/{channelId}/messages", token, body);
         using var response = await client.SendAsync(request, ct);
         return response.IsSuccessStatusCode

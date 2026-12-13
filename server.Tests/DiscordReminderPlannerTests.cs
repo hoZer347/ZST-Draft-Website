@@ -21,6 +21,10 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
     private const int SlotsPerTeam = 2;
     private const int DaysPerWeek = 7;
     private const int Week = 3;
+    private const string ReplaysChannel = "300000000000000003";
+    private const string WatchUrl = "https://play.loomhozer.ca/";
+    private const string Room = "battle-gen9championszstseason4-7";
+    private const string OtherRoom = "battle-gen9championszstseason4-8";
 
     private static readonly DateTimeOffset Now = new(2026, 12, 8, 15, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset SundayDue = new(2026, 12, 13, 23, 59, 0, TimeSpan.Zero);
@@ -203,6 +207,136 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
             .First(p => p.Kind == DiscordReminderKind.MatchUpcoming);
 
         Assert.StartsWith($"Final of {LeagueName}: ", notice.Content);
+    }
+
+    #endregion
+
+    #region Match starts
+
+    private static DiscordNotifyOptions Replays() => new() { ReplaysChannelId = ReplaysChannel };
+
+    private Task MarkLiveAsync(int matchId, string room = Room) =>
+        WithDbAsync(async db =>
+        {
+            var match = (await db.Matches.FindAsync(matchId))!;
+            match.LiveBattleRoom = room;
+            match.LiveBattleStartedAt = Now;
+            await db.SaveChangesAsync();
+        });
+
+    [Fact]
+    public async Task ALiveOfficialMatchIsAnnouncedWithItsWatchLink()
+    {
+        var (leagueId, teams) = await SeedLeagueAsync();
+        var matchId = await SeedMatchAsync(leagueId, teams[0], teams[1], due: null);
+        await MarkLiveAsync(matchId);
+
+        var start = Assert.Single(await PlanAsync(Replays()));
+
+        Assert.Equal(DiscordReminderKind.MatchStart, start.Kind);
+        Assert.Equal($"start:{matchId}", start.Key);
+        Assert.Equal(leagueId, start.LeagueId);
+        Assert.Equal(CoachA, start.UserId);
+        Assert.Equal($"Week {Week} of {LeagueName}: **Coach A** vs **Coach B** has started. Watch live: {WatchUrl}{Room}", start.Content);
+    }
+
+    [Fact]
+    public async Task NothingIsAnnouncedWithoutAReplaysChannel()
+    {
+        var (leagueId, teams) = await SeedLeagueAsync();
+        var matchId = await SeedMatchAsync(leagueId, teams[0], teams[1], due: null);
+        await MarkLiveAsync(matchId);
+
+        Assert.Empty(await PlanAsync(new DiscordNotifyOptions()));
+    }
+
+    [Fact]
+    public async Task AMatchThatIsNotLiveOrAlreadyRecordedIsNotAnnounced()
+    {
+        var (leagueId, teams) = await SeedLeagueAsync();
+        await SeedMatchAsync(leagueId, teams[0], teams[1], due: null);
+        var recorded = await SeedMatchAsync(leagueId, teams[1], teams[2], due: null);
+        await MarkLiveAsync(recorded);
+        await WithDbAsync(async db =>
+        {
+            var match = (await db.Matches.FindAsync(recorded))!;
+            match.Result = MatchResult.HomeWin;
+            match.HomeScore = 2;
+            await db.SaveChangesAsync();
+        });
+
+        Assert.Empty(await PlanAsync(Replays()));
+    }
+
+    [Fact]
+    public async Task EachGameOfAPlayoffSeriesIsAnnouncedWithItsNumberAndNoScore()
+    {
+        var (leagueId, teams) = await SeedLeagueAsync();
+        var game1 = await SeedMatchAsync(leagueId, teams[0], teams[1], due: null);
+        var game2 = await SeedMatchAsync(leagueId, teams[0], teams[1], due: null);
+        await WithDbAsync(async db =>
+        {
+            var seed = 1;
+            foreach (var team in db.Teams.Where(t => t.LeagueId == leagueId))
+                team.PlayoffSeed = seed++;
+            var final = Playoffs.RoundCount(seed - 1);
+            foreach (var match in db.Matches.Where(m => m.Id == game1 || m.Id == game2))
+            {
+                match.PlayoffRound = final;
+                match.PlayoffSlot = 0;
+            }
+            var first = (await db.Matches.FindAsync(game1))!;
+            first.Result = MatchResult.HomeWin;
+            first.HomeScore = 3;
+            await db.SaveChangesAsync();
+        });
+        await MarkLiveAsync(game2, OtherRoom);
+
+        var start = Assert.Single(await PlanAsync(Replays()));
+
+        Assert.Equal($"start:{game2}", start.Key);
+        Assert.Equal($"Final, game 2 of {LeagueName}: **Coach A** vs **Coach B** has started. Watch live: {WatchUrl}{OtherRoom}", start.Content);
+    }
+
+    [Fact]
+    public async Task CoachNamesAreEscapedAndNeverPinged()
+    {
+        var (leagueId, teams) = await SeedLeagueAsync();
+        var matchId = await SeedMatchAsync(leagueId, teams[0], teams[1], due: null);
+        await MarkLiveAsync(matchId);
+        await WithDbAsync(async db =>
+        {
+            (await db.Teams.FindAsync(teams[0]))!.CoachName = "a_b*c";
+            await db.SaveChangesAsync();
+        });
+
+        var start = Assert.Single(await PlanAsync(Replays()));
+
+        Assert.Contains(@"**a\_b\*c** vs **Coach B**", start.Content);
+        Assert.DoesNotContain("<@", start.Content);
+    }
+
+    [Fact]
+    public async Task AStartOlderThanTheWindowIsNoLongerAnnounced()
+    {
+        var (leagueId, teams) = await SeedLeagueAsync();
+        var matchId = await SeedMatchAsync(leagueId, teams[0], teams[1], due: null);
+        await MarkLiveAsync(matchId);
+        var window = new DiscordNotifyOptions().StartWindow;
+
+        Assert.Single(await PlanAsync(Replays(), Now + window - TimeSpan.FromSeconds(1)));
+        Assert.Empty(await PlanAsync(Replays(), Now + window));
+    }
+
+    [Fact]
+    public async Task APastSeasonsLiveMatchIsNotAnnounced()
+    {
+        var (oldLeague, oldTeams) = await SeedLeagueAsync(DateTimeOffset.UtcNow.AddDays(1));
+        var oldMatch = await SeedMatchAsync(oldLeague, oldTeams[0], oldTeams[1], due: null);
+        await MarkLiveAsync(oldMatch);
+        await SeedLeagueAsync(DateTimeOffset.UtcNow.AddDays(2));
+
+        Assert.Empty(await PlanAsync(Replays()));
     }
 
     #endregion

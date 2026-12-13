@@ -25,6 +25,8 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
     private const string CoachB = "100000000000000002";
     private const string NoLongerDue = "no longer due";
     private const string DraftChannel = "200000000000000001";
+    private const string ReplaysChannel = "200000000000000002";
+    private const string Room = "battle-gen9championszstseason4-9";
     private const string LocalStub = "http://127.0.0.1:9/api/v10/";
     private const string RealDiscord = "https://discord.com/api/v10/";
     private const int Week = 1;
@@ -227,6 +229,82 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
 
     #endregion
 
+    #region Match starts
+
+    private static Task MarkLiveAsync(WebApplicationFactory<Program> host, int matchId) =>
+        WithDbAsync(host, async db =>
+        {
+            var match = (await db.Matches.FindAsync(matchId))!;
+            match.LiveBattleRoom = Room;
+            match.LiveBattleStartedAt = Now;
+            await db.SaveChangesAsync();
+        });
+
+    [Fact]
+    public async Task ALiveMatchIsAnnouncedInTheReplaysChannelOnceAcrossPollsAndRestarts()
+    {
+        using (var host = Host())
+        {
+            var matchId = await MarkLiveMatchAsync(host);
+            await RunAsync(host);
+            await RunAsync(host);
+            Assert.Contains(await RowsAsync(host), r => r.Key == $"start:{matchId}" && r.SentAt == Now);
+        }
+
+        var restarted = new DraftLeagueFactory { DbPath = m_factory.DbPath };
+        using var again = Host(restarted);
+        await RunAsync(again);
+
+        var (channelId, content) = Assert.Single(m_messenger.Announced);
+        Assert.Equal(ReplaysChannel, channelId);
+        Assert.EndsWith($"Watch live: https://play.loomhozer.ca/{Room}", content);
+        Assert.DoesNotContain(m_messenger.Sent, s => s.Content == content);
+    }
+
+    [Fact]
+    public async Task ANonLiveInstanceOnRealDiscordAnnouncesNothing()
+    {
+        using var host = Host(apiBase: RealDiscord);
+        await MarkLiveMatchAsync(host);
+
+        await RunAsync(host);
+
+        Assert.Empty(m_messenger.Announced);
+        Assert.Empty(await RowsAsync(host));
+    }
+
+    [Fact]
+    public async Task AnAnnouncementStillOwedWhenTheMatchIsRecordedIsDropped()
+    {
+        using var host = Host();
+        var matchId = await MarkLiveMatchAsync(host);
+        m_messenger.RespondAnnounce = _ => new DiscordSendResult(DiscordSendOutcome.Retry, "busy");
+        await RunAsync(host);
+
+        await WithDbAsync(host, async db =>
+        {
+            (await db.Matches.FindAsync(matchId))!.Result = MatchResult.HomeWin;
+            await db.SaveChangesAsync();
+        });
+        m_messenger.RespondAnnounce = _ => new DiscordSendResult(DiscordSendOutcome.Sent);
+        m_clock.Now = Now + FirstBackoff;
+        await RunAsync(host);
+
+        var row = Assert.Single(await RowsAsync(host), r => r.Key == $"start:{matchId}");
+        Assert.Null(row.SentAt);
+        Assert.Equal(NoLongerDue, row.FailureReason);
+        Assert.Single(m_messenger.Announced);
+    }
+
+    private static async Task<int> MarkLiveMatchAsync(WebApplicationFactory<Program> host)
+    {
+        var matchId = await SeedMatchAsync(host);
+        await MarkLiveAsync(host, matchId);
+        return matchId;
+    }
+
+    #endregion
+
     #region Draft
 
     [Fact]
@@ -276,6 +354,7 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
                 ["Discord:ApiBase"] = apiBase,
                 ["Discord:Notify:MaxAttempts"] = MaxAttempts.ToString(),
                 ["Discord:Notify:ChannelId"] = DraftChannel,
+                ["Discord:Notify:ReplaysChannelId"] = ReplaysChannel,
             }));
             b.ConfigureTestServices(s =>
             {
@@ -342,6 +421,8 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
     {
         public readonly ConcurrentQueue<(string UserId, string Content, DiscordDelivery Delivery, string? ChannelId)> Sent = new();
 
+        public readonly ConcurrentQueue<(string? ChannelId, string Content)> Announced = new();
+
         public Func<string, DiscordSendResult> Respond { get; set; } = _ => new DiscordSendResult(DiscordSendOutcome.Sent);
 
         public Task<DiscordSendResult> SendAsync(
@@ -353,6 +434,14 @@ public sealed class DiscordRemindersTests : IAsyncLifetime
         {
             Sent.Enqueue((userId, content, delivery, channelId));
             return Task.FromResult(Respond(userId));
+        }
+
+        public Func<string?, DiscordSendResult> RespondAnnounce { get; set; } = _ => new DiscordSendResult(DiscordSendOutcome.Sent);
+
+        public Task<DiscordSendResult> AnnounceAsync(string? channelId, string content, CancellationToken ct = default)
+        {
+            Announced.Enqueue((channelId, content));
+            return Task.FromResult(RespondAnnounce(channelId));
         }
     }
 

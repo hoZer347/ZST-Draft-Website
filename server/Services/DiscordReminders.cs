@@ -125,12 +125,14 @@ public sealed class DiscordReminders(
         DateTimeOffset now,
         CancellationToken ct)
     {
-        var result = await messenger.SendAsync(
-            reminder.UserId,
-            reminder.Content,
-            opts.DeliveryFor(reminder.Kind),
-            opts.ChannelId,
-            ct);
+        var result = reminder.Kind == DiscordReminderKind.MatchStart
+            ? await messenger.AnnounceAsync(opts.ReplaysChannelId, reminder.Content, ct)
+            : await messenger.SendAsync(
+                reminder.UserId,
+                reminder.Content,
+                opts.DeliveryFor(reminder.Kind),
+                opts.ChannelId,
+                ct);
         switch (result.Outcome)
         {
             case DiscordSendOutcome.Sent:
