@@ -663,24 +663,11 @@ function renderTeam(data, canEdit = false) {
 
   // Blocks read in DRAFT ORDER: by tier (S, A, B, C) then the order each was
   // picked. The server already sorts the mons this way, but sort defensively so the
-  // order never depends on payload quirks. The two columns are filled as contiguous
-  // halves, so each reads in order and the two together continue the same run; when
-  // they no longer fit side by side the second wraps under the first (see .tm-col),
-  // giving a single SABC draft-order stack.
+  // order never depends on payload quirks. The CSS columns flow them top to bottom.
   const tierRank = { S: 0, A: 1, B: 2, C: 3 };
-  const sorted = all.sort((a, b) =>
+  all.sort((a, b) =>
     (tierRank[a.tier] ?? 9) - (tierRank[b.tier] ?? 9) || (a.pickNumber ?? 0) - (b.pickNumber ?? 0));
-  const half = Math.ceil(sorted.length / 2);
-  const left = sorted.slice(0, half);
-  const right = sorted.slice(half);
-
-  const col = (mons) => {
-    const c = document.createElement('div');
-    c.className = 'tm-col';
-    c.append(...mons.map((m) => monCard(m, { canEdit })));
-    return c;
-  };
-  el.teamBody.replaceChildren(col(left), col(right));
+  el.teamBody.replaceChildren(...all.map((m) => monCard(m, { canEdit })));
 }
 
 function monCard(m, { canEdit = false } = {}) {
@@ -706,25 +693,14 @@ function monCard(m, { canEdit = false } = {}) {
   badge.className = `tier-badge tier-badge--${m.tier}`;
   badge.textContent = m.tier;
   name.append(' ', badge);
-  // Team MVP badge (highest KO differential, per pickMvp).
-  if (m.__mvp) {
-    const mvp = document.createElement('span');
-    mvp.className = 'mvp-badge';
-    mvp.textContent = '★ MVP';
-    mvp.title = `Team MVP, ${m.stats.k}/${m.stats.d} KO/faint (${m.stats.k - m.stats.d >= 0 ? '+' : ''}${m.stats.k - m.stats.d})`;
-    name.append(' ', mvp);
-  }
   // C-tier mons were drafted with a Tera type, show it on the team page as the
   // same round type-symbol icon the pick feed uses.
   if (m.teraType) name.append(' ', teraIcon(m.teraType));
-  const battle = m.stats && m.stats.gp > 0 ? battlePanel(m.stats) : null;
-  // The reroll mark heads the battle panel when there is one, keeping the name row short.
   if (m.wasReroll || m.replaced) {
     const reroll = document.createElement('span');
     reroll.className = 'auto';
     reroll.textContent = m.replaced ? 'rerolled out' : 'reroll';
-    if (battle) battle.querySelector('.tm-battle-head').append(reroll);
-    else name.append(' ', reroll);
+    name.append(' ', reroll);
   }
 
   const types = document.createElement('div');
@@ -736,22 +712,20 @@ function monCard(m, { canEdit = false } = {}) {
     chip.textContent = t;
     types.append(chip);
   }
+  // Team MVP badge (highest KO differential, per pickMvp), a pill after the types.
+  if (m.__mvp) {
+    const mvp = document.createElement('span');
+    mvp.className = 'type-chip mvp-badge';
+    mvp.textContent = '★ MVP';
+    mvp.title = `Team MVP, ${m.stats.k}/${m.stats.d} KO/faint (${m.stats.k - m.stats.d >= 0 ? '+' : ''}${m.stats.k - m.stats.d})`;
+    types.append(mvp);
+  }
 
   const abils = document.createElement('div');
   abils.className = 'tm-abilities';
   abils.textContent = [m.ability1, m.ability2, m.hiddenAbility].filter(Boolean).join(' · ');
 
-  const bst = document.createElement('div');
-  bst.className = 'tm-bst';
-  const bstNum = document.createElement('span');
-  bstNum.className = 'tm-bst-num';
-  bstNum.textContent = m.bst;
-  const bstLabel = document.createElement('span');
-  bstLabel.className = 'tm-bst-label';
-  bstLabel.textContent = 'BST';
-  bst.append(bstNum, bstLabel);
-
-  top.append(img, name, types, bst, abils);
+  top.append(img, name, types, abils);
 
   const stats = document.createElement('div');
   stats.className = 'tm-stats';
@@ -775,27 +749,18 @@ function monCard(m, { canEdit = false } = {}) {
     stats.append(row);
   }
 
-  const main = document.createElement('div');
-  main.className = 'tm-main';
-  main.append(top, stats);
-
-  card.append(main);
-  // Battle stats scraped from the season's replays, down the right side.
-  if (battle) card.append(battle);
+  card.append(top, stats);
+  // Battle stats scraped from the season's replays, beside the base stats.
+  if (m.stats && m.stats.gp > 0) card.append(battlePanel(m.stats));
   decorateMonCard(card, m, canEdit);
   return card;
 }
 
-// The right-hand battle-stats panel on a team-page mon card. Four rows:
-// W/L (+ win rate), KOs/Faints/(+/-), damage ratio, and presence.
+// The battle-stats panel on a team-page mon card: W/L (+ win rate),
+// KOs/Faints/(+/-), damage ratio, presence and start turn average.
 function battlePanel(s) {
   const b = document.createElement('div');
   b.className = 'tm-battle';
-
-  const head = document.createElement('div');
-  head.className = 'tm-battle-head';
-  head.append(`${s.gp} ${s.gp === 1 ? 'game' : 'games'}`);
-  b.append(head);
 
   const row = (label, ...parts) => {
     const r = document.createElement('div');
@@ -824,8 +789,8 @@ function battlePanel(s) {
     row('W / L', `${s.w} – ${s.l}`, { text: `${wr}%`, cls: 'tm-brow-sub' }),
     row('KO / Faint', `${s.k} / ${s.d}`, { text: sign(diff), cls: diff >= 0 ? 'good' : 'bad' }),
     row('Dmg ratio', { text: ratio, cls: s.dealt >= s.taken ? 'good' : 'bad' }),
-    row('Overall Presence', presence),
-    row('Start Turn Avg', startTurnAvg == null ? DASH : startTurnAvg.toFixed(1)),
+    row('Presence', presence),
+    row('Start Avg', startTurnAvg == null ? DASH : startTurnAvg.toFixed(1)),
   );
   return b;
 }

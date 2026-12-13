@@ -17,14 +17,25 @@ function rule(selector) {
   }));
 }
 
-test('the team columns keep their full width and wrap into one tower instead of squeezing', () => {
+test('the cards flow into as many draft-order columns as the width holds', () => {
   const body = rule('.team-body');
-  const col = rule('.tm-col');
-  assert.equal(body.display, 'flex');
-  assert.equal(body['flex-wrap'], 'wrap');
-  assert.equal(col.flex, '0 1 var(--tm-col)');
-  assert.equal(col['max-width'], undefined);
-  assert.equal(rule('.team-page')['--tm-col'], '440px');
+  assert.equal(body.columns, 'var(--tm-col)');
+  assert.equal(rule('.team-body > .tm-card')['break-inside'], 'avoid');
+  assert.doesNotMatch(CSS, /\.tm-col\b/);
+});
+
+// A 940px browser window leaves about 900px of page beside the browser's own side
+// bar; two card columns must still sit beside the player list a bit narrower.
+const TWO_ACROSS_VIEWPORT = 860;
+const SCROLLBAR = 17;
+
+test('two card columns fit beside the player list in a narrow window', () => {
+  const px = (value) => Number(value.match(/^(\d+)px$/)[1]);
+  const page = rule('.team-page');
+  const side = Number(rule('.team-side').flex.match(/(\d+)px$/)[1]);
+  const needed = 2 * px(page.padding) + SCROLLBAR + side + px(rule('.team-page .layout').gap)
+    + 2 * px(page['--tm-col']) + px(rule('.team-body')['column-gap']);
+  assert.ok(needed <= TWO_ACROSS_VIEWPORT, `two columns need ${needed}px`);
 });
 
 test('the roster moves above the cards once a column no longer fits beside it', () => {
