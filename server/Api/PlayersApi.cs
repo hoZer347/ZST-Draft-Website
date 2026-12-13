@@ -103,6 +103,7 @@ public static class PlayersApi
                     avatarUrl,
                     banner,
                     teamId = (int?)null,
+                    leagueMvpPickId = (int?)null,
                     mons = Array.Empty<object>(),
                     replaced = Array.Empty<object>(),
                 });
@@ -167,6 +168,7 @@ public static class PlayersApi
                 banner,
                 teamId = (int?)team.Id,
                 teamTurns = team.BattleTurns, // Presence denominator for every mon
+                leagueMvpPickId = await LeagueMvpPickIdAsync(db, team.LeagueId, ct),
                 mons = picks.Where(p => !p.replaced),
                 replaced = picks.Where(p => p.replaced),
             });
@@ -320,6 +322,27 @@ public static class PlayersApi
             return Results.Ok(new { mons, pastes });
         });
         if (corsPolicy is not null) randomPool.RequireCors(corsPolicy);
+    }
+
+    /// <summary>
+    /// The season's best mon across every team, rerolled-out ones included, by the
+    /// team MVP rule (pickMvp in pool-logic.js): KO differential, win rate, KOs, then
+    /// the lower tier. Null until a mon has played.
+    /// </summary>
+    private static async Task<int?> LeagueMvpPickIdAsync(AppDbContext db, int leagueId, CancellationToken ct)
+    {
+        var lines = await db.Picks
+            .Where(p => p.Team.LeagueId == leagueId && p.Stat != null && p.Stat.GamesPlayed > 0)
+            .Select(p => new { p.Id, p.Stat!.Kills, p.Stat.Deaths, p.Stat.Wins, p.Stat.Losses, p.PokemonEntry.Tier })
+            .ToListAsync(ct);
+        return lines
+            .OrderByDescending(l => l.Kills - l.Deaths)
+            .ThenByDescending(l => l.Wins + l.Losses == 0 ? 0 : (double)l.Wins / (l.Wins + l.Losses))
+            .ThenByDescending(l => l.Kills)
+            .ThenByDescending(l => l.Tier)
+            .ThenBy(l => l.Id)
+            .Select(l => (int?)l.Id)
+            .FirstOrDefault();
     }
 
     /// <summary>Showdown's user/species id form: lowercase, alphanumerics only.</summary>
