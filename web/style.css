@@ -1218,6 +1218,7 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   align-items: center;
 }
 .tm-sprite { grid-area: sprite; justify-self: center; width: var(--tm-portrait); aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; }
+.tm-sprite--custom { image-rendering: auto; }
 .tm-name { grid-area: name; height: var(--tm-name-h); font-weight: 700; font-size: 24px; line-height: normal; display: flex; align-items: center; justify-content: safe center; gap: 4px; flex-wrap: nowrap; }
 .tm-name > :not(.tm-name-text) { flex: none; }
 .tm-name-text { min-width: 0; line-height: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

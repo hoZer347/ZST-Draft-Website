@@ -57,6 +57,7 @@ function decorateMonCard(card, m, canEdit) {
   const img = card.querySelector('.tm-sprite');
   if (customSprite) {
     img.onerror = null;
+    img.classList.add('tm-sprite--custom');
     img.src = customSprite;
   }
 

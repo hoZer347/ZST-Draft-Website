@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadPage } = require('./page.js');
@@ -16,7 +18,27 @@ const STORE_KEY = 'draft.monCustoms';
 const FORBIDDEN = 403;
 const PICKS = `/api/picks/${PICK}`;
 
+const PIXELATED = 'pixelated';
+const SMOOTH = 'auto';
+const CSS = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '');
+
 const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+const matches = (el, selector) => {
+  try { return el.matches(selector); } catch { return false; }
+};
+
+// The image-rendering the top-level rules give `img`, later matching rules winning.
+function imageRendering(img) {
+  let value = SMOOTH;
+  for (const [, selectors, body] of CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    const declared = /(?:^|;)\s*image-rendering\s*:\s*([^;]+)/.exec(body);
+    if (declared && selectors.split(',').some((s) => matches(img, s.trim()))) value = declared[1].trim();
+  }
+  return value;
+}
 
 const mon = (extra) => ({
   pickId: PICK, name: SPECIES, tier: 'B', type1: 'Electric', type2: null,
@@ -95,6 +117,16 @@ test('a custom sprite replaces the stock one', async () => {
   const view = await teamPage({ viewer: VISITOR, m: mon({ customSprite: SPRITE }) });
 
   assert.equal(view.find('.tm-sprite').src, SPRITE);
+});
+
+// Stock sprites are pixel art scaled nearest-neighbour, so no edge pixel is ever blended;
+// an uploaded portrait is a full-resolution picture that must be resampled smoothly.
+test('a custom sprite is drawn smooth while the stock sprite stays pixelated', async () => {
+  const stock = await teamPage({ viewer: VISITOR });
+  const custom = await teamPage({ viewer: VISITOR, m: mon({ customSprite: SPRITE }) });
+
+  assert.equal(imageRendering(stock.find('.tm-sprite')), PIXELATED);
+  assert.equal(imageRendering(custom.find('.tm-sprite')), SMOOTH);
 });
 
 test('with the toggle off, nicknames, sprites and their controls are hidden', async () => {
