@@ -19,7 +19,7 @@ const PICKS = `/api/picks/${PICK}`;
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 const mon = (extra) => ({
-  pickId: PICK, name: SPECIES, tier: 'B', type1: 'Electric', type2: null, bst: 485,
+  pickId: PICK, name: SPECIES, tier: 'B', type1: 'Electric', type2: null,
   ability1: 'Static', ability2: null, hiddenAbility: 'Lightning Rod',
   hp: 60, atk: 90, def: 55, spAtk: 90, spDef: 80, speed: 110,
   nickname: null, customSprite: null, stats: null,
