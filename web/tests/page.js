@@ -61,7 +61,7 @@ class Element {
   }
 
   get textContent() {
-    return this.children.length ? this.children.map((child) => child.textContent).join('') : this.text;
+    return this.text + this.children.map((child) => child.textContent).join('');
   }
 
   set textContent(value) {
