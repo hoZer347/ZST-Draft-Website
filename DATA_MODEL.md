@@ -194,7 +194,9 @@ reads them from the bracket, `PlayoffStat` and the final's replays, and the plac
 regular-season standings, leaving null whatever a season can't settle yet.
 A played Match keeps who played it: `HomePlayerId`/`AwayPlayerId` (Discord ids, the
 two coaches unless someone stood in) and `HomePlayerName`/`AwayPlayerName` (the
-Showdown names on the log).
+Showdown names on the log). `Match.LiveBattleRoom` is the Showdown room of the latest
+official battle playing it and `LiveBattleStartedAt` when the first one started, set by
+`/api/showdown/started` and used for the Discord start announcement.
 **PlayoffStat** holds the same counters for playoff games alone and
 `Team.PlayoffBattleTurns` the playoff share of `BattleTurns`, so stats without
 playoffs are the total less that share, and playoffs alone are that share. Playoffs add
@@ -212,7 +214,7 @@ README for that pipeline.
 `DiscordReminders` holds one row per message the bot owes a coach: unique `Key` (what it is
 about, e.g. `pick:{draftId}:{position}:{turnStart}`, `match:{matchId}:{teamId}`,
 `saturday:{matchId}:{teamId}`), `LeagueId`, `UserId` (Discord id), `Kind` (PickUp,
-MatchUpcoming, MatchSaturday), `Content`, `CreatedAt`, `SentAt`, `Attempts`, `NextAttemptAt`
+MatchUpcoming, MatchSaturday, MatchStart), `Content`, `CreatedAt`, `SentAt`, `Attempts`, `NextAttemptAt`
 and `FailureReason` (set on a permanent failure, retries exhausted, or "no longer due").
 [DiscordReminders](server/Services/DiscordReminders.cs) queues and sends them from the plan
 in [DiscordReminderPlanner](server/Services/DiscordReminderPlanner.cs); see AUTH_SETUP.md.

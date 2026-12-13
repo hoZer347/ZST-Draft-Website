@@ -49,7 +49,8 @@ the channel, pinging the coach, so the bot needs View Channel and Send Messages 
 notices and reminders (`MatchDelivery: Dm`) only DM the coach, never a channel; a coach with
 closed DMs gets none. A DM needs the bot to share a server with them (invite it with the `bot`
 scope; no privileged intents). Either can be `Dm` or `Channel`. Supply
-`Discord:Notify:ChannelId` (draft turns) out of band like the bot token. `Discord:Notify:Enabled` is false in `appsettings.json` and is set
+`Discord:Notify:ChannelId` (draft turns) and `Discord:Notify:ReplaysChannelId` (official battle
+start announcements, the bot needs View Channel and Send Messages there) out of band like the bot token. `Discord:Notify:Enabled` is false in `appsettings.json` and is set
 only by the live watchdog (`server/keep-server-up.ps1`), never in user secrets, which verify
 instances and tests share. Only the live `DraftLeagueLive` process may reach real Discord: any
 other process (tests, demos, verify instances) sends nothing unless `Discord:ApiBase` points at a

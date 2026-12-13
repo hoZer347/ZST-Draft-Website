@@ -248,6 +248,9 @@ pending fixture by each side's mons, scores it, updates standings, and folds per
 battle stats (KOs, faints, damage dealt/taken, healing, presence, crits, the turn it first
 entered) into the Stats tab.
 Scrims and Random ZST games are never recorded, by any reporting path.
+At team preview it POSTs the log so far to `/api/showdown/started`: when that is the
+pending official fixture, recognised the same way, the bot posts the coaches, the week or
+playoff round and game, and a watch link in the replays channel, once per fixture.
 [ReplayStatsScraper](server/Services/ReplayStatsScraper.cs) parses the log and
 attributes every effect to a source: direct hits, delayed attacks (Future Sight,
 Doom Desire), entry hazards, status chip, weather, Perish Song, bind moves,
