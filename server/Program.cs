@@ -287,6 +287,7 @@ app.MapPokedexApi(CorsPolicy);
 app.MapBansApi(CorsPolicy);
 app.MapPastesApi(CorsPolicy);
 app.MapSpritesApi();
+app.MapRuntimeConfigApi();
 
 if (app.Environment.IsDevelopment())
 {
@@ -386,12 +387,12 @@ if (app.Environment.IsDevelopment())
         });
     }).RequireAuthorization().RequireCors(CorsPolicy);
 
-    // Trigger the daily desktop snapshot now (it otherwise runs at 3am ET).
+    // Trigger the daily snapshot now (it otherwise runs at 3am ET).
     app.MapPost("/dev/snapshot-now", async (SnapshotScheduler snapshots, ClaimsPrincipal me, AppDbContext db, CancellationToken ct) =>
     {
         if (!await me.IsAdminAsync(db, ct)) return Results.Forbid();
         var files = await snapshots.SaveAllAsync(ct);
-        return Results.Ok(new { folder = SnapshotScheduler.Folder, files });
+        return Results.Ok(new { folder = snapshots.Folder, files });
     }).RequireAuthorization().RequireCors(CorsPolicy);
 
     // Force a pool re-sync from the source Google Sheet without starting a draft

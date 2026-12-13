@@ -5,17 +5,23 @@ using Microsoft.EntityFrameworkCore;
 namespace DraftLeague.Web.Services;
 
 /// <summary>
-/// Writes a season snapshot for every league to a folder on the desktop once a day
+/// Writes a season snapshot for every league to the snapshot folder once a day
 /// at 3am US Eastern (an automatic backup). Registered as a hosted service; also
 /// resolvable directly so a dev endpoint can trigger a save on demand.
 /// </summary>
-public class SnapshotScheduler(IServiceProvider services, ILogger<SnapshotScheduler> log) : BackgroundService
+public class SnapshotScheduler(IServiceProvider services, IConfiguration config, ILogger<SnapshotScheduler> log) : BackgroundService
 {
     private const int HourEastern = 3; // 3am ET
+    public const string FolderKey = "Snapshots:Dir";
+    private const string DefaultFolderName = "DraftLeagueSnapshots";
 
-    /// <summary>The desktop folder daily snapshots land in.</summary>
-    public static string Folder => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "DraftLeagueSnapshots");
+    /// <summary>The folder daily snapshots land in: <c>Snapshots:Dir</c>, else DraftLeagueSnapshots on the desktop.</summary>
+    public string Folder => FolderFor(config);
+
+    public static string FolderFor(IConfiguration config) =>
+        config[FolderKey] is { Length: > 0 } dir
+            ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), DefaultFolderName);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
