@@ -8,6 +8,7 @@ const vm = require('node:vm');
 
 const WEB_ROOT = path.join(__dirname, '..');
 const PAGE = 'index.html';
+const SERVED_SCRIPTS = new Set(['runtime-config.js']);
 const ORIGIN = 'http://localhost';
 const TEXT = '#text';
 const FRAGMENT = '#document-fragment';
@@ -350,7 +351,8 @@ function loadPage({ url = `${ORIGIN}/`, globals = {} } = {}) {
   const local = root.querySelectorAll('script')
     .map((script) => script.getAttribute('src'))
     .filter((src) => src && !/^[a-z]+:/i.test(src))
-    .map((src) => src.split('?')[0]);
+    .map((src) => src.split('?')[0])
+    .filter((src) => !SERVED_SCRIPTS.has(src));
   for (const script of local) vm.runInContext(read(script), context, { filename: script });
   return { document, history, scripts: local, evaluate: (code) => vm.runInContext(code, context), fire, dispatch };
 }

@@ -17,15 +17,17 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  // Where the teambuilder client is served. Local dev (localhost / 127.0.0.1)
-  // hits the client on :8791 directly, bypassing the Cloudflare cache; everywhere
-  // else (and Node, which has no `location`) uses the public host. Mirrors the
-  // host split in config.js.
-  const TEAMBUILDER_HOST =
-    (typeof location !== 'undefined' &&
+  // Where the teambuilder client is served. An instance with its own client sets
+  // DRAFT_CONFIG.teambuilderHost (the server's runtime-config.js). Otherwise local
+  // dev (localhost / 127.0.0.1) hits the client on :8791 directly, bypassing the
+  // Cloudflare cache; everywhere else (and Node, which has no `location`) uses the
+  // public host. Mirrors the host split in config.js.
+  const runtimeHost = globalThis.DRAFT_CONFIG && globalThis.DRAFT_CONFIG.teambuilderHost;
+  const TEAMBUILDER_HOST = runtimeHost ||
+    ((typeof location !== 'undefined' &&
       (location.hostname === 'localhost' || location.hostname === '127.0.0.1'))
       ? 'http://127.0.0.1:8791'
-      : 'https://play.loomhozer.ca';
+      : 'https://play.loomhozer.ca');
   const TEAMBUILDER_BASE = TEAMBUILDER_HOST + '/teambuilder';
 
   // Build the URL to open. `name` is the coach's Discord username (the client
