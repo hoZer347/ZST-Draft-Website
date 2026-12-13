@@ -224,8 +224,9 @@ key), `Title` (at most 60 characters, null for the coach name) and `ImageFile` (
 Discord avatar). One row per coach, shown in every season, and kept apart from `User` and
 `Team` so the Discord sync never touches it. A row with neither field set is deleted.
 Uploads are PNG, JPEG or WebP up to 5 MB, 16 to 8000 pixels a side and 40 million pixels;
-the stored file is always our own re-encode (orientation applied, scaled down to 1280 pixels
-at most, WebP) at `<data root>/banners/<32 hex>.webp`, and a new name on every replace.
+the stored file is always our own WebP re-encode at the source resolution (orientation applied,
+metadata dropped, lossless for PNG and lossless WebP, quality 95 for JPEG and lossy WebP) at
+`<data root>/banners/<32 hex>.webp`, and a new name on every replace.
 See [UploadedImages](server/Services/UploadedImages.cs) and [BannersApi](server/Api/BannersApi.cs).
 
 | Method | Route | Who |
@@ -240,9 +241,9 @@ See [UploadedImages](server/Services/UploadedImages.cs) and [BannersApi](server/
 `PickCustoms` holds a nickname and a custom sprite for one pick (a drafted mon on one team
 in one season, so past seasons can be named too): `PickId` (the key, cascade-deletes with the
 `Pick`), `Nickname` (at most 18 characters, Showdown's own limit) and `SpriteFile`. A row with
-neither field set is deleted. Sprite uploads follow the banner rules but are scaled down to
-256 pixels at most and stored at `<data root>/sprites/<32 hex>.webp`. The team payload carries
-`pickId`, `nickname` and `customSprite` on each mon, and `/api/showdown/roster/{user}` carries
+neither field set is deleted. Sprite uploads follow the banner rules and are stored at
+`<data root>/sprites/<32 hex>.webp`; the card draws them smoothly, stock sprites pixelated.
+The team payload carries `pickId`, `nickname` and `customSprite` on each mon, and `/api/showdown/roster/{user}` carries
 the `nickname` the teambuilder names a set after when the coach adds that mon to a league team.
 Files left by deleted picks (draft reset, rollback) and by failed writes are swept at startup
 from both the `banners` and `sprites` folders when no row references them and they are over an

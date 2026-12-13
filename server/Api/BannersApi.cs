@@ -59,7 +59,7 @@ public static class BannersApi
                     new { error = $"The image must be at most {UploadedImages.MaxUploadBytes / (1024 * 1024)} MB." },
                     statusCode: StatusCodes.Status413PayloadTooLarge);
 
-            var processed = UploadedImages.Process(data, UploadedImages.StoredMaxSide);
+            var processed = UploadedImages.Process(data);
             if (processed.Failure == UploadedImages.Failure.Unsupported)
                 return Results.Json(new { error = processed.Error }, statusCode: StatusCodes.Status415UnsupportedMediaType);
             if (processed.Webp is null)

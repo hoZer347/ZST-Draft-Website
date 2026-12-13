@@ -10,14 +10,22 @@ public static class UploadedImages
     public const int MinSide = 16;
     public const int MaxSide = 8000;
     public const long MaxPixels = 40_000_000;
-    public const int StoredMaxSide = 1280;
-    public const int SpriteStoredMaxSide = 256;
-    public const int WebpQuality = 85;
+    public const int LossyQuality = 95;
+    public const int LosslessEffort = 75;
     public const string BannersFolder = "banners";
     public const string SpritesFolder = "sprites";
     public const string StoredExtension = ".webp";
 
     private const int ReadChunkBytes = 81920;
+    private const int TagBytes = 4;
+    private const int SizeBytes = 4;
+    private const int ChunkHeaderBytes = TagBytes + SizeBytes;
+    private const int RiffHeaderBytes = ChunkHeaderBytes + TagBytes;
+    private const string RiffTag = "RIFF";
+    private const string WebpTag = "WEBP";
+    private const string LosslessTag = "VP8L";
+    private const string LossyTag = "VP8 ";
+    private const string AlphaTag = "ALPH";
 
     public enum Failure
     {
@@ -70,7 +78,7 @@ public static class UploadedImages
         return ms.ToArray();
     }
 
-    public static Processed Process(byte[] data, int storedMaxSide)
+    public static Processed Process(byte[] data)
     {
         using var codec = SKCodec.Create(new MemoryStream(data));
         if (codec is null
@@ -85,27 +93,52 @@ public static class UploadedImages
             || (long)info.Width * info.Height > MaxPixels)
             return new(Failure.BadSize, $"The image must be {MinSide} to {MaxSide} pixels on each side.", null);
 
-        using var decoded = SKBitmap.Decode(codec, new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using var decoded = SKBitmap.Decode(codec, new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
         if (decoded is null)
             return new(Failure.Undecodable, "The image could not be read.", null);
 
         using var rotated = ApplyOrigin(decoded, codec.EncodedOrigin);
         var oriented = rotated ?? decoded;
-        var scale = Math.Min(1.0, (double)storedMaxSide / Math.Max(oriented.Width, oriented.Height));
-        var width = Math.Max(1, (int)Math.Round(oriented.Width * scale));
-        var height = Math.Max(1, (int)Math.Round(oriented.Height * scale));
-
-        using var resized = scale < 1.0
-            ? oriented.Resize(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul), new SKSamplingOptions(SKCubicResampler.Mitchell))
-            : null;
-        if (scale < 1.0 && resized is null)
-            return new(Failure.Undecodable, "The image could not be read.", null);
-
-        using var image = SKImage.FromBitmap(resized ?? oriented);
-        using var encoded = image.Encode(SKEncodedImageFormat.Webp, WebpQuality);
+        var options = IsLossless(codec.EncodedFormat, data)
+            ? new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, LosslessEffort)
+            : new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossy, LossyQuality);
+        using var pixmap = oriented.PeekPixels();
+        using var encoded = pixmap?.Encode(options);
         return encoded is null
             ? new(Failure.Undecodable, "The image could not be processed.", null)
             : new(Failure.None, null, encoded.ToArray());
+    }
+
+    private static bool IsLossless(SKEncodedImageFormat format, byte[] data) =>
+        format == SKEncodedImageFormat.Png
+        || (format == SKEncodedImageFormat.Webp && IsLosslessWebp(data));
+
+    private static bool IsLosslessWebp(byte[] data)
+    {
+        if (data.Length < RiffHeaderBytes
+            || !HasTag(data, 0, RiffTag)
+            || !HasTag(data, ChunkHeaderBytes, WebpTag))
+            return false;
+
+        var offset = RiffHeaderBytes;
+        while (offset + ChunkHeaderBytes <= data.Length)
+        {
+            if (HasTag(data, offset, LosslessTag)) return true;
+            if (HasTag(data, offset, LossyTag) || HasTag(data, offset, AlphaTag)) return false;
+            var size = BitConverter.ToUInt32(data, offset + TagBytes);
+            var next = offset + ChunkHeaderBytes + (long)size + (size & 1);
+            if (next > data.Length) return false;
+            offset = (int)next;
+        }
+        return false;
+    }
+
+    private static bool HasTag(byte[] data, int offset, string tag)
+    {
+        if (offset + TagBytes > data.Length) return false;
+        for (var i = 0; i < TagBytes; i++)
+            if (data[offset + i] != tag[i]) return false;
+        return true;
     }
 
     /// <summary>The bitmap turned upright, or null when it already is.</summary>

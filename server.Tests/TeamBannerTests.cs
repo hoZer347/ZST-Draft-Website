@@ -23,7 +23,14 @@ public class TeamBannerTests : DraftScenarioBase
     private const string Other = "100000000000000002";
     private const string PngType = "image/png";
     private const string WebpType = "image/webp";
-    private const int StoredMaxSide = 1280;
+    private const int WideWidth = 3000;
+    private const int WideHeight = 750;
+    private const int RiffHeaderBytes = 12;
+    private const int FourCcBytes = 4;
+    private const int ChunkHeaderBytes = 8;
+    private const string LosslessChunk = "VP8L";
+    private const string LossyChunk = "VP8 ";
+    private const float LosslessEffort = 50;
     private const int TitleMax = 60;
     private const int UploadLimit = 5 * 1024 * 1024;
     private const string TinyGif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -194,11 +201,11 @@ public class TeamBannerTests : DraftScenarioBase
     // ── images ─────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task An_upload_is_re_encoded_as_webp_scaled_down_and_served_to_anyone()
+    public async Task An_upload_is_re_encoded_as_webp_at_its_source_resolution_and_served_to_anyone()
     {
         var owner = await Factory.SignedInAsAsync(Owner);
 
-        var url = await UploadedUrlAsync(owner, Owner, Encode(2000, 500, SKEncodedImageFormat.Jpeg));
+        var url = await UploadedUrlAsync(owner, Owner, Encode(WideWidth, WideHeight, SKEncodedImageFormat.Jpeg));
         var res = await Factory.CreateClient().GetAsync(url);
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
@@ -209,8 +216,51 @@ public class TeamBannerTests : DraftScenarioBase
         Assert.Equal("RIFF", Encoding.ASCII.GetString(bytes, 0, 4));
         Assert.Equal("WEBP", Encoding.ASCII.GetString(bytes, 8, 4));
         using var stored = SKBitmap.Decode(bytes);
-        Assert.Equal(StoredMaxSide, stored.Width);
-        Assert.Equal(StoredMaxSide * 500 / 2000, stored.Height);
+        Assert.Equal(WideWidth, stored.Width);
+        Assert.Equal(WideHeight, stored.Height);
+    }
+
+    // The fourcc of each top-level chunk in a WebP's RIFF container.
+    private static List<string> WebpChunks(byte[] webp)
+    {
+        var chunks = new List<string>();
+        for (var at = RiffHeaderBytes; at + ChunkHeaderBytes <= webp.Length;)
+        {
+            chunks.Add(Encoding.ASCII.GetString(webp, at, FourCcBytes));
+            var size = BitConverter.ToInt32(webp, at + FourCcBytes);
+            at += ChunkHeaderBytes + size + (size & 1);
+        }
+        return chunks;
+    }
+
+    [Theory]
+    [InlineData(SKEncodedImageFormat.Png, LosslessChunk)]
+    [InlineData(SKEncodedImageFormat.Jpeg, LossyChunk)]
+    public async Task A_lossless_upload_is_stored_lossless_and_a_lossy_one_lossy(SKEncodedImageFormat format, string chunk)
+    {
+        var owner = await Factory.SignedInAsAsync(Owner);
+
+        var url = await UploadedUrlAsync(owner, Owner, Encode(WideWidth, WideHeight, format));
+        var bytes = await Factory.CreateClient().GetByteArrayAsync(url);
+
+        Assert.Contains(chunk, WebpChunks(bytes));
+    }
+
+    [Fact]
+    public async Task A_lossless_webp_upload_stays_lossless()
+    {
+        var owner = await Factory.SignedInAsAsync(Owner);
+        using var bitmap = new SKBitmap(WideWidth, WideHeight);
+        bitmap.Erase(SKColors.OrangeRed);
+        using var pixmap = bitmap.PeekPixels();
+        using var webp = pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, LosslessEffort));
+        Assert.NotNull(webp);
+        Assert.Contains(LosslessChunk, WebpChunks(webp.ToArray()));
+
+        var url = await UploadedUrlAsync(owner, Owner, webp.ToArray());
+        var bytes = await Factory.CreateClient().GetByteArrayAsync(url);
+
+        Assert.Contains(LosslessChunk, WebpChunks(bytes));
     }
 
     // A JPEG whose EXIF says "rotate 90 degrees clockwise to view", as phones save portraits.

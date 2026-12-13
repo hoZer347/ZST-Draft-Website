@@ -24,7 +24,10 @@ public class PickCustomsTests : DraftScenarioBase
     private const string PngType = "image/png";
     private const string WebpType = "image/webp";
     private const int NicknameMax = 18;
-    private const int SpriteStoredMaxSide = 256;
+    private const int SourceWidth = 1024;
+    private const int SourceHeight = 512;
+    private const int PatternPeriod = 4;
+    private const byte FaintAlpha = 3;
     private const string Species = "Raichu";
     private const string TinyGif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
@@ -223,12 +226,12 @@ public class PickCustomsTests : DraftScenarioBase
     // ── sprites ────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task An_uploaded_sprite_is_shrunk_to_a_webp_served_anonymously_with_safe_headers()
+    public async Task An_uploaded_sprite_is_a_webp_served_anonymously_with_safe_headers()
     {
         var owner = await Factory.SignedInAsAsync(Owner);
         var pick = await SeedPickAsync(Owner);
 
-        var url = await UploadedUrlAsync(owner, pick, Encode(1024, 512));
+        var url = await UploadedUrlAsync(owner, pick, Encode(SourceWidth, SourceHeight));
 
         Assert.Equal(url, Str(await MonAsync(owner, Owner, pick), "customSprite"));
         var anon = Factory.CreateClient();
@@ -238,8 +241,53 @@ public class PickCustomsTests : DraftScenarioBase
         Assert.Equal("nosniff", res.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Contains("sandbox", res.Headers.GetValues("Content-Security-Policy").Single());
         using var stored = SKBitmap.Decode(await res.Content.ReadAsByteArrayAsync());
-        Assert.Equal(SpriteStoredMaxSide, stored.Width);
-        Assert.Equal(SpriteStoredMaxSide / 2, stored.Height);
+        Assert.Equal(SourceWidth, stored.Width);
+        Assert.Equal(SourceHeight, stored.Height);
+    }
+
+    // Hard one-pixel edges, fully transparent holes and faint pixels: any downscale, resample or lossy
+    // re-encode blurs them, so the stored sprite must decode back to the very same pixels.
+    private static SKBitmap PixelArt(int width, int height)
+    {
+        var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+                bitmap.SetPixel(x, y, ((x + y) % PatternPeriod) switch
+                {
+                    0 => SKColors.Transparent,
+                    1 => SKColors.Black,
+                    2 => new SKColor((byte)y, (byte)x, (byte)(x ^ y), FaintAlpha),
+                    _ => new SKColor((byte)x, (byte)y, (byte)(x ^ y)),
+                });
+        return bitmap;
+    }
+
+    [Fact]
+    public async Task An_uploaded_sprite_keeps_its_source_resolution_and_every_pixel()
+    {
+        var owner = await Factory.SignedInAsAsync(Owner);
+        var pick = await SeedPickAsync(Owner);
+        using var source = PixelArt(SourceWidth, SourceHeight);
+        using var image = SKImage.FromBitmap(source);
+        using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+
+        var url = await UploadedUrlAsync(owner, pick, png.ToArray());
+        var bytes = await Factory.CreateClient().GetByteArrayAsync(url);
+
+        using var codec = SKCodec.Create(new MemoryStream(bytes));
+        using var stored = SKBitmap.Decode(codec, new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
+        Assert.Equal(SourceWidth, stored.Width);
+        Assert.Equal(SourceHeight, stored.Height);
+        for (var y = 0; y < SourceHeight; y++)
+            for (var x = 0; x < SourceWidth; x++)
+            {
+                var want = source.GetPixel(x, y);
+                var got = stored.GetPixel(x, y);
+                if (want.Alpha == 0)
+                    Assert.True(got.Alpha == 0, $"({x},{y}) {got}");
+                else
+                    Assert.True(want == got, $"({x},{y}) wanted {want}, got {got}");
+            }
     }
 
     [Fact]
