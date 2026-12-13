@@ -21,10 +21,22 @@ function rule(selector) {
 test('the cards fill each row in draft order, as many across as the width holds', () => {
   const body = rule('.team-body');
   assert.equal(body.display, 'grid');
-  assert.equal(body['grid-template-columns'], 'repeat(auto-fill, minmax(min(100%, var(--tm-col)), 1fr))');
+  assert.equal(body['grid-template-columns'], 'repeat(auto-fill, min(100%, var(--tm-col)))');
   assert.equal(body['grid-auto-flow'], undefined);
   assert.equal(body.columns, undefined);
   assert.doesNotMatch(CSS, /\.tm-col\b|--tm-cols/);
+});
+
+// A wider page adds a column rather than stretching the cards, and a phone narrower
+// than one card shrinks it to the page instead of overflowing.
+test('the cards keep one width at every page width, with the spare width after the last column', () => {
+  const body = rule('.team-body');
+  assert.doesNotMatch(body['grid-template-columns'], /\bfr\b|minmax|auto-fit/);
+  assert.equal(body['justify-content'], 'start');
+  assert.match(body['grid-template-columns'], /min\(100%, var\(--tm-col\)\)/);
+  const card = rule('.tm-card');
+  for (const sizing of ['width', 'flex', 'flex-grow'])
+    assert.equal(card[sizing], undefined, `.tm-card sets ${sizing}`);
 });
 
 // A 940px browser window leaves about 900px of page beside the browser's own side

@@ -1039,8 +1039,8 @@ body:has(#app:not([hidden]) #view-stats:not([hidden])) .stats-head {
 /* While the team page is open, pin the header on top of the overlay so its tabs
    (and the mobile hamburger) stay reachable, closing the page on navigation. */
 body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60; }
-/* The cards flow down as many DRAFT-ORDER columns as the width holds, and the
-   roster moves above once one column no longer fits beside it. */
+/* The cards keep one width and fill as many columns as the width holds, in draft
+   order across each row, and the roster moves above once one column no longer fits beside it. */
 .team-page .layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .team-side { flex: 1 0 220px; display: grid; gap: 16px; min-width: 0; }
 .team-banner { padding: 0; overflow: hidden; display: grid; }
@@ -1119,7 +1119,8 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   flex: 999 1 0;
   min-width: min(100%, var(--tm-col));
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tm-col)), 1fr));
+  grid-template-columns: repeat(auto-fill, min(100%, var(--tm-col)));
+  justify-content: start;
   gap: 8px;
   align-content: start;
 }
