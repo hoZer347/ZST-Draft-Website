@@ -171,10 +171,8 @@ public class PlayersTests : DraftScenarioBase
         foreach (var stat in new[] { "hp", "atk", "def", "spAtk", "spDef", "speed" })
             Assert.True(mon.GetProperty(stat).GetInt32() >= 0);
 
-        // BST is exactly the sum of the six base stats, the card trusts this.
-        var expectedBst = Int(mon, "hp") + Int(mon, "atk") + Int(mon, "def")
-            + Int(mon, "spAtk") + Int(mon, "spDef") + Int(mon, "speed");
-        Assert.Equal(expectedBst, Int(mon, "bst"));
+        // The card shows no BST, so the payload carries none.
+        Assert.False(mon.TryGetProperty("bst", out _));
 
         // At least a primary type is always present.
         Assert.False(string.IsNullOrWhiteSpace(Str(mon, "type1")));

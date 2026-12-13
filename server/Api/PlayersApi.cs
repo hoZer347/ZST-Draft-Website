@@ -121,8 +121,6 @@ public static class PlayersApi
                     p.PokemonEntry.SpAtk,
                     p.PokemonEntry.SpDef,
                     p.PokemonEntry.Speed,
-                    bst = p.PokemonEntry.Hp + p.PokemonEntry.Atk + p.PokemonEntry.Def
-                        + p.PokemonEntry.SpAtk + p.PokemonEntry.SpDef + p.PokemonEntry.Speed,
                     p.PokemonEntry.Type1,
                     p.PokemonEntry.Type2,
                     p.PokemonEntry.Ability1,
