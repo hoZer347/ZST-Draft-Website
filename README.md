@@ -427,6 +427,9 @@ control the teambuilder hides for any format whose id says "champions", and
 `scripts/patch-client-sprites.js` downloads every Showdown sprite set and the icon
 sheet for the megas newer than the pinned client into its `sprites/` folder, with a
 manifest `serve-client.js` serves them from (Z-A artwork where Showdown has none).
+Every other sprite, the audio and the set files come from Showdown's CDN
+(`SHOWDOWN_CDN`): `serve-client.js` points the client's `Dex.resourcePrefix` there and
+redirects a missing `/sprites/`, `/audio/` or `/data/sets/` file to it.
 
 The tiers come from the site: `serve-client.js` reads the current season's from
 `GET /api/showdown/tiers` into `data/tiers.json` (not committed) on start, every 30

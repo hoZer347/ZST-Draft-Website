@@ -7,9 +7,12 @@
 // battle, then the team buttons). Serving the stylesheets pulls their relative
 // url(../fx/...) backgrounds local with them. The megas newer than the pinned client
 // and the pokemon icon sheet are served from here too (scripts/patch-client-sprites.js).
-// What stays remote: every other sprite and the fx the client looks up through
-// Dex.resourcePrefix (js/battledata.js) rather than CSS, data/pokedex-mini.js, which
-// our checkout does not carry, and clean-cookies.php, which only the CDN can run as PHP.
+// What stays remote: every other sprite, the audio and the set files. The shell points
+// Dex.resourcePrefix at the CDN (SHOWDOWN_CDN) and Dex.fxPrefix at our fx/; client code
+// that builds those URLs from Config.routes.client (our host) is made origin-relative,
+// and a missing /sprites/, /audio/ or /data/sets/ file redirects to the CDN. Also
+// remote: data/pokedex-mini.js, which our checkout does not carry, and clean-cookies.php,
+// which only the CDN can run as PHP.
 //
 // gzips compressible responses (the tier data is ~15 MB raw, ~1.7 MB gzipped)
 // and caches the compressed bytes in memory, so it stays fast over a home
@@ -21,7 +24,14 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { rewriteCdnAssets } = require('../lib/client-shell');
+const {
+  rewriteCdnAssets,
+  originRelativeAssets,
+  injectDexPrefixes,
+  cdnFallbackUrl,
+  SHOWDOWN_CDN,
+  CDN_REDIRECT_CACHE,
+} = require('../lib/client-shell');
 const { BANS_FILE, startTierSync } = require('../lib/tier-sync');
 const { patchMainMenu } = require('../lib/client-format-default');
 const { ORIGIN_TOOLTIP } = require('../lib/client-origin-tooltip');
@@ -30,6 +40,11 @@ const { moveAliasesFrom, expandBans, leagueBansScript } = require('../lib/client
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
 const MAINMENU_FILE = path.join(ROOT, 'js', 'oldclient', 'client-mainmenu.js');
+const ORIGIN_ASSET_FILES = new Set([
+  path.join(ROOT, 'js', 'battle-animations-moves.js'),
+  path.join(ROOT, 'js', 'battle-sound.js'),
+  path.join(ROOT, 'js', 'oldclient', 'client-teambuilder.js'),
+]);
 const PORT = Number(process.env.PORT || 8791);
 // The Showdown server the client connects to on localhost. Unset keeps config.js's
 // default (:8787); an isolated test stack sets its own so it never touches live.
@@ -602,12 +617,22 @@ function load(file) {
       catch { return whole; }
     });
     html = rewriteCdnAssets(html, (p) => fs.existsSync(path.join(ROOT, p)));
-    raw = Buffer.from(html, 'utf8');
+    const withPrefixes = injectDexPrefixes(html, SHOWDOWN_CDN);
+    if (withPrefixes === html)
+      console.error('[serve-client] index-old.html has no js/battledata.js script tag: type icons, item icons and sprites will 404 (Dex.resourcePrefix is not pointed at the CDN).');
+    raw = Buffer.from(withPrefixes, 'utf8');
   }
   if (file === MAINMENU_FILE) {
     const { text, missing } = patchMainMenu(raw.toString('utf8'));
     if (missing.length)
       console.error(`[serve-client] client-mainmenu.js changed upstream: could not patch ${missing.join(', ')}; serving it unpatched, so format dropdowns start on Random Battle.`);
+    else
+      raw = Buffer.from(text, 'utf8');
+  }
+  if (ORIGIN_ASSET_FILES.has(file)) {
+    const { text, count } = originRelativeAssets(raw.toString('utf8'));
+    if (count === 0)
+      console.error(`[serve-client] ${path.relative(ROOT, file)} changed upstream: no "https://" + Config.routes.client left to make origin-relative; serving it unpatched, so its sprites, sounds and sets break on localhost.`);
     else
       raw = Buffer.from(text, 'utf8');
   }
@@ -707,11 +732,18 @@ http.createServer((req, res) => {
   try { entry = load(file); }
   catch {
     // Extensionless paths (e.g. /teambuilder) are client-side routes → serve the
-    // SPA (index-old.html). Missing assets (with an extension) are a real 404.
+    // SPA (index-old.html). A missing sprite, sound or set file is the CDN's to
+    // serve; any other missing asset (with an extension) is a real 404.
     if (!path.extname(url)) {
       try { entry = load(path.join(ROOT, 'index-old.html')); }
       catch { console.log('404', req.url); res.writeHead(404).end(); return; }
     } else {
+      const cdnUrl = cdnFallbackUrl(req.url || '', SHOWDOWN_CDN);
+      if (cdnUrl) {
+        console.log('302', req.url);
+        res.writeHead(302, { location: cdnUrl, 'cache-control': CDN_REDIRECT_CACHE }).end();
+        return;
+      }
       console.log('404', req.url); res.writeHead(404).end(); return;
     }
   }

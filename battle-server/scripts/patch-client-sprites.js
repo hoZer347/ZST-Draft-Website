@@ -19,10 +19,11 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { SHOWDOWN_CDN } = require('../lib/client-shell');
 const { megaSprites } = require('../lib/mega-sprites');
 
 const CLIENT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
-const CDN = process.env.SHOWDOWN_CDN || 'https://play.pokemonshowdown.com/';
+const CDN = SHOWDOWN_CDN;
 const SEREBII_ART = 'https://www.serebii.net/legendsz-a/pokemon/';
 const MANIFEST = 'mega-sprites.json';
 const ICON_SHEET = 'pokemonicons-sheet.png';

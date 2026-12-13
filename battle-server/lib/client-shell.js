@@ -28,8 +28,27 @@
 // and patch-client-tiers.js / patch-client-tera.js patch it), so serve all of it and
 // leave the CDN what we cannot serve: the images we keep no copy of, and the one file
 // it runs as PHP.
+//
+// Those images are reached two ways, and config.js must keep Config.routes.client on
+// our own host (so the client uses our default server), which points both at us:
+//  - Dex.resourcePrefix and Dex.fxPrefix, built once in battledata.js from
+//    Config.routes.client (type and item icons, sprites). injectDexPrefixes adds an
+//    inline script right after battledata.js that points resourcePrefix at the CDN and
+//    fxPrefix at our own origin (we keep fx/ on disk), so localhost keeps its port.
+//  - Code that builds `https://` + Config.routes.client + path itself (battle
+//    animations, sound, the teambuilder's data/sets). cdnFallbackUrl names the CDN copy
+//    of any such missing /sprites/, /audio/ or /data/sets/ file, which the server
+//    redirects to. Our patched megas and icon sheet live on disk, so they still win.
+//    originRelativeAssets also makes those `https://` + routes.client expressions
+//    `location.origin`, so on localhost they keep the port and scheme.
 
 const SERVE_LOCALLY = /\.(js|css)$/;
+const SHOWDOWN_CDN = process.env.SHOWDOWN_CDN || 'https://play.pokemonshowdown.com/';
+const BATTLEDATA_TAG = /<script[^>]*\bsrc=(["'])(?:\/\/play\.pokemonshowdown\.com)?\/js\/battledata\.js\?[^"']*\1[^>]*><\/script>/i;
+const CDN_FALLBACK_PATH = /^\/(?:sprites\/|audio\/|data\/sets\/)/;
+const CLIENT_ORIGIN_EXPRESSION = /https:\/\/(["'])\s*\+\s*Config\.routes\.client\s*\+/g;
+const FX_PATH = '/fx/';
+const CDN_REDIRECT_CACHE = 'public, max-age=86400';
 
 /**
  * @param {string} html            the client shell
@@ -50,4 +69,47 @@ function rewriteCdnAssets(html, hasLocalFile) {
   });
 }
 
-module.exports = { rewriteCdnAssets };
+/**
+ * @param {string} html  the client shell
+ * @param {string} cdn   the CDN origin the client's images come from
+ * @returns {string} the shell with the Dex prefix script after battledata.js, or the
+ *   shell unchanged when that tag is not there
+ */
+function injectDexPrefixes(html, cdn) {
+  const resources = cdn.endsWith('/') ? cdn : cdn + '/';
+  const script = `<script>Dex.resourcePrefix = ${JSON.stringify(resources)}; Dex.fxPrefix = location.origin + ${JSON.stringify(FX_PATH)};</script>`;
+  return String(html).replace(BATTLEDATA_TAG, (tag) => tag + '\n' + script);
+}
+
+/**
+ * @param {string} requestUrl  the request's path and query
+ * @param {string} cdn         the CDN origin
+ * @returns {string | null} the CDN URL for a missing image, audio or set file, else null
+ */
+function cdnFallbackUrl(requestUrl, cdn) {
+  if (!CDN_FALLBACK_PATH.test(requestUrl)) return null;
+  return cdn.replace(/\/+$/, '') + requestUrl;
+}
+
+/**
+ * @param {string} js  client source
+ * @returns {{ text: string, count: number }} the source with every
+ *   `"https://" + Config.routes.client` made `location.origin`, and how many there were
+ */
+function originRelativeAssets(js) {
+  let count = 0;
+  const text = String(js).replace(CLIENT_ORIGIN_EXPRESSION, (whole, quote) => {
+    count++;
+    return `${quote} + location.origin +`;
+  });
+  return { text, count };
+}
+
+module.exports = {
+  rewriteCdnAssets,
+  originRelativeAssets,
+  injectDexPrefixes,
+  cdnFallbackUrl,
+  SHOWDOWN_CDN,
+  CDN_REDIRECT_CACHE,
+};
