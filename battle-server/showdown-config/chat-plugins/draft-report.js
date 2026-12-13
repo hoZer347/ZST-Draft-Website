@@ -24,6 +24,9 @@ const path = require('path');
 const ILLUSION_MARKER = 'zstillusion';
 const ILLUSION_ABILITY = 'illusion';
 const ENTRY_COMMANDS = ['switch', 'drag'];
+const START_LINES = ['|teampreview', '|start'];
+const REPORT_SEGMENT = 'report';
+const STARTED_SEGMENT = 'started';
 const INSTALLED = !fs.existsSync(path.join(__dirname, '..', 'custom-formats.js'));
 
 function readSecret() {
@@ -130,14 +133,13 @@ function withIllusionTruth(log, inputLog) {
 	}
 }
 
-function postReport(log, p1Export, p2Export) {
-	const url = process.env.DRAFT_REPORT_URL;
+function post(url, payload) {
 	const secret = readSecret();
 	if (!url || !secret) return; // not configured (or .NET hasn't written the secret yet)
 
 	let target;
 	try { target = new URL(url); } catch { return; }
-	const body = JSON.stringify({ log, p1Export, p2Export });
+	const body = JSON.stringify(payload);
 	const lib = target.protocol === 'https:' ? https : http;
 	const req = lib.request({
 		method: 'POST',
@@ -156,7 +158,51 @@ function postReport(log, p1Export, p2Export) {
 	req.end();
 }
 
+function postReport(log, p1Export, p2Export) {
+	post(process.env.DRAFT_REPORT_URL, { log, p1Export, p2Export });
+}
+
+// DRAFT_STARTED_URL, else the report URL with its last path segment swapped for "started".
+function startedUrl(env) {
+	if (env.DRAFT_STARTED_URL) return env.DRAFT_STARTED_URL;
+	const report = env.DRAFT_REPORT_URL;
+	if (!report) return '';
+	return report.replace(new RegExp(`/${REPORT_SEGMENT}(?=[?#]|$)`), `/${STARTED_SEGMENT}`);
+}
+
+// Wraps the battle room's add so the first |teampreview or |start line schedules one
+// send({ log, roomId }) once the whole update is in the log.
+function watchStart(battle, send) {
+	const room = battle && battle.room;
+	if (!room || typeof room.add !== 'function') return;
+	const add = room.add;
+	let fired = false;
+	room.add = function (...args) {
+		const result = add.apply(this, args);
+		try {
+			const line = args[0];
+			if (!fired && typeof line === 'string' && START_LINES.some(prefix => line.startsWith(prefix))) {
+				fired = true;
+				setImmediate(() => {
+					try { send({ log: room.getLog(-1), roomId: room.roomid }); } catch { /* never throw out of a start hook */ }
+				});
+			}
+		} catch { /* never throw out of a start hook */ }
+		return result;
+	};
+}
+
 exports.handlers = {
+	// Signature from Chat.runHandlers('onBattleCreate', battle, playerids) in rooms.ts.
+	onBattleCreate(battle) {
+		try {
+			watchStart(battle, payload => {
+				const url = startedUrl(process.env);
+				if (url) post(url, payload);
+			});
+		} catch { /* never throw out of a battle-create hook */ }
+	},
+
 	// Signature from RoomBattle.end(): (battle, winnerid, playerids). We only need
 	// the battle's room log, which by now includes team preview and the |win| line.
 	onBattleEnd(battle) {
@@ -167,4 +213,5 @@ exports.handlers = {
 	},
 };
 
+exports.started = { startedUrl, watchStart };
 exports.illusion = { ILLUSION_MARKER, illusionEntries, annotateIllusions, withIllusionTruth };

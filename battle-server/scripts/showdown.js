@@ -189,6 +189,7 @@ try { fs.mkdirSync(path.join(psDir, 'config', 'ladders'), { recursive: true }); 
 // it) can read them.
 const reportEnv = {
   DRAFT_REPORT_URL: process.env.DRAFT_REPORT_URL || 'http://localhost:5211/api/showdown/report',
+  DRAFT_STARTED_URL: process.env.DRAFT_STARTED_URL || 'http://localhost:5211/api/showdown/started',
   DRAFT_REPORT_SECRET_FILE: path.resolve(__dirname, '..', '.report-secret'),
   // Where the ZST Season 4 team validator (custom-formats.js) fetches a coach's
   // drafted roster to enforce the draft. Inherited by the validator worker.
