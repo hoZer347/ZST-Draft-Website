@@ -185,6 +185,7 @@
       const placed = group.filter((row) => row.place != null);
       combined.place = placed.length ? Math.min(...placed.map((row) => row.place)) : null;
       combined.placeSeasons = placed.filter((row) => row.place === combined.place).map(season).sort(byAge);
+      combined.placeCounts = placed.reduce((counts, row) => ({ ...counts, [row.place]: (counts[row.place] ?? 0) + 1 }), {});
       combined.unsettled.place = group.filter((row) => row.place == null).map(season).sort(byAge);
       return {
         ...combined,
@@ -258,6 +259,30 @@
     return row.placeSeasons ? `${ordinal(row.place)} (${seasonLabel({ seasons: row.placeSeasons })})` : ordinal(row.place);
   }
 
+  // How many seasons a row finished in each place: a season row counts its own place once.
+  function placeCounts(row) {
+    if (row.placeCounts) return row.placeCounts;
+    return row.place == null ? {} : { [row.place]: 1 };
+  }
+
+  // The season a row first reached its best place.
+  function firstBestSeason(row) {
+    return row.placeSeasons ? row.placeSeasons[0].id : row.seasonId;
+  }
+
+  // Best first, for two placed rows: the better best place, then more seasons in each place
+  // from that one down, then the one that reached its best place in an earlier season.
+  function comparePlacement(a, b, newestFirstIds) {
+    if (a.place !== b.place) return a.place - b.place;
+    const [aCounts, bCounts] = [placeCounts(a), placeCounts(b)];
+    const worst = Math.max(...Object.keys(aCounts).map(Number), ...Object.keys(bCounts).map(Number));
+    for (let place = a.place; place <= worst; place++) {
+      const more = (bCounts[place] ?? 0) - (aCounts[place] ?? 0);
+      if (more) return more;
+    }
+    return seasonRank(firstBestSeason(b), newestFirstIds) - seasonRank(firstBestSeason(a), newestFirstIds);
+  }
+
   // Whether a choice of games has any to show.
   function anyGames({ regular, playoffs }) {
     return regular || playoffs;
@@ -265,6 +290,6 @@
 
   return {
     CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, bansPath, banPath, pokedexPath, pokedexEntryPath, seasonLeagueId, seasonOfLeague, rowSeason, teamsPath, teamPath, statsPath, draftStatsPath,
-    statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage, ordinal, honourText, unsettledNote, placeText,
+    statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage, ordinal, honourText, unsettledNote, placeText, comparePlacement,
   };
 });

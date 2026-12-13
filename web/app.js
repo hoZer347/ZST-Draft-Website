@@ -3100,8 +3100,8 @@ const STAT_COLS = [
     tip: 'Seasons it was brought into a game of the final.' },
   { key: 'championships', label: 'Championships', num: true, text: (r) => honourText(r, 'championships') ?? DASH, note: (r) => unsettledNote(r, 'championships'),
     tip: 'Seasons it played in the final its team won.' },
-  { key: 'place', label: 'Highest Placement', num: true, lowFirst: true, text: (r) => placeText(r) ?? DASH, note: (r) => unsettledNote(r, 'place'),
-    tip: "Its team's best regular-season finish." },
+  { key: 'place', label: 'Highest Placement', num: true, lowFirst: true, compare: comparePlacement, text: (r) => placeText(r) ?? DASH, note: (r) => unsettledNote(r, 'place'),
+    tip: "Its team's best regular-season finish. Ties break on times in each place from there down, then the earliest season." },
 ];
 
 // The Pokémon and Trainer columns stay frozen at the left; the rest reorder.
@@ -3254,11 +3254,11 @@ function renderStats() {
   const filtered = combined ? combineByPokemon(narrowed, seasonIds).map(statsRow).filter(byTier) : narrowed;
   const frozen = STAT_COLS.filter((c) => FROZEN_STAT_KEYS.includes(c.key) && !(combined && c.key === 'trainer'));
   const columns = [...frozen, ...orderColumns(MOVABLE_STAT_COLS, statsColumnOrder)];
-  const tieByGp = STAT_COLS.find((c) => c.key === key)?.tieByGp;
+  const { tieByGp, compare } = STAT_COLS.find((c) => c.key === key) ?? {};
   const rows = filtered.sort((a, b) => {
     const av = statVal(a, key, seasonIds), bv = statVal(b, key, seasonIds);
     if (av == null || bv == null) return (av == null) - (bv == null);
-    let cmp = dir * (typeof av === 'string' ? av.localeCompare(bv) : av - bv);
+    let cmp = dir * (compare ? compare(a, b, seasonIds) : typeof av === 'string' ? av.localeCompare(bv) : av - bv);
     if (cmp === 0 && tieByGp) cmp = b.gp - a.gp;
     return cmp;
   });

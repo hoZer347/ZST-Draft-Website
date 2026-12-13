@@ -295,7 +295,8 @@ Regular Season and Playoffs boxes choose the games (playoffs start unticked):
 per pick. Each pick also shows whether it was brought into a playoff game, a game of the
 final and the final its team won, and its team's regular-season place; a season still open,
 or a game whose replay was never stored, shows a dash (or a "+" on a combined total) rather
-than a zero. Its headers after Trainer drag to reorder, and Reset restores every setting. The
+than a zero. Highest Placement sorts by the best place, then how many seasons it finished in each place from
+there down, then the earliest season to reach its best. Its headers after Trainer drag to reorder, and Reset restores every setting. The
 Draft Stats tab has the same season choice (`GET /api/draft-stats?season=<id|all>`).
 The season is the URL fragment, by name: `zst.loomhozer.ca#ZST 3` (any case, `%20` too).
 No fragment, or one naming no season, shows the newest. It drives the Standings, Draft,

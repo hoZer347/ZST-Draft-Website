@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {
   CURRENT_SEASON, ALL_SEASONS, DEFAULT_STATS_FILTER, seasonOptions, seasonForName, seasonNameOf, draftForSeason, poolPath, tierShiftsPath, bansPath, banPath, pokedexPath, pokedexEntryPath, seasonLeagueId, teamsPath, teamPath, statsPath, draftStatsPath,
   seasonOfLeague, rowSeason, statsKey, anyGames, combineByPokemon, seasonLabel, seasonSortValue, startTurnAverage,
-  ordinal, honourText, unsettledNote, placeText,
+  ordinal, honourText, unsettledNote, placeText, comparePlacement,
 } = require('../season-logic.js');
 
 const games = (season, regular, playoffs) => ({ season, regular, playoffs });
@@ -409,6 +409,58 @@ test('the best place keeps every season it came in, oldest first', () => {
 
   assert.equal(pikachu.place, 1);
   assert.equal(placeText(pikachu), '1st (ZST 1, 4)');
+});
+
+test('combining counts the seasons it finished in each place', () => {
+  const rows = [
+    statRow('Pikachu', ZST_1, 'alice', 1, honours(0, 0, 0, 2)),
+    statRow('Pikachu', ZST_2, 'bob', 1, honours(0, 0, 0, 3)),
+    statRow('Pikachu', ZST_3, 'carol', 1, honours(0, 0, 0, 2)),
+    statRow('Pikachu', ZST_4, 'alice', 1, honours(null, null, null, null)),
+  ];
+
+  assert.deepEqual(combineByPokemon(rows, NEWEST_FIRST)[0].placeCounts, { 2: 2, 3: 1 });
+});
+
+// One combined row per Pokemon, from its regular-season place in each season.
+const placed = (pokemon, ...seasonPlaces) => combineByPokemon(
+  seasonPlaces.map(([season, place]) => statRow(pokemon, season, 'alice', 1, honours(0, 0, 0, place))),
+  NEWEST_FIRST)[0];
+const byPlacement = (rows) => [...rows].sort((a, b) => comparePlacement(a, b, NEWEST_FIRST)).map((r) => r.pokemon);
+
+test('one better place beats any number of worse ones', () => {
+  const once = placed('Abra', [ZST_4, 1]);
+  const often = placed('Onix', [ZST_1, 2], [ZST_2, 2], [ZST_3, 2]);
+
+  assert.deepEqual(byPlacement([often, once]), ['Abra', 'Onix']);
+});
+
+test('the same best place reached more often ranks first', () => {
+  const twice = placed('Abra', [ZST_3, 2], [ZST_4, 2]);
+  const once = placed('Onix', [ZST_1, 2], [ZST_2, 5]);
+
+  assert.deepEqual(byPlacement([once, twice]), ['Abra', 'Onix']);
+});
+
+test('lower places break ties only between rows equal on every place above them', () => {
+  const third = placed('Abra', [ZST_3, 2], [ZST_4, 3]);
+  const fourths = placed('Onix', [ZST_1, 2], [ZST_2, 4], [ZST_4, 4]);
+  const fourth = placed('Zubat', [ZST_1, 2], [ZST_2, 4]);
+
+  assert.deepEqual(byPlacement([fourth, fourths, third]), ['Abra', 'Onix', 'Zubat']);
+});
+
+test('equal on every place, the one that reached its best place in an earlier season ranks first', () => {
+  const later = placed('Abra', [ZST_3, 1], [ZST_4, 3]);
+  const earlier = placed('Onix', [ZST_2, 1], [ZST_1, 3]);
+
+  assert.deepEqual(byPlacement([later, earlier]), ['Onix', 'Abra']);
+});
+
+test('season rows with the same place sort the earlier season first', () => {
+  const rows = [ZST_4, ZST_1, ZST_3].map((season) => statRow('Abra', season, 'alice', 1, honours(0, 0, 0, 2)));
+
+  assert.deepEqual([...rows].sort((a, b) => comparePlacement(a, b, NEWEST_FIRST)).map((r) => r.season), ['ZST 1', 'ZST 3', 'ZST 4']);
 });
 
 test('a stage cell marks a total that leaves a season out with +', () => {

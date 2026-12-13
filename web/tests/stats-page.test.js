@@ -58,23 +58,23 @@ const CURRENT = 'current';
 const SORT_ARROW = / [▾▴]$/;
 
 // Playoff games alone are bob's, so a request without the regular season returns only his picks.
-function answer(path) {
+function answer(path, picks) {
   const url = new URL(path, 'http://localhost');
   if (url.pathname === '/api/seasons') return SEASONS;
   const season = url.searchParams.get('season');
-  const games = url.searchParams.get('regular') === 'false' ? PICKS.filter((row) => row.trainer === 'bob') : PICKS;
+  const games = url.searchParams.get('regular') === 'false' ? picks.filter((row) => row.trainer === 'bob') : picks;
   if (season === ALL) return games;
   return games.filter((row) => row.seasonId === Number(season ?? ZST_4.id));
 }
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-async function statsPage() {
+async function statsPage(picks = PICKS) {
   const page = loadPage();
   page.requests = [];
   page.evaluate('Auth').authFetch = async (path) => {
     page.requests.push(path);
-    return { ok: true, status: 200, json: async () => answer(path) };
+    return { ok: true, status: 200, json: async () => answer(path, picks) };
   };
   await page.evaluate('ensureStats()');
   return page;
@@ -553,4 +553,44 @@ test('Highest Placement sorts best first with an unplaced mon last, and Playoffs
 
   clickHeader(page, 'Playoffs');
   assert.deepEqual(cells(page, 'Pokémon').flat(), ['Pikachu', 'Snorlax', 'Eevee', 'Gengar']);
+});
+
+// Regular-season places only, so the sort's tie-breaks each decide one pair.
+const PLACINGS = [
+  pick('Abra', ZST_1, 'alice', 'C', honours(0, 0, 0, 2)),
+  pick('Abra', ZST_4, 'alice', 'C', honours(0, 0, 0, 2)),
+  pick('Bulbasaur', ZST_3, 'bob', 'C', honours(0, 0, 0, 1)),
+  pick('Charmander', ZST_1, 'bob', 'C', honours(0, 0, 0, 2)),
+  pick('Charmander', ZST_3, 'alice', 'C', honours(0, 0, 0, 3)),
+  pick('Diglett', ZST_3, 'bob', 'C', honours(0, 0, 0, 2)),
+  pick('Diglett', ZST_1, 'alice', 'C', honours(0, 0, 0, 3)),
+  pick('Eevee', ZST_1, 'alice', 'C', honours(0, 0, 0, 2)),
+  pick('Eevee', ZST_3, 'bob', 'C', honours(0, 0, 0, 4)),
+  pick('Gengar', ZST_4, 'bob', 'C', OPEN),
+];
+
+test('Highest Placement ranks the best place first, then times in each place down, then the earlier season, unplaced last', async () => {
+  const page = await statsPage(PLACINGS);
+  await choose(page, SEASON_FILTER, ALL);
+
+  clickHeader(page, 'Highest Placement');
+  assert.deepEqual(cells(page, 'Pokémon').flat(), ['Bulbasaur', 'Abra', 'Charmander', 'Diglett', 'Eevee', 'Gengar']);
+
+  clickHeader(page, 'Highest Placement');
+  assert.deepEqual(cells(page, 'Pokémon').flat(), ['Eevee', 'Diglett', 'Charmander', 'Abra', 'Bulbasaur', 'Gengar']);
+});
+
+test('uncombined, Highest Placement puts the earlier season first within a place', async () => {
+  const page = await statsPage(PLACINGS);
+  await choose(page, SEASON_FILTER, ALL);
+  await choose(page, COMBINE, false);
+
+  clickHeader(page, 'Highest Placement');
+  assert.deepEqual(cells(page, 'Highest Placement', 'Season'), [
+    ['1st', 'ZST 3'],
+    ['2nd', 'ZST 1'], ['2nd', 'ZST 1'], ['2nd', 'ZST 1'], ['2nd', 'ZST 3'], ['2nd', 'ZST 4'],
+    ['3rd', 'ZST 1'], ['3rd', 'ZST 3'],
+    ['4th', 'ZST 3'],
+    ['–', 'ZST 4'],
+  ]);
 });
