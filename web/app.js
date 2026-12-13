@@ -27,7 +27,7 @@ const el = {
   draftSettings: $('draft-settings'), setWeeks: $('set-weeks'), setTimeout: $('set-timeout'), weeksHint: $('weeks-hint'),
   devSignin: $('dev-signin'), devSigninSelect: $('dev-signin-select'),
   // team page
-  teamPage: $('team-page'), teamBody: $('team-body'), teamBanner: $('team-banner'), teamCustoms: $('team-customs'), teamRoster: $('team-roster'), teamPlayerList: $('team-player-list'),
+  teamPage: $('team-page'), teamBody: $('team-body'), teamBanner: $('team-banner'), teamCustoms: $('team-customs'), teamCustomsToggle: $('team-customs-toggle'), teamRoster: $('team-roster'), teamPlayerList: $('team-player-list'),
   // tier list
   tlSearch: $('tl-search'), tlTiers: $('tl-tiers'), tlType1: $('tl-type1'), tlType2: $('tl-type2'), tlRoles: $('tl-roles'),
   tlAvailable: $('tl-available'), tlClear: $('tl-clear'), tlCount: $('tl-count'), tlBody: $('tl-body'),
@@ -617,6 +617,7 @@ async function openTeam(discordId) {
     renderTeamBanner(el.teamBanner, data, {
       canEdit: teamCanEdit,
       season: viewSeason,
+      footer: el.teamCustomsToggle,
     });
     renderTeam(data, teamCanEdit);
   } catch (e) {
@@ -659,11 +660,14 @@ function renderTeam(data, canEdit = false) {
 
   // Highlight the team MVP from the battle stats (if any games are logged).
   const mvp = pickMvp(all);
-  for (const m of all) m.__mvp = m === mvp;
+  for (const m of all) {
+    m.__mvp = m === mvp;
+    m.__leagueMvp = data.leagueMvpPickId != null && m.pickId === data.leagueMvpPickId;
+  }
 
   // Blocks read in DRAFT ORDER: by tier (S, A, B, C) then the order each was
   // picked. The server already sorts the mons this way, but sort defensively so the
-  // order never depends on payload quirks. The CSS columns flow them top to bottom.
+  // order never depends on payload quirks. The grid fills each row left to right.
   const tierRank = { S: 0, A: 1, B: 2, C: 3 };
   all.sort((a, b) =>
     (tierRank[a.tier] ?? 9) - (tierRank[b.tier] ?? 9) || (a.pickNumber ?? 0) - (b.pickNumber ?? 0));
@@ -672,7 +676,7 @@ function renderTeam(data, canEdit = false) {
 
 function monCard(m, { canEdit = false } = {}) {
   const card = document.createElement('div');
-  card.className = `tm-card tm--${m.tier}` + (m.__mvp ? ' mvp' : '') + (m.replaced ? ' tm-card--replaced' : '');
+  card.className = `tm-card tm--${m.tier}` + (m.__mvp ? ' mvp' : '') + (m.__leagueMvp ? ' league-mvp' : '') + (m.replaced ? ' tm-card--replaced' : '');
 
   const top = document.createElement('div');
   top.className = 'tm-top';
@@ -696,12 +700,6 @@ function monCard(m, { canEdit = false } = {}) {
   // C-tier mons were drafted with a Tera type, show it on the team page as the
   // same round type-symbol icon the pick feed uses.
   if (m.teraType) name.append(' ', teraIcon(m.teraType));
-  if (m.wasReroll || m.replaced) {
-    const reroll = document.createElement('span');
-    reroll.className = 'auto';
-    reroll.textContent = m.replaced ? 'rerolled out' : 'reroll';
-    name.append(' ', reroll);
-  }
 
   const types = document.createElement('div');
   types.className = 'tm-types';
@@ -712,18 +710,17 @@ function monCard(m, { canEdit = false } = {}) {
     chip.textContent = t;
     types.append(chip);
   }
-  // Team MVP badge (highest KO differential, per pickMvp), a pill after the types.
-  if (m.__mvp) {
-    const mvp = document.createElement('span');
-    mvp.className = 'type-chip mvp-badge';
-    mvp.textContent = '★ MVP';
-    mvp.title = `Team MVP, ${m.stats.k}/${m.stats.d} KO/faint (${m.stats.k - m.stats.d >= 0 ? '+' : ''}${m.stats.k - m.stats.d})`;
-    types.append(mvp);
+  if (m.wasReroll || m.replaced) {
+    const reroll = document.createElement('span');
+    reroll.className = 'auto';
+    reroll.textContent = m.replaced ? 'rerolled out' : 'reroll';
+    types.append(reroll);
   }
 
   const abils = document.createElement('div');
   abils.className = 'tm-abilities';
   abils.textContent = [m.ability1, m.ability2, m.hiddenAbility].filter(Boolean).join(' · ');
+  abils.title = abils.textContent;
 
   top.append(img, name, types, abils);
 
@@ -752,6 +749,14 @@ function monCard(m, { canEdit = false } = {}) {
   card.append(top, stats);
   // Battle stats scraped from the season's replays, beside the base stats.
   if (m.stats && m.stats.gp > 0) card.append(battlePanel(m.stats));
+  // Team MVP (highest KO differential, per pickMvp) stamped on the card's corner, in red for the season's best.
+  if (m.__mvp || m.__leagueMvp) {
+    const stamp = document.createElement('span');
+    stamp.className = m.__leagueMvp ? 'mvp-stamp mvp-stamp--league' : 'mvp-stamp';
+    stamp.textContent = m.__leagueMvp ? '★ LEAGUE MVP' : '★ MVP';
+    stamp.title = `${m.__leagueMvp ? 'League' : 'Team'} MVP, ${m.stats.k}/${m.stats.d} KO/faint (${m.stats.k - m.stats.d >= 0 ? '+' : ''}${m.stats.k - m.stats.d})`;
+    card.append(stamp);
+  }
   decorateMonCard(card, m, canEdit);
   return card;
 }

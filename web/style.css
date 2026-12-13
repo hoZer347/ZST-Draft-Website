@@ -1071,7 +1071,12 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
 .team-banner-default .team-banner-avatar { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; background: var(--line); }
 .team-banner-default .team-banner-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .team-banner-avatar--blank { background: var(--line); }
-.team-banner-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
+.team-banner-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; opacity: 0; transition: opacity .12s; }
+.team-banner-media:hover .team-banner-tools,
+.team-banner-media:focus-within .team-banner-tools { opacity: 1; }
+@media (hover: none) {
+  .team-banner-tools { opacity: 1; }
+}
 .team-banner-tools button,
 .team-banner-edit-title {
   width: 28px;
@@ -1113,13 +1118,19 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
 .team-body {
   flex: 999 1 0;
   min-width: min(100%, var(--tm-col));
-  columns: var(--tm-col);
-  column-gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tm-col)), 1fr));
+  gap: 8px;
+  align-content: start;
 }
-.team-body > .tm-card { break-inside: avoid; margin-bottom: 8px; }
 
 .tm-card {
   --tc: var(--muted);
+  --tm-text: 11px;
+  --tm-name-h: 34px;
+  --tm-species-h: 24px;
+  --tm-portrait: 88%;
+  position: relative;
   border: 1px solid var(--line);
   border-left: 4px solid var(--tc);
   border-radius: 8px;
@@ -1144,14 +1155,17 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   flex-direction: column;
   justify-content: space-between;
 }
+.tm-abilities,
+.tm-stat,
+.tm-brow { font-size: var(--tm-text); }
 /* One battle stat per row: a muted label on the left, value(s) on the right, each
    in a fixed width so every card's panel, and so its stat bars, line up. */
 .tm-brow { display: flex; align-items: center; gap: 4px; line-height: 1.15; }
 .tm-brow-l + .tm-brow-v { min-width: 3.4em; }
 .tm-brow-v + .tm-brow-v { min-width: 26px; }
-.tm-brow-l { flex: none; width: 6em; font-size: 9px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.tm-brow-v { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.tm-brow-v.tm-brow-sub { font-size: 10px; font-weight: 600; color: var(--muted); }
+.tm-brow-l { flex: none; width: 7em; white-space: nowrap; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.tm-brow-v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.tm-brow-v.tm-brow-sub { font-weight: 600; color: var(--muted); }
 .tm-brow-v.good { color: #2ea043; }
 .tm-brow-v.bad { color: #d9534f; }
 .tm--S { --tc: var(--tier-s); }
@@ -1159,38 +1173,55 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
 .tm--B { --tc: var(--tier-b); }
 .tm--C { --tc: var(--tier-c); }
 
-/* Team MVP, gold ring on the card, gold pill by the name. */
+/* Team MVP, gold ring on the card and a tilted rubber stamp on its top right corner. The league MVP's are red. */
 .tm-card.mvp {
   border-color: #f4b400;
-  box-shadow: 0 0 0 2px color-mix(in srgb, #f4b400 55%, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, #f4b400 55%, transparent);
 }
-.mvp-badge { --tcol: #f4b400; white-space: nowrap; }
+.tm-card.league-mvp {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.mvp-stamp {
+  --stamp: #f4b400;
+  position: absolute;
+  top: 14px;
+  right: 10px;
+  z-index: 1;
+  transform: rotate(14deg);
+  padding: 3px 10px;
+  border: 3px double var(--stamp);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  color: var(--stamp);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  white-space: nowrap;
+  cursor: default;
+}
+.mvp-stamp--league { --stamp: var(--accent); }
 
-/* Name, types and abilities stack beside the sprite. */
+/* The portrait across the top, then name, species, types and abilities under it.
+   The species row is kept empty on cards without a nickname so every card matches. */
 .tm-top {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto var(--tm-name-h) var(--tm-species-h) auto auto;
   grid-template-areas:
-    'sprite name'
-    'sprite types'
-    'sprite abilities';
-  gap: 2px 8px;
+    'sprite'
+    'name'
+    'species'
+    'types'
+    'abilities';
+  gap: 2px;
   align-items: center;
 }
-.tm-sprite { grid-area: sprite; width: 48px; height: 48px; object-fit: contain; image-rendering: pixelated; }
-.tm-name { grid-area: name; font-weight: 700; font-size: 14px; line-height: 1.2; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.tm-name-text { min-width: 0; overflow-wrap: anywhere; }
-.tm-top:has(.tm-species) {
-  grid-template-areas:
-    'sprite name'
-    'sprite species'
-    'sprite types'
-    'sprite abilities';
-}
-.tm-top:has(.tm-species) .tm-name { flex-wrap: nowrap; line-height: 1.2; }
-.tm-top:has(.tm-species) .tm-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tm-top:has(.tm-species) .tm-types { margin: 0; }
-.tm-species { grid-area: species; min-width: 0; font-size: 11px; line-height: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-sprite { grid-area: sprite; justify-self: center; width: var(--tm-portrait); aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; }
+.tm-name { grid-area: name; height: var(--tm-name-h); font-weight: 700; font-size: 24px; line-height: normal; display: flex; align-items: center; justify-content: safe center; gap: 4px; flex-wrap: nowrap; }
+.tm-name > :not(.tm-name-text) { flex: none; }
+.tm-name-text { min-width: 0; line-height: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-species { grid-area: species; align-self: start; min-width: 0; font-size: 14px; line-height: normal; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tm-edit-nickname,
 .tm-sprite-tools button {
   width: 20px;
@@ -1216,30 +1247,33 @@ body.team-open header { position: fixed; top: 0; left: 0; right: 0; z-index: 60;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 2px 6px;
+  box-sizing: border-box;
+  height: var(--tm-name-h);
+  padding: 0 6px;
 }
 .tm-top { position: relative; }
-.tm-sprite-tools { position: absolute; top: 0; left: 0; width: 48px; display: flex; justify-content: center; gap: 2px; opacity: 0; transition: opacity .12s; }
+.tm-sprite-tools { position: absolute; top: 0; right: 0; z-index: 2; display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
 .tm-top:hover .tm-sprite-tools,
 .tm-top:focus-within .tm-sprite-tools { opacity: 1; }
 @media (hover: none) {
   .tm-sprite-tools { opacity: 1; }
 }
 .tm-custom-error { grid-column: 1 / -1; margin: 0; color: var(--accent); font-size: 12px; }
-.team-customs-toggle { display: block; text-align: right; margin: 0 0 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.team-customs-toggle { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .team-customs-toggle input { vertical-align: middle; margin: 0 4px 0 0; }
 @media (max-width: 620px) {
   .team-customs-toggle { font-size: 13px; padding: 4px 0; }
 }
-.tm-types { grid-area: types; display: flex; gap: 4px; flex-wrap: wrap; }
+.tm-types { grid-area: types; display: flex; align-items: center; justify-content: safe center; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
+.tm-types > * { flex: none; }
 /* Narrower pills so two types and the MVP pill share one line. */
 .tm-types .type-chip { padding-inline: 7px; }
-.tm-abilities { grid-area: abilities; font-size: 11px; line-height: 1.2; color: var(--muted); }
+.tm-abilities { grid-area: abilities; min-width: 0; line-height: normal; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .tm-stats { display: grid; gap: 1px; }
-.tm-stat { display: grid; grid-template-columns: 2.1em 2em 1fr; align-items: center; column-gap: 4px; font-size: 11px; line-height: 1.3; }
+.tm-stat { display: grid; grid-template-columns: 2.1em 2em 1fr; align-items: center; column-gap: 4px; line-height: 1.3; }
 .tm-stat-label { color: var(--muted); }
-.tm-stat-val { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.tm-stat-val { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .tm-bar { height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .tm-bar-fill { display: block; height: 100%; border-radius: 999px; }
 .stat--lo  { background: #d9534f; }

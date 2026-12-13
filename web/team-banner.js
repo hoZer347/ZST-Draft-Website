@@ -11,10 +11,10 @@ function iconButton(className, glyph, label) {
   return b;
 }
 
-function renderTeamBanner(box, data, { canEdit, season, onChange }) {
+function renderTeamBanner(box, data, { canEdit, season, onChange, footer }) {
   const banner = data.banner ?? { title: null, imageUrl: null };
   const base = `/api/players/${encodeURIComponent(data.discordId)}/banner`;
-  const rerender = () => renderTeamBanner(box, data, { canEdit, season, onChange });
+  const rerender = () => renderTeamBanner(box, data, { canEdit, season, onChange, footer });
 
   const send = async (path, init) => {
     try {
@@ -73,6 +73,7 @@ function renderTeamBanner(box, data, { canEdit, season, onChange }) {
     coach.textContent = data.username;
     text.append(linkCoach(coach, data.discordId, season));
   }
+  if (footer) text.append(footer);
 
   if (canEdit) {
     const tools = document.createElement('div');

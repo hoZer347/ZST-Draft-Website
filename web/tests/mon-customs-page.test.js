@@ -27,8 +27,8 @@ const mon = (extra) => ({
 });
 
 // The owner's team page as `viewer` sees it, with one mon. `reply` answers pick writes.
-async function teamPage({ viewer = OWNER, admin = false, m = mon(), customsOff = false, reply } = {}) {
-  const page = loadPage();
+async function teamPage({ viewer = OWNER, admin = false, m = mon(), customsOff = false, reply, globals } = {}) {
+  const page = loadPage({ globals });
   page.evaluate("globalThis.getComputedStyle = () => ({ position: 'static' }); window.scrollTo = () => {}");
   if (customsOff) page.evaluate(`localStorage.setItem(${JSON.stringify(STORE_KEY)}, 'off')`);
   const sent = [];
@@ -41,8 +41,9 @@ async function teamPage({ viewer = OWNER, admin = false, m = mon(), customsOff =
       const { status = 200, json } = reply(url.pathname, init);
       return { ok: status < 300, status, json: async () => json };
     }
-    if (/\/team$/.test(url.pathname))
-      return { ok: true, status: 200, json: async () => ({ discordId: OWNER, username: OWNER, banner: null, mons: [m] }) };
+    const team = /\/players\/([^/]+)\/team$/.exec(url.pathname);
+    if (team)
+      return { ok: true, status: 200, json: async () => ({ discordId: decodeURIComponent(team[1]), username: OWNER, banner: null, mons: [m] }) };
     return { ok: true, status: 200, json: async () => [] };
   };
   page.evaluate('el.teamCustoms.checked = monCustomsOn()');
@@ -55,15 +56,24 @@ async function teamPage({ viewer = OWNER, admin = false, m = mon(), customsOff =
 
 const nameOf = (view) => view.find('.tm-name').querySelector('.tm-name-text').textContent;
 
-test('a nickname replaces the species name, which follows underneath in brackets and italics', async () => {
+test('a nickname replaces the species name, which sits on the row under it in brackets and italics', async () => {
   const view = await teamPage({ viewer: VISITOR, m: mon({ nickname: NICKNAME }) });
 
   assert.equal(nameOf(view), NICKNAME);
   const species = view.find('.tm-species');
   assert.equal(species.textContent, `(${SPECIES})`);
   assert.equal(species.querySelector('i').textContent, SPECIES);
+  assert.equal(view.find('.tm-name').querySelector('.tm-species'), null);
   const top = view.find('.tm-top');
   assert.equal(top.children[top.children.indexOf(view.find('.tm-name')) + 1], species);
+});
+
+test('for the owner the edit button stays on the name row, the species under it', async () => {
+  const view = await teamPage({ m: mon({ nickname: NICKNAME }) });
+  const name = view.find('.tm-name');
+  assert.equal(name.children[name.children.indexOf(view.find('.tm-name-text')) + 1], view.find('.tm-edit-nickname'));
+  assert.equal(name.querySelector('.tm-species'), null);
+  assert.ok(view.find('.tm-top').querySelector('.tm-species'));
 });
 
 test('without a nickname the species shows alone', async () => {
@@ -121,7 +131,7 @@ test('visitors and signed-out viewers get no edit controls', async () => {
   }
 });
 
-test('the owner and an admin get the controls, reset only once a sprite is set, none on a rerolled-out mon', async () => {
+test('the owner and an admin get the controls, reset only once a sprite is set, including on a rerolled-out mon', async () => {
   const owner = await teamPage();
   assert.ok(owner.find('.tm-edit-nickname'));
   assert.ok(owner.find('.tm-sprite-upload'));
@@ -131,7 +141,9 @@ test('the owner and an admin get the controls, reset only once a sprite is set, 
   assert.ok(admin.find('.tm-sprite-reset'));
 
   const replaced = await teamPage({ m: mon({ replaced: true }) });
-  assert.equal(replaced.page.document.getElementById('team-body').querySelector('.tm-edit-nickname'), null);
+  assert.ok(replaced.card().classList.contains('tm-card--replaced'));
+  assert.ok(replaced.find('.tm-edit-nickname'));
+  assert.ok(replaced.find('.tm-sprite-upload'));
 });
 
 test('editing the nickname saves it on Enter and shows what the server kept', async () => {
@@ -207,10 +219,56 @@ test('a refused write shows the server\'s reason on the card', async () => {
   assert.equal(view.find('.tm-custom-error').textContent, reason);
 });
 
-test('the toggle sits at the top of the team page', () => {
+test('the Show Customizations toggle sits under the coach name in the team banner', () => {
   const page = loadPage();
-  const teamPage = page.document.getElementById('team-page');
-  const first = teamPage.children[0];
-  assert.ok(first.classList.contains('team-customs-toggle'));
-  assert.equal(first.querySelector('input').id, 'team-customs');
+  const banner = page.document.getElementById('team-banner');
+  const toggle = page.document.getElementById('team-customs-toggle');
+  page.evaluate(`renderTeamBanner(document.getElementById('team-banner'), { discordId: '1', username: 'Coach', banner: { title: 'Custom', imageUrl: null } }, { canEdit: false, season: null, footer: document.getElementById('team-customs-toggle') })`);
+  const text = banner.querySelector('.team-banner-text');
+  const rows = [...text.children];
+  assert.equal(rows.at(-1), toggle);
+  assert.ok(rows.indexOf(text.querySelector('.team-banner-coach')) < rows.indexOf(toggle));
+  assert.ok(toggle.classList.contains('team-customs-toggle'));
+  assert.equal(toggle.textContent.trim(), 'Show Customizations');
+});
+
+const OTHER_COACH = 'other-coach-id';
+
+function sharedStorage() {
+  const items = new Map();
+  return {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => { items.set(key, String(value)); },
+    removeItem: (key) => { items.delete(key); },
+  };
+}
+
+test('turning customizations off holds for every team opened after', async () => {
+  const view = await teamPage({ viewer: VISITOR, m: mon({ nickname: NICKNAME }) });
+  const toggle = view.page.document.getElementById('team-customs');
+  toggle.checked = false;
+  view.page.fire(toggle, 'change');
+
+  await view.page.evaluate(`openTeam(${JSON.stringify(OTHER_COACH)})`);
+  await settled();
+
+  assert.equal(view.page.evaluate('teamPageId'), OTHER_COACH);
+  assert.equal(view.page.document.getElementById('team-customs'), toggle);
+  assert.equal(toggle.checked, false);
+  assert.equal(nameOf(view), SPECIES);
+});
+
+test('the choice outlives signing out and starts the next sign-in the same way', async () => {
+  const localStorage = sharedStorage();
+  const first = await teamPage({ viewer: VISITOR, m: mon({ nickname: NICKNAME }), globals: { localStorage } });
+  const toggle = first.page.document.getElementById('team-customs');
+  toggle.checked = false;
+  first.page.fire(toggle, 'change');
+  await first.page.evaluate('Auth.logout()');
+
+  const next = loadPage({ globals: { localStorage } });
+  assert.equal(next.document.getElementById('team-customs').checked, false);
+  const after = await teamPage({ viewer: OWNER, m: mon({ nickname: NICKNAME }), globals: { localStorage } });
+  assert.equal(after.page.document.getElementById('team-customs').checked, false);
+  assert.equal(nameOf(after), SPECIES);
 });

@@ -17,11 +17,14 @@ function rule(selector) {
   }));
 }
 
-test('the cards flow into as many draft-order columns as the width holds', () => {
+// Draft order reads across each row, then down: S first, C last.
+test('the cards fill each row in draft order, as many across as the width holds', () => {
   const body = rule('.team-body');
-  assert.equal(body.columns, 'var(--tm-col)');
-  assert.equal(rule('.team-body > .tm-card')['break-inside'], 'avoid');
-  assert.doesNotMatch(CSS, /\.tm-col\b/);
+  assert.equal(body.display, 'grid');
+  assert.equal(body['grid-template-columns'], 'repeat(auto-fill, minmax(min(100%, var(--tm-col)), 1fr))');
+  assert.equal(body['grid-auto-flow'], undefined);
+  assert.equal(body.columns, undefined);
+  assert.doesNotMatch(CSS, /\.tm-col\b|--tm-cols/);
 });
 
 // A 940px browser window leaves about 900px of page beside the browser's own side
@@ -34,7 +37,7 @@ test('two card columns fit beside the player list in a narrow window', () => {
   const page = rule('.team-page');
   const side = Number(rule('.team-side').flex.match(/(\d+)px$/)[1]);
   const needed = 2 * px(page.padding) + SCROLLBAR + side + px(rule('.team-page .layout').gap)
-    + 2 * px(page['--tm-col']) + px(rule('.team-body')['column-gap']);
+    + 2 * px(page['--tm-col']) + px(rule('.team-body').gap);
   assert.ok(needed <= TWO_ACROSS_VIEWPORT, `two columns need ${needed}px`);
 });
 
@@ -47,5 +50,6 @@ test('the roster moves above the cards once a column no longer fits beside it', 
 });
 
 test('no media query fixes the team columns by viewport width', () => {
-  assert.doesNotMatch(CSS, /\.team-body\s*\{[^}]*grid-template-columns/);
+  for (const [block] of CSS.matchAll(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g))
+    assert.doesNotMatch(block, /\.team-body\s*\{[^}]*grid-template-columns/);
 });
