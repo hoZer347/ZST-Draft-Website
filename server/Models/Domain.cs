@@ -662,6 +662,12 @@ public class Match
     public DateTimeOffset? ScheduledFor { get; set; }
     public string? ReplayUrl { get; set; }
 
+    /// <summary>The Showdown room id of the latest official battle playing this match.</summary>
+    public string? LiveBattleRoom { get; set; }
+
+    /// <summary>When the first official battle for this match started.</summary>
+    public DateTimeOffset? LiveBattleStartedAt { get; set; }
+
     /// <summary>
     /// The scored battle log for this match, from the headless sim or fetched from
     /// a submitted replay. Kept so the result + per-mon stats can be backed out

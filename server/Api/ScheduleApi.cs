@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Regex = System.Text.RegularExpressions.Regex;
 using DraftLeague.Web.Data;
 using DraftLeague.Web.Hubs;
 using DraftLeague.Web.Models;
@@ -10,6 +11,7 @@ namespace DraftLeague.Web.Api;
 
 public record SubmitReplayRequest(string ReplayUrl);
 public record ShowdownReportRequest(string Log, string? P1Export = null, string? P2Export = null);
+public record ShowdownStartedRequest(string Log, string RoomId);
 
 // Shapes of a season snapshot (see the GET .../snapshot endpoint), for restoring one.
 public record SnapshotDto(SnapTeam[] Teams, SnapPick[] Picks, SnapMatch[] Matches, SnapSkip[]? Skips = null, SnapPassed[]? Passed = null);
@@ -35,6 +37,8 @@ public record SnapMatch(
 /// </summary>
 public static class ScheduleApi
 {
+    private static readonly Regex BattleRoomId = new("^battle-[a-z0-9-]+$");
+
     private sealed record PoolSprite(string? Sprite, int? Dex, string Tier);
 
     public static void MapScheduleApi(this WebApplication app, string? corsPolicy = null)
@@ -688,6 +692,27 @@ public static class ScheduleApi
             return Results.Ok(new { recorded = true, match.Id, result = match.Result.ToString() });
         });
         if (corsPolicy is not null) report.RequireCors(corsPolicy);
+
+        // Server-to-server like the report: marks the pending official match a starting battle plays.
+        var started = app.MapPost("/api/showdown/started", async (
+            ShowdownStartedRequest req, HttpContext ctx, AppDbContext db, ReplayScorer scorer,
+            IConfiguration cfg, CancellationToken ct) =>
+        {
+            var secret = cfg["Showdown:ReportSecret"];
+            if (string.IsNullOrEmpty(secret) || ctx.Request.Headers["X-Report-Secret"] != secret)
+                return Results.Unauthorized();
+            if (string.IsNullOrWhiteSpace(req.Log) || !BattleRoomId.IsMatch(req.RoomId ?? "")) return Results.BadRequest();
+
+            var found = await scorer.FindStartedAsync(req.Log, ct);
+            if (!found.Ok) return Results.Ok(new { announced = false, reason = found.Reason });
+
+            var match = await db.Matches.FirstAsync(m => m.Id == found.MatchId, ct);
+            match.LiveBattleRoom = req.RoomId;
+            match.LiveBattleStartedAt ??= DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { announced = true, match.Id });
+        });
+        if (corsPolicy is not null) started.RequireCors(corsPolicy);
     }
 
     /// <summary>

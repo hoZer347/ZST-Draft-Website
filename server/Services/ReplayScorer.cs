@@ -86,37 +86,9 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         if (parsed.Winner is null && !parsed.Tie)
             return new(false, "The replay doesn't look finished, no winner is recorded.");
 
-        // Each team's drafted roster keyed by name and sprite slug, resolved the way the
-        // stats scraper credits mons: a mega shown as its base or a form that shares its
-        // draft entry (Keldeo-Resolute) counts toward the pick it belongs to.
-        var maps = ReplayStatsScraper.PickMaps(await db.Picks
-            .Include(p => p.PokemonEntry)
-            .Where(p => p.TeamId == match.HomeTeamId || p.TeamId == match.AwayTeamId)
-            .ToListAsync(ct));
-        if (!maps.TryGetValue(match.HomeTeamId, out var homeMap) || !maps.TryGetValue(match.AwayTeamId, out var awayMap))
-            return new(false, "Both teams need a drafted roster before a replay can be scored.");
-
-        var p1 = parsed.Brought.GetValueOrDefault("p1") ?? [];
-        var p2 = parsed.Brought.GetValueOrDefault("p2") ?? [];
-
-        // Try both side→team assignments and keep whichever fits the rosters best. An
-        // assignment only counts when each side's team drafted a clear majority of
-        // that side's mons, so a stray battle sharing a couple of mons never passes.
-        var size1 = SideSize(parsed, "p1");
-        var size2 = SideSize(parsed, "p2");
-        var straightHome = ReplayStatsScraper.CountOwned(homeMap, p1);
-        var straightAway = ReplayStatsScraper.CountOwned(awayMap, p2);
-        var swappedAway = ReplayStatsScraper.CountOwned(awayMap, p1);
-        var swappedHome = ReplayStatsScraper.CountOwned(homeMap, p2);
-        var straight = IsMajority(straightHome, size1) && IsMajority(straightAway, size2)
-            ? straightHome + straightAway : 0; // p1=home
-        var swapped = IsMajority(swappedAway, size1) && IsMajority(swappedHome, size2)
-            ? swappedAway + swappedHome : 0;   // p1=away
-        if (straight == 0 && swapped == 0)
-            return new(false, "Couldn't match the replay's teams to this matchup, is it the right battle?");
-
-        // The side id ("p1"/"p2") that played the home team.
-        var homeSide = straight >= swapped ? "p1" : "p2";
+        var assignment = await AssignSidesAsync(match, parsed, ct);
+        if (assignment.Error is not null) return new(false, assignment.Error);
+        var homeSide = assignment.HomeSide!;
         var awaySide = homeSide == "p1" ? "p2" : "p1";
 
         // Survivors = roster size (from |teamsize|) minus faints. Uses the true mon
@@ -141,6 +113,45 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
             Log: log, HomeSide: homeSide);
     }
 
+    private sealed record SideAssignment(string? HomeSide, string? Error = null);
+
+    /// <summary>
+    /// Which Showdown side ("p1"/"p2") played the home team, by trying both side to team
+    /// assignments against the two rosters and keeping whichever fits best. An
+    /// assignment only counts when each side's team drafted a clear majority of that
+    /// side's mons, so a stray battle sharing a couple of mons never passes.
+    /// </summary>
+    private async Task<SideAssignment> AssignSidesAsync(Match match, Parsed parsed, CancellationToken ct)
+    {
+        // Each team's drafted roster keyed by name and sprite slug, resolved the way the
+        // stats scraper credits mons: a mega shown as its base or a form that shares its
+        // draft entry (Keldeo-Resolute) counts toward the pick it belongs to.
+        var maps = ReplayStatsScraper.PickMaps(await db.Picks
+            .Include(p => p.PokemonEntry)
+            .Where(p => p.TeamId == match.HomeTeamId || p.TeamId == match.AwayTeamId)
+            .ToListAsync(ct));
+        if (!maps.TryGetValue(match.HomeTeamId, out var homeMap) || !maps.TryGetValue(match.AwayTeamId, out var awayMap))
+            return new(null, "Both teams need a drafted roster before a replay can be scored.");
+
+        var p1 = parsed.Brought.GetValueOrDefault("p1") ?? [];
+        var p2 = parsed.Brought.GetValueOrDefault("p2") ?? [];
+
+        var size1 = SideSize(parsed, "p1");
+        var size2 = SideSize(parsed, "p2");
+        var straightHome = ReplayStatsScraper.CountOwned(homeMap, p1);
+        var straightAway = ReplayStatsScraper.CountOwned(awayMap, p2);
+        var swappedAway = ReplayStatsScraper.CountOwned(awayMap, p1);
+        var swappedHome = ReplayStatsScraper.CountOwned(homeMap, p2);
+        var straight = IsMajority(straightHome, size1) && IsMajority(straightAway, size2)
+            ? straightHome + straightAway : 0; // p1=home
+        var swapped = IsMajority(swappedAway, size1) && IsMajority(swappedHome, size2)
+            ? swappedAway + swappedHome : 0;   // p1=away
+        if (straight == 0 && swapped == 0)
+            return new(null, "Couldn't match the replay's teams to this matchup, is it the right battle?");
+
+        return new(straight >= swapped ? "p1" : "p2");
+    }
+
     /// <summary>The pending match a battle log belongs to, plus its score, or why not.</summary>
     public record AutoReport(
         bool Ok, string? Reason = null, int MatchId = 0,
@@ -160,9 +171,38 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         var parsed = ParseLog(log);
         if (parsed.Winner is null && !parsed.Tie) return new(false, "no winner recorded");
 
+        var matchup = await FindMatchupAsync(parsed, ct);
+        if (matchup.Between is null) return new(false, matchup.Reason);
+
+        // These two teams may be scheduled against each other more than once (a
+        // double round-robin, or a longer season that wraps). Prefer the most recent
+        // still-pending matchup. If every scheduled game between them is already
+        // recorded, fall back to the most recent recorded one and treat this battle as
+        // a REDO of it: the caller (RecordReportAsync) backs the old result out and
+        // replaces it, so a game re-played on our server refreshes the result, the
+        // per-mon stats and the stored team builds.
+        var match = await matchup.Between.FirstOrDefaultAsync(m => m.Result == MatchResult.Pending, ct)
+                    ?? await matchup.Between.FirstOrDefaultAsync(ct);
+        if (match is null) return new(false, "no scheduled match between these teams");
+        if (await Playoffs.IsLockedAsync(db, match, ct)) return new(false, Playoffs.LockedError);
+
+        var score = await ScoreLogAsync(match, log, ct);
+        if (!score.Ok) return new(false, score.Error);
+        return new(true, MatchId: match.Id, Outcome: score.Outcome, HomeScore: score.HomeScore,
+            AwayScore: score.AwayScore, HomeSide: score.HomeSide, Log: score.Log);
+    }
+
+    private sealed record Matchup(IOrderedQueryable<Match>? Between, string? Reason = null);
+
+    /// <summary>
+    /// Maps each side's revealed species to the current-season team that drafted them
+    /// and returns the matches scheduled between those two teams, newest first.
+    /// </summary>
+    private async Task<Matchup> FindMatchupAsync(Parsed parsed, CancellationToken ct)
+    {
         var p1 = parsed.Brought.GetValueOrDefault("p1") ?? [];
         var p2 = parsed.Brought.GetValueOrDefault("p2") ?? [];
-        if (p1.Count == 0 || p2.Count == 0) return new(false, "no mons revealed");
+        if (p1.Count == 0 || p2.Count == 0) return new(null, "no mons revealed");
 
         // species id -> the mon drafted this season. Each mon belongs to exactly one
         // team, so a side's mons resolve to a single owner: that coach's team. Exact ids
@@ -196,28 +236,40 @@ public class ReplayScorer(AppDbContext db, HttpClient http, ILogger<ReplayScorer
         var t1 = TeamOf(p1, SideSize(parsed, "p1"));
         var t2 = TeamOf(p2, SideSize(parsed, "p2"));
         if (t1 is null || t2 is null || t1 == t2)
-            return new(false, "couldn't map both sides to distinct drafted teams");
+            return new(null, "couldn't map both sides to distinct drafted teams");
 
-        // These two teams may be scheduled against each other more than once (a
-        // double round-robin, or a longer season that wraps). Prefer the most recent
-        // still-pending matchup. If every scheduled game between them is already
-        // recorded, fall back to the most recent recorded one and treat this battle as
-        // a REDO of it: the caller (RecordReportAsync) backs the old result out and
-        // replaces it, so a game re-played on our server refreshes the result, the
-        // per-mon stats and the stored team builds.
         var between = db.Matches
             .Include(m => m.HomeTeam).Include(m => m.AwayTeam)
             .Where(m => (m.HomeTeamId == t1 && m.AwayTeamId == t2) || (m.HomeTeamId == t2 && m.AwayTeamId == t1))
             .OrderByDescending(m => m.Week).ThenByDescending(m => m.ScheduledFor).ThenByDescending(m => m.Id);
-        var match = await between.FirstOrDefaultAsync(m => m.Result == MatchResult.Pending, ct)
-                    ?? await between.FirstOrDefaultAsync(ct);
-        if (match is null) return new(false, "no scheduled match between these teams");
+        return new(between);
+    }
+
+    /// <summary>A started battle's official match, or why it isn't one.</summary>
+    public record StartedMatch(bool Ok, string? Reason = null, int MatchId = 0);
+
+    /// <summary>
+    /// Given the log of a battle that has just started on our Showdown server, works
+    /// out whether it is the pending official match between two drafted teams, using
+    /// the same recognition as <see cref="ReportAsync"/>. Never matches a practice
+    /// format, a finished battle or a redo of a recorded match.
+    /// </summary>
+    public async Task<StartedMatch> FindStartedAsync(string log, CancellationToken ct = default)
+    {
+        var parsed = ParseLog(log);
+        if (IsPracticeFormat(parsed)) return new(false, "practice format");
+        if (parsed.Winner is not null || parsed.Tie) return new(false, "battle already finished");
+
+        var matchup = await FindMatchupAsync(parsed, ct);
+        if (matchup.Between is null) return new(false, matchup.Reason);
+
+        var match = await matchup.Between.FirstOrDefaultAsync(m => m.Result == MatchResult.Pending, ct);
+        if (match is null) return new(false, "no pending match between these teams");
         if (await Playoffs.IsLockedAsync(db, match, ct)) return new(false, Playoffs.LockedError);
 
-        var score = await ScoreLogAsync(match, log, ct);
-        if (!score.Ok) return new(false, score.Error);
-        return new(true, MatchId: match.Id, Outcome: score.Outcome, HomeScore: score.HomeScore,
-            AwayScore: score.AwayScore, HomeSide: score.HomeSide, Log: score.Log);
+        var assignment = await AssignSidesAsync(match, parsed, ct);
+        if (assignment.Error is not null) return new(false, assignment.Error);
+        return new(true, MatchId: match.Id);
     }
 
     /// <summary>A side's real mon count: |teamsize|, else the de-duped Brought count.</summary>
