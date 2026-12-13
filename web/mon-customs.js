@@ -15,7 +15,7 @@ function setMonCustomsOn(on) {
 
 function decorateMonCard(card, m, canEdit) {
   const on = monCustomsOn();
-  const editable = on && canEdit && !m.replaced && m.pickId != null;
+  const editable = on && canEdit && m.pickId != null;
   const nickname = on ? m.nickname : null;
   const customSprite = on ? m.customSprite : null;
   const rerender = () => card.replaceWith(monCard(m, { canEdit }));

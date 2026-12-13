@@ -137,6 +137,27 @@ public class PickCustomsTests : DraftScenarioBase
     }
 
     [Fact]
+    public async Task The_owner_names_a_rerolled_out_mon_and_the_team_page_shows_it()
+    {
+        var owner = await Factory.SignedInAsAsync(Owner);
+        var pick = await SeedPickAsync(Owner);
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var row = await db.Picks.SingleAsync(p => p.Id == pick);
+            row.ReplacedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var res = await NameAsync(owner, pick, "Retired");
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var team = await owner.GetFromJsonAsync<JsonElement>(TeamPath(Owner));
+        var seen = team.GetProperty("replaced").EnumerateArray().Single(m => Int(m, "pickId") == pick);
+        Assert.Equal("Retired", Str(seen, "nickname"));
+    }
+
+    [Fact]
     public async Task A_nickname_over_showdowns_limit_is_refused_and_one_at_it_is_kept()
     {
         var owner = await Factory.SignedInAsAsync(Owner);
