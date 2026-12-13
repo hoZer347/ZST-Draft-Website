@@ -92,6 +92,26 @@ npm run showdown        # battle server on :8787
 node scripts/serve-client.js   # Showdown client / Teambuilder on :8791
 ```
 
+An instance with its own client sets `Showdown:ClientUrl`, which the page reads from
+`/runtime-config.js` to point the Teambuilder there. `Snapshots:Dir` moves the daily
+snapshots (default `Desktop\DraftLeagueSnapshots`).
+
+### Demo season
+
+`tools/demo-season` runs a throwaway eight-coach season against DraftBot's nets on its own
+DB, ports and Showdown, under `%LOCALAPPDATA%\DraftLeague\demo-season` (`DRAFTLEAGUE_DEMO_ROOT`):
+
+```powershell
+node tools/demo-season/snapshot.js                          # freeze the nets the bots use
+powershell -File tools/demo-season/Start.ps1 -Detach        # stage, start, draft and play
+powershell -File tools/demo-season/Start.ps1 -Stop          # stop this data root's stack
+```
+
+`demo-season.json` in the data root names the user (`User.DiscordId`, `User.Name`) and the
+Discord test server channels (`Discord.PickChannelId`, `Discord.MatchChannelId`). The user drafts and plays one regular
+match and their first playoff series; the bots draft after a random 60 to 120 s and play the
+rest. Discord calls go through a loopback relay that only reaches those channels and the user.
+
 ### Dev-only endpoints
 
 These are auth bypasses and exist **only in Development**:
