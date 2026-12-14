@@ -2,18 +2,35 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DraftLeague.Web.Data;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace DraftLeague.Web.Services;
 
 public sealed record DiscordGuildClearReport(string? Refused, int Channels, int Deleted, int Left);
 
+/// <summary>The live league's pick channel, read from the server's user secrets: every run on this
+/// machine shares them, and a test run's environment cannot override them.</summary>
+public sealed record DiscordLiveLeague(string? PickChannelId)
+{
+    public const string PickChannelKey = DiscordNotifyOptions.Section + ":ChannelId";
+
+    public static DiscordLiveLeague FromUserSecrets()
+        => new(new ConfigurationBuilder()
+            .AddUserSecrets(typeof(DiscordLiveLeague).Assembly, optional: true)
+            .Build()[PickChannelKey]);
+}
+
 /// <summary>On a test run only, deletes the bot's own messages in every channel of the Discord test
-/// guild once at startup. Fails closed: any doubt about the guild, the environment or the API base
-/// means no request at all.</summary>
+/// guild once at startup. Fails closed: it needs positive proof of a staged test run against a guild
+/// that is not the live league's, and any doubt means no request at all.</summary>
 public sealed class DiscordTestGuildClear(
     IHttpClientFactory http,
     IConfiguration config,
     IHostEnvironment env,
+    DiscordLiveLeague live,
+    IServiceScopeFactory scopes,
     TimeProvider time,
     ILogger<DiscordTestGuildClear> log) : BackgroundService
 {
@@ -21,6 +38,10 @@ public sealed class DiscordTestGuildClear(
     private const string GuildIdKey = "Discord:TestGuild:Id";
     private const string GuildNameKey = "Discord:TestGuild:Name";
     private const string BotTokenKey = "Discord:BotToken";
+    private const string StagedSettingsFile = "demo-season.json";
+    private const string StagedDiscordSection = "Discord";
+    private const string StagedGuildIdKey = "GuildId";
+    private const string StagedGuildNameKey = "GuildName";
     private const int TextChannel = 0;
     private const int VoiceChannel = 2;
     private const int AnnouncementChannel = 5;
@@ -52,18 +73,57 @@ public sealed class DiscordTestGuildClear(
 
     #region Guards
 
-    public static string? Refusal(IConfiguration config, IHostEnvironment env, string? processPath)
+    public static string? Refusal(
+        IConfiguration config,
+        IHostEnvironment env,
+        string? processPath,
+        DiscordLiveLeague live,
+        string? databasePath)
     {
         var id = config[GuildIdKey];
         if (string.IsNullOrWhiteSpace(id) || !DiscordApi.IsSnowflake(id)) return "no valid test guild id configured";
-        if (string.IsNullOrWhiteSpace(config[GuildNameKey])) return "no test guild name configured";
+        var name = config[GuildNameKey];
+        if (string.IsNullOrWhiteSpace(name)) return "no test guild name configured";
         if (string.IsNullOrWhiteSpace(config[BotTokenKey])) return "no bot token";
         if (!env.IsDevelopment()) return "not a development run";
         if (string.Equals(Path.GetFileNameWithoutExtension(processPath), DiscordApi.LiveProcessName, StringComparison.OrdinalIgnoreCase))
             return "the live process never clears a guild";
         if (!Uri.TryCreate(DiscordApi.BaseUrl(config), UriKind.Absolute, out var baseUri) || !baseUri.IsLoopback)
             return "the Discord API base is not on this machine";
+        if (live.PickChannelId is not { } liveChannel || !DiscordApi.IsSnowflake(liveChannel))
+            return "the live league's pick channel is unknown, so the test guild cannot be told apart from it";
+        if (config[DiscordLiveLeague.PickChannelKey] == liveChannel) return "this run posts to the live league's pick channel";
+        if (!IsStagedFor(databasePath, id, name))
+            return $"the database is not in a staged test root whose {StagedSettingsFile} names this test guild";
         return null;
+    }
+
+    private static bool IsStagedFor(string? databasePath, string guildId, string guildName)
+    {
+        if (string.IsNullOrWhiteSpace(databasePath)) return false;
+        var folder = Path.GetDirectoryName(Path.GetFullPath(databasePath));
+        if (folder is null) return false;
+        var settings = Path.Combine(folder, StagedSettingsFile);
+        if (!File.Exists(settings)) return false;
+        try
+        {
+            using var staged = JsonDocument.Parse(File.ReadAllText(settings));
+            return staged.RootElement.ValueKind == JsonValueKind.Object
+                && staged.RootElement.TryGetProperty(StagedDiscordSection, out var discord)
+                && ReadString(discord, StagedGuildIdKey) == guildId
+                && ReadString(discord, StagedGuildNameKey) == guildName;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private string? DatabasePath()
+    {
+        using var scope = scopes.CreateScope();
+        var connection = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString();
+        return connection is null ? null : new SqliteConnectionStringBuilder(connection).DataSource;
     }
 
     #endregion
@@ -74,7 +134,7 @@ public sealed class DiscordTestGuildClear(
 
     public async Task<DiscordGuildClearReport> ClearAsync(string? processPath, CancellationToken ct)
     {
-        var refusal = Refusal(config, env, processPath);
+        var refusal = Refusal(config, env, processPath, live, DatabasePath());
         if (refusal is not null) return Refused(refusal);
 
         var guildId = config[GuildIdKey]!;
@@ -99,6 +159,8 @@ public sealed class DiscordTestGuildClear(
         using var channelList = await SendAsync(client, baseUrl, token, HttpMethod.Get, $"guilds/{guildId}/channels", null, ct);
         if (!channelList.Ok || channelList.Body?.RootElement.ValueKind != JsonValueKind.Array)
             return Refused($"could not list channels of guild {guildId}");
+        if (channelList.Body.RootElement.EnumerateArray().Any(c => ReadString(c, "id") == live.PickChannelId))
+            return Refused($"guild {guildId} holds the live league's pick channel");
 
         var targets = new List<string>();
         var parents = new List<string>();

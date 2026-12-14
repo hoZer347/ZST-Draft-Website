@@ -58,7 +58,10 @@ local stub.
 
 A Development run against a local stub that sets `Discord:TestGuild:Id` and `Discord:TestGuild:Name`
 deletes the bot's own messages in every channel of that guild once at start, after Discord
-confirms the guild has exactly that id and name. The live process never runs it.
+confirms the guild has exactly that id and name. It refuses, sending nothing, unless its database
+sits beside a `demo-season.json` naming that same guild, and unless the live pick channel
+(`Discord:Notify:ChannelId` in user secrets) is known, is not this run's channel and is not in
+that guild. The live process never runs it.
 
 ## The two keys, and their blast radius
 

@@ -163,6 +163,7 @@ builder.Services.AddHttpClient(DiscordMessenger.Client, c => c.Timeout = TimeSpa
 builder.Services.AddSingleton<IDiscordMessenger, DiscordMessenger>();
 // Empties the Discord test guild once at startup, on a test run against a local stub only.
 builder.Services.AddHttpClient(DiscordTestGuildClear.Client, c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.TryAddSingleton(_ => DiscordLiveLeague.FromUserSecrets());
 builder.Services.AddHostedService<DiscordTestGuildClear>();
 builder.Services.AddSingleton<DiscordReminders>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordReminders>());

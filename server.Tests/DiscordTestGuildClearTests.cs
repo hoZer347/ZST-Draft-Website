@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using DraftLeague.Web.Data;
 using DraftLeague.Web.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -12,11 +14,12 @@ namespace DraftLeague.Web.Tests;
 
 /// <summary>
 /// The test guild clear: it refuses, without a single request, on a live run, a run pointed at real
-/// Discord, a non-development run or any guild other than the configured test guild, and on a test
-/// run it deletes the bot's own messages in every channel and thread of that guild, bulk deleting
-/// what Discord allows.
+/// Discord, a non-development run, a run whose database is not a staged test root's or a run that
+/// cannot tell the live league's pick channel, and refuses any guild other than the configured test
+/// guild or one holding that channel. On a test run it deletes the bot's own messages in every
+/// channel and thread of that guild, bulk deleting what Discord allows.
 /// </summary>
-public sealed class DiscordTestGuildClearTests
+public sealed class DiscordTestGuildClearTests : IDisposable
 {
     private const string ApiBase = "http://127.0.0.1:9/api/v10/";
     private const string RealDiscord = "https://discord.com/api/v10/";
@@ -47,10 +50,21 @@ public sealed class DiscordTestGuildClearTests
     private const long DiscordEpochMilliseconds = 1420070400000;
     private const int SnowflakeShift = 22;
     private const double RetryAfterSeconds = 0.01;
+    private const string DemoDatabase = "demo.db";
+    private const string DemoSettings = "demo-season.json";
 
     private static readonly DateTimeOffset Now = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
 
     private readonly StubDiscord m_discord = new();
+    private readonly string m_root = Path.Combine(Path.GetTempPath(), $"draftleague-clear-{Guid.NewGuid():N}");
+
+    public DiscordTestGuildClearTests()
+    {
+        Directory.CreateDirectory(m_root);
+        StageRoot(TestGuild, TestGuildName);
+    }
+
+    public void Dispose() => Directory.Delete(m_root, recursive: true);
 
     #region Guards
 
@@ -119,6 +133,83 @@ public sealed class DiscordTestGuildClearTests
 
         Assert.NotNull(report.Refused);
         Assert.Single(m_discord.Requests);
+    }
+
+    [Fact]
+    public async Task TheRealLeagueGuildConfiguredAndStagedAsTheTestGuildIsNeverCleared()
+    {
+        SeedGuild(id: LiveGuild, name: LiveGuildName);
+        m_discord.Channels.Clear();
+        m_discord.Channels.Add(Channel(LiveChannel, TextType, LiveGuild));
+        m_discord.Messages[LiveChannel] = [Snowflake(Now.AddMinutes(-1)), Snowflake(Now.AddDays(-20), 1)];
+        StageRoot(LiveGuild, LiveGuildName);
+
+        var report = await Clear(guildId: LiveGuild, guildName: LiveGuildName);
+
+        Assert.Contains("live league", report.Refused);
+        Assert.DoesNotContain(m_discord.Requests, r => r.Method != HttpMethod.Get.Method);
+        Assert.DoesNotContain(m_discord.Requests, r => r.Path.Contains($"channels/{LiveChannel}/messages"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-a-snowflake")]
+    public async Task ARunThatCannotTellTheLiveLeaguesPickChannelNeverSendsARequest(string? liveChannel)
+    {
+        SeedGuild();
+        m_discord.Messages[General] = [Snowflake(Now.AddMinutes(-1))];
+
+        var report = await Clear(liveChannel: liveChannel);
+
+        Assert.Contains("live league", report.Refused);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Fact]
+    public async Task ARunPostingToTheLiveLeaguesPickChannelNeverSendsARequest()
+    {
+        SeedGuild();
+        m_discord.Messages[General] = [Snowflake(Now.AddMinutes(-1))];
+
+        var report = await Clear(notifyChannel: LiveChannel);
+
+        Assert.Contains("live league", report.Refused);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Theory]
+    [InlineData("no settings", null, null)]
+    [InlineData("another guild", LiveGuild, TestGuildName)]
+    [InlineData("another name", TestGuild, LiveGuildName)]
+    [InlineData("no guild", null, TestGuildName)]
+    [InlineData("malformed", "{", null)]
+    public async Task ADatabaseOutsideAMatchingStagedTestRootNeverSendsARequest(string _, string? stagedId, string? stagedName)
+    {
+        SeedGuild();
+        m_discord.Messages[General] = [Snowflake(Now.AddMinutes(-1))];
+        File.Delete(Path.Combine(m_root, DemoSettings));
+        if (stagedId == "{") File.WriteAllText(Path.Combine(m_root, DemoSettings), stagedId);
+        else if (stagedId is not null || stagedName is not null) StageRoot(stagedId, stagedName);
+
+        var report = await Clear();
+
+        Assert.Contains("staged test root", report.Refused);
+        Assert.Empty(m_discord.Requests);
+    }
+
+    [Fact]
+    public async Task TheLiveDatabaseIsNeverAStagedTestRoot()
+    {
+        SeedGuild();
+        m_discord.Messages[General] = [Snowflake(Now.AddMinutes(-1))];
+        var live = Path.Combine(m_root, "run");
+        Directory.CreateDirectory(live);
+
+        var report = await Clear(databasePath: Path.Combine(live, "draftleague.db"));
+
+        Assert.Contains("staged test root", report.Refused);
+        Assert.Empty(m_discord.Requests);
     }
 
     [Fact]
@@ -332,7 +423,10 @@ public sealed class DiscordTestGuildClearTests
         string environment = Development,
         string? guildId = TestGuild,
         string? guildName = TestGuildName,
-        string token = BotToken)
+        string token = BotToken,
+        string? liveChannel = LiveChannel,
+        string? notifyChannel = null,
+        string? databasePath = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -341,12 +435,19 @@ public sealed class DiscordTestGuildClearTests
                 ["Discord:ApiBase"] = apiBase,
                 ["Discord:TestGuild:Id"] = guildId,
                 ["Discord:TestGuild:Name"] = guildName,
+                ["Discord:Notify:ChannelId"] = notifyChannel,
             })
             .Build();
+        var database = databasePath ?? Path.Combine(m_root, DemoDatabase);
+        var services = new ServiceCollection()
+            .AddDbContext<AppDbContext>(o => o.UseSqlite($"Data Source={database}"))
+            .BuildServiceProvider();
         var clear = new DiscordTestGuildClear(
             new StubFactory(m_discord),
             config,
             new StubEnvironment(environment),
+            new DiscordLiveLeague(liveChannel),
+            services.GetRequiredService<IServiceScopeFactory>(),
             new FixedClock(Now),
             NullLogger<DiscordTestGuildClear>.Instance);
         return clear.ClearAsync(processPath, CancellationToken.None);
@@ -357,6 +458,11 @@ public sealed class DiscordTestGuildClearTests
         m_discord.Guild = new { id, name };
         m_discord.Channels.Add(Channel(General, TextType, TestGuild));
     }
+
+    private void StageRoot(string? guildId, string? guildName)
+        => File.WriteAllText(
+            Path.Combine(m_root, DemoSettings),
+            JsonSerializer.Serialize(new { Discord = new { GuildId = guildId, GuildName = guildName, PickChannelId = General } }));
 
     private static Dictionary<string, object?> Channel(string id, int type, string? guildId)
         => new() { ["id"] = id, ["type"] = type, ["guild_id"] = guildId };
