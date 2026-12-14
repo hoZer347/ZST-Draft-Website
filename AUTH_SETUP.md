@@ -47,7 +47,7 @@ and on `ReminderDay`/`ReminderTime` (Saturday 09:00) if it is still unplayed, al
 `Discord:Notify:TimeZone` (America/Toronto). Draft turns (`PickDelivery: Channel`) are posted in
 the channel, pinging the coach, so the bot needs View Channel and Send Messages there. Match
 notices and reminders (`MatchDelivery: Dm`) only DM the coach, never a channel; a coach with
-closed DMs gets none. A DM needs the bot to share a server with them (invite it with the `bot`
+closed DMs gets none. Each links to `Discord:Notify:SiteUrl` on the tab it is about (`?tab=draft` for turns, `?tab=schedule` for matches). A DM needs the bot to share a server with them (invite it with the `bot`
 scope; no privileged intents). Either can be `Dm` or `Channel`. Supply
 `Discord:Notify:ChannelId` (draft turns) and `Discord:Notify:ReplaysChannelId` (official battle
 start announcements, the bot needs View Channel and Send Messages there) out of band like the bot token. `Discord:Notify:Enabled` is false in `appsettings.json` and is set
