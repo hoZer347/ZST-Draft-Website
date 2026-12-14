@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { navFromUrl, navUrl, sameNav, archiveFor } = require('../nav-logic.js');
+const { navFromUrl, navUrl, sameNav, archiveFor, teamToOpenAs } = require('../nav-logic.js');
 
 const ORIGIN = 'https://zst.loomhozer.ca';
 const at = (search, hash = '') => `${ORIGIN}/${search}${hash}`;
@@ -97,4 +97,26 @@ test('a malformed escape is matched as written instead of throwing', () => {
 test('no archives configured means no archive', () => {
   assert.equal(archiveFor('#ZST 4 Archive', undefined), null);
   assert.equal(archiveFor('#ZST 4 Archive', {}), null);
+});
+
+const COACH = '100000000000000001';
+
+test('signing in as a coach from a bare link opens their team', () => {
+  assert.equal(teamToOpenAs(at(`?as=${COACH}`)), COACH);
+  assert.equal(teamToOpenAs(at(`?as=${COACH}`, '#ZST 5')), COACH);
+});
+
+test('signing in as a coach from a link naming a tab stays on that tab', () => {
+  assert.equal(teamToOpenAs(at(`?as=${COACH}&tab=draft`)), null);
+  assert.equal(teamToOpenAs(at(`?as=${COACH}&tab=schedule`, '#ZST 5')), null);
+});
+
+test('signing in as a coach from a link naming a team leaves that team to the link', () => {
+  assert.equal(teamToOpenAs(at(`?as=${COACH}&team=c2`)), null);
+});
+
+test('a malformed tab counts as absent, and no coach opens no team', () => {
+  assert.equal(teamToOpenAs(at(`?as=${COACH}&tab=Draft!`)), COACH);
+  assert.equal(teamToOpenAs(at('?tab=draft')), null);
+  assert.equal(teamToOpenAs(at('')), null);
 });

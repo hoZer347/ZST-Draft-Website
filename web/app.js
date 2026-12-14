@@ -4613,6 +4613,7 @@ function watchArchiveFragment(shown) {
   // DraftBot's dashboard docks this page and opens it as a coach with ?as=<id>.
   // Only Development serves /dev/token, so elsewhere this just shows the error.
   const signInAs = new URL(location.href).searchParams.get('as');
+  const teamAsCoach = teamToOpenAs(location.href);
   let openAsTeam = false;
   if (signInAs) {
     const url = new URL(location.href);
@@ -4636,8 +4637,8 @@ function watchArchiveFragment(shown) {
 
   if (Auth.isLoggedIn()) {
     await signedIn();
-    if (openAsTeam) {
-      openTeam(signInAs);
+    if (openAsTeam && teamAsCoach) {
+      openTeam(teamAsCoach);
       recordNav({ replace: true });
     }
     return;

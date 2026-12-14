@@ -13,6 +13,7 @@
   'use strict';
 
   const PARAMS = { view: 'tab', team: 'team', series: 'series' };
+  const SIGN_IN_AS = 'as';
   const FIELDS = ['view', 'season', 'team', 'series'];
   const RETIRED_PARAMS = ['season'];
   const VIEW = /^[a-z]+$/;
@@ -45,6 +46,14 @@
     };
   }
 
+  // The coach a ?as=<id> link should open the team page of: only when the link
+  // names neither a tab nor a team, so a linked tab is not covered by the overlay.
+  function teamToOpenAs(href) {
+    const as = new URL(href).searchParams.get(SIGN_IN_AS);
+    const named = navFromUrl(href);
+    return as && named.view == null && named.team == null ? as : null;
+  }
+
   // The path, query and fragment for a view: other parameters are kept, empty
   // fields are left out, and so is the fragment when no season is named.
   function navUrl(nav, href) {
@@ -71,5 +80,5 @@
     return name ? { name, url: archives[name] } : null;
   }
 
-  return { navFromUrl, navUrl, sameNav, archiveFor };
+  return { navFromUrl, teamToOpenAs, navUrl, sameNav, archiveFor };
 });
