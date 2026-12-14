@@ -12,6 +12,10 @@ const MATCHES = '200000000000000002';
 const REAL_LEAGUE = '300000000000000001';
 const DM_CHANNEL = '400000000000000001';
 const DMS_CLOSED = 50007;
+const TEST_GUILD = '500000000000000001';
+const LIVE_GUILD = '500000000000000002';
+const GENERAL = '600000000000000001';
+const MESSAGE = '700000000000000001';
 
 function rules(overrides = {}) {
   return { UserId: USER, Channels: new Set([PICKS, MATCHES]), MaxSends: 3, Sent: 0, ...overrides };
@@ -48,6 +52,79 @@ test('the send cap refuses posts once reached', () => {
   const decision = decide({ Method: 'POST', Path: `channels/${PICKS}/messages`, Body: {} }, rules({ Sent: 3 }));
   assert.equal(decision.Action, 'refuse');
   assert.match(decision.Reason, /cap/);
+});
+
+function guildRules(overrides = {}) {
+  return rules({ GuildId: TEST_GUILD, GuildChannels: new Set([GENERAL]), ...overrides });
+}
+
+test('only the test guild can be read', () => {
+  for (const path of [`guilds/${TEST_GUILD}`, `guilds/${TEST_GUILD}/channels`, `guilds/${TEST_GUILD}/threads/active`]) {
+    assert.equal(decide({ Method: 'GET', Path: path, Body: null }, guildRules()).Action, 'forward');
+  }
+  for (const path of [`guilds/${LIVE_GUILD}`, `guilds/${LIVE_GUILD}/channels`, `guilds/${LIVE_GUILD}/threads/active`]) {
+    assert.equal(decide({ Method: 'GET', Path: path, Body: null }, guildRules()).Action, 'refuse');
+  }
+  assert.equal(decide({ Method: 'GET', Path: `guilds/${TEST_GUILD}`, Body: null }, rules()).Action, 'refuse');
+});
+
+test('the bot may ask who it is only when a test guild is set', () => {
+  assert.equal(decide({ Method: 'GET', Path: 'users/@me', Body: null }, guildRules()).Action, 'forward');
+  assert.equal(decide({ Method: 'GET', Path: 'users/@me', Body: null }, rules()).Action, 'refuse');
+});
+
+test('deletes and listings pass only in channels the test guild listing named', () => {
+  const allowed = [
+    { Method: 'GET', Path: `channels/${GENERAL}/messages` },
+    { Method: 'GET', Path: `channels/${GENERAL}/threads/archived/public` },
+    { Method: 'POST', Path: `channels/${GENERAL}/messages/bulk-delete` },
+    { Method: 'DELETE', Path: `channels/${GENERAL}/messages/${MESSAGE}` },
+  ];
+  for (const request of allowed) {
+    assert.equal(decide({ ...request, Body: null }, guildRules()).Action, 'forward', request.Path);
+    const elsewhere = { ...request, Path: request.Path.replace(GENERAL, REAL_LEAGUE) };
+    assert.equal(decide({ ...elsewhere, Body: null }, guildRules()).Action, 'refuse', elsewhere.Path);
+    assert.equal(decide({ ...request, Body: null }, guildRules({ GuildId: null })).Action, 'refuse', request.Path);
+  }
+});
+
+test('the clear never counts against the send cap and the cap never stops it', () => {
+  const capped = guildRules({ Sent: 3 });
+  const bulk = decide({ Method: 'POST', Path: `channels/${GENERAL}/messages/bulk-delete`, Body: {} }, capped);
+  assert.equal(bulk.Action, 'forward');
+  assert.equal(bulk.Counts, false);
+  assert.equal(decide({ Method: 'POST', Path: `channels/${PICKS}/messages`, Body: {} }, rules()).Counts, true);
+});
+
+test('a guild listing unlocks only the channels it says belong to the test guild', async () => {
+  const listing = [
+    { id: GENERAL, guild_id: TEST_GUILD },
+    { id: REAL_LEAGUE, guild_id: LIVE_GUILD },
+    { id: MATCHES },
+  ];
+  const fetchFn = async (url) => {
+    const body = url.endsWith('/channels') ? listing : {};
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json', 'x-ratelimit-remaining': '0', 'x-ratelimit-reset-after': '1.5' },
+    });
+  };
+  const relay = createRelay({ userId: USER, channels: [], guildId: TEST_GUILD, maxSends: 1, fetchFn });
+  const port = await freePort();
+  await relay.listen(port);
+  const base = `http://127.0.0.1:${port}/api/v10/`;
+  try {
+    assert.equal((await fetch(`${base}channels/${GENERAL}/messages/${MESSAGE}`, { method: 'DELETE' })).status, 403);
+    const listed = await fetch(`${base}guilds/${TEST_GUILD}/channels`);
+    assert.equal(listed.headers.get('x-ratelimit-remaining'), '0');
+    assert.equal(listed.headers.get('x-ratelimit-reset-after'), '1.5');
+    assert.deepEqual([...relay.rules.GuildChannels], [GENERAL]);
+    assert.equal((await fetch(`${base}channels/${GENERAL}/messages/${MESSAGE}`, { method: 'DELETE' })).status, 200);
+    assert.equal((await fetch(`${base}channels/${REAL_LEAGUE}/messages/${MESSAGE}`, { method: 'DELETE' })).status, 403);
+    assert.equal(relay.rules.Sent, 0);
+  } finally {
+    await relay.close();
+  }
 });
 
 function fakeDiscord() {

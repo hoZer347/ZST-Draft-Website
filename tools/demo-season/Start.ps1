@@ -159,12 +159,20 @@ function Read-BotToken {
     $null
 }
 
-function Get-PickChannel {
-    param($Config)
+function Get-DiscordSetting {
+    param($Config, [string]$Name)
     $discord = $Config.PSObject.Properties['Discord']
     if (-not $discord -or -not $discord.Value) { return $null }
-    $channel = $discord.Value.PSObject.Properties['PickChannelId']
-    if ($channel) { $channel.Value } else { $null }
+    $setting = $discord.Value.PSObject.Properties[$Name]
+    if ($setting) { $setting.Value } else { $null }
+}
+
+function Get-TestGuildEnvironment {
+    param($Config)
+    $guildId = Get-DiscordSetting $Config 'GuildId'
+    $guildName = Get-DiscordSetting $Config 'GuildName'
+    if (-not $guildId -or -not $guildName) { return @{} }
+    @{ Discord__TestGuild__Id = [string]$guildId; Discord__TestGuild__Name = [string]$guildName }
 }
 
 function Start-Hidden {
@@ -224,7 +232,7 @@ function Start-Stack {
 
     if (-not (Test-Http $ports.Dotnet)) {
         $token = Read-BotToken
-        $pickChannel = Get-PickChannel $Config
+        $pickChannel = Get-DiscordSetting $Config 'PickChannelId'
         $environment = @{
             ASPNETCORE_ENVIRONMENT = 'Development'
             ASPNETCORE_URLS = $dotnetUrl
@@ -243,6 +251,8 @@ function Start-Stack {
             $environment.Discord__Notify__Enabled = 'true'
             $environment.Discord__Notify__ChannelId = $pickChannel
             $environment.Discord__Notify__SiteUrl = "http://localhost:$($ports.Dotnet)/?as=$($Config.User.DiscordId)"
+            $testGuild = Get-TestGuildEnvironment $Config
+            foreach ($key in $testGuild.Keys) { $environment[$key] = $testGuild[$key] }
         } else {
             Write-Warning 'the demo sends no Discord messages: it needs Discord:BotToken in the user secrets and Discord.PickChannelId in demo-season.json'
             $environment.Discord__Notify__Enabled = 'false'

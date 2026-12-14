@@ -8,6 +8,8 @@ const { test } = require('node:test');
 const START_SCRIPT = path.join(__dirname, '..', 'Start.ps1');
 const ROOT = 'C:\\Data\\DraftLeague\\demo-season';
 const CHANNEL = '200000000000000002';
+const GUILD = '500000000000000001';
+const GUILD_NAME = 'Draft League Test';
 
 function runFunction(name, call, env, variables = []) {
   const script = [
@@ -30,9 +32,24 @@ function owns(commandLine, root) {
   return runFunction('Test-OwnedCommandLine', call, { COMMAND_LINE: commandLine, ROOT: root }) === 'yes';
 }
 
+function runWithSettings(call, config) {
+  const script = [
+    '$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:START_SCRIPT, [ref]$null, [ref]$null)',
+    `$setting = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-DiscordSetting' }, $true)`,
+    'Invoke-Expression $setting.Extent.Text',
+    call,
+  ].join('; ');
+  return runFunction('Get-TestGuildEnvironment', script, { CONFIG: JSON.stringify(config) });
+}
+
 function pickChannel(config) {
-  const call = '$channel = Get-PickChannel ($env:CONFIG | ConvertFrom-Json); if ($null -eq $channel) { "none" } else { $channel }';
-  return runFunction('Get-PickChannel', call, { CONFIG: JSON.stringify(config) });
+  const call = "$channel = Get-DiscordSetting ($env:CONFIG | ConvertFrom-Json) 'PickChannelId'; if ($null -eq $channel) { 'none' } else { $channel }";
+  return runFunction('Get-DiscordSetting', call, { CONFIG: JSON.stringify(config) });
+}
+
+function testGuildEnvironment(config) {
+  const call = '$found = Get-TestGuildEnvironment ($env:CONFIG | ConvertFrom-Json); ConvertTo-Json -Compress ([pscustomobject]$found)';
+  return JSON.parse(runWithSettings(call, config));
 }
 
 function taskPrefix(root) {
@@ -66,4 +83,17 @@ test('the pick channel comes from the Discord block', () => {
 test('a config with no pick channel has none instead of failing', () => {
   assert.equal(pickChannel({ Discord: {} }), 'none');
   assert.equal(pickChannel({ User: {} }), 'none');
+});
+
+test('the test guild id and name reach the server together', () => {
+  assert.deepEqual(testGuildEnvironment({ Discord: { GuildId: GUILD, GuildName: GUILD_NAME } }), {
+    Discord__TestGuild__Id: GUILD,
+    Discord__TestGuild__Name: GUILD_NAME,
+  });
+});
+
+test('a test guild without both its id and name is never passed, so the clear stays off', () => {
+  assert.deepEqual(testGuildEnvironment({ Discord: { GuildId: GUILD } }), {});
+  assert.deepEqual(testGuildEnvironment({ Discord: { GuildName: GUILD_NAME } }), {});
+  assert.deepEqual(testGuildEnvironment({ User: {} }), {});
 });
