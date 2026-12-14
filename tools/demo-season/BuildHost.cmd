@@ -16,6 +16,15 @@ call "%VcVars%" >nul || exit /b 1
 if not exist "%Snapshot%\Bin" mkdir "%Snapshot%\Bin" || exit /b 1
 pushd "%Snapshot%\Bin" || exit /b 1
 "%Nvcc%" -std=c++20 -O2 -arch=sm_89 -rdc=true -Xcompiler "/std:c++20 /EHsc /W3" -I "%Src%" -o "%Snapshot%\Bin\BuildHost.exe" "%~dp0BuildHost.cu"
+if errorlevel 1 goto :Failed
+"%Nvcc%" -std=c++20 -O2 -arch=sm_89 -rdc=true -Xcompiler "/std:c++20 /EHsc /W3" -o "%Snapshot%\Bin\Decide.exe" "%Src%\Sim\Host\Decide.cu"
+if errorlevel 1 goto :Failed
+"%Nvcc%" -std=c++20 -O2 -arch=sm_89 -rdc=true -Xcompiler "/std:c++20 /EHsc /W3" -o "%Snapshot%\Bin\DraftDecide.exe" "%Src%\Sim\Host\DraftDecide.cu"
+if errorlevel 1 goto :Failed
+popd
+exit /b 0
+
+:Failed
 set "Code=%ERRORLEVEL%"
 popd
 exit /b %Code%

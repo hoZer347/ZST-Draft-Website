@@ -4,12 +4,12 @@
 // <data root>\draftbot\<iteration>\ (see lib/paths.js). Read-only on DraftBot: only the
 // named files are copied, training keeps rewriting them, so the copy is repeated until
 // the checkpoint iteration, population.json and every source file's size and time are the
-// same before and after it. BuildHost is compiled against the copied sources by
-// BuildHost.cmd, run from a shell so the RAM gate sees the CUDA compile: when the copy has no
-// current BuildHost.exe this stops and names the command, and a second run carries on. Then
-// every chosen battler is joined to BattlerFull.bin and the result is proved: each head loads,
-// each Decide.exe starts on its joined net, each builder answers a build, and the copied JS
-// modules load.
+// same before and after it. BuildHost, Decide and DraftDecide are compiled from the copied
+// sources by BuildHost.cmd, run from a shell so the RAM gate sees the CUDA compile: when the
+// copy lacks any current host exe this stops and names the command, and a second run carries
+// on. Then every chosen battler is joined to BattlerFull.bin and the result is proved: each
+// head loads, each Decide.exe starts on its joined net, each builder answers a build, and
+// the copied JS modules load.
 //
 //   node tools/demo-season/snapshot.js [--force] [--no-current]
 
@@ -26,7 +26,8 @@ const SMOKE_TIMEOUT_MS = 300000;
 const PARTIAL_SUFFIX = '.partial';
 const COMPILE_NEEDED_EXIT = 2;
 const OBSERVED_FILE = 'observed.json';
-const SOURCE_EXTENSIONS = new Set(['.h', '.cuh', '.inc', '.cmd']);
+const SOURCE_EXTENSIONS = new Set(['.h', '.cuh', '.inc', '.cmd', '.cu']);
+const BUILD_INPUTS = ['BuildHost.cu', 'BuildHost.cmd'];
 const SOURCE_SKIPPED = new Set(['Bin', 'Leagues', 'Weights', 'Tests', 'Anchors', 'node_modules']);
 const JS_EXTENSIONS = new Set(['.js', '.json']);
 const SIM_FORMAT_KEY = 'Format';
@@ -168,18 +169,15 @@ function CopyCode(draftBot, staging) {
     path.join(staging, 'js', 'Config.json'),
     `${JSON.stringify({ [SIM_FORMAT_KEY]: config[SIM_FORMAT_KEY] }, null, 2)}\n`,
   );
-  for (const exe of ['Decide.exe', 'DraftDecide.exe']) {
-    CopyFile(path.join(draftBot, 'Sim', 'Bin', exe), path.join(staging, 'Bin', exe));
-  }
 }
 
 function NeedsCompile(layout) {
-  if (!fs.existsSync(layout.BuildHostExe)) {
+  const exes = [layout.BuildHostExe, layout.DecideExe, layout.DraftDecideExe];
+  if (!exes.every(exe => fs.existsSync(exe))) {
     return true;
   }
-  const exeTime = fs.statSync(layout.BuildHostExe).mtimeMs;
-  return fs.statSync(path.join(__dirname, 'BuildHost.cu')).mtimeMs > exeTime
-    || fs.statSync(path.join(__dirname, 'BuildHost.cmd')).mtimeMs > exeTime;
+  const exeTime = Math.min(...exes.map(exe => fs.statSync(exe).mtimeMs));
+  return BUILD_INPUTS.some(file => fs.statSync(path.join(__dirname, file)).mtimeMs > exeTime);
 }
 
 function JoinBattlers(layout, trainers) {
@@ -363,7 +361,7 @@ async function Finish(layout, observed) {
   const trainers = observed.Chosen.All;
   if (NeedsCompile(layout)) {
     const script = path.join(__dirname, 'BuildHost.cmd');
-    throw new CompileNeeded(`BuildHost.exe is missing or older than its source: run "${script}" "${layout.Dir}", then run this again`);
+    throw new CompileNeeded(`BuildHost.exe, Decide.exe or DraftDecide.exe is missing or older than its source: run "${script}" "${layout.Dir}", then run this again`);
   }
   JoinBattlers(layout, trainers);
   await VerifyDecide(layout, trainers);
@@ -393,4 +391,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { ChooseTrainers, LeagueFileList, NewestUnfinished, SameObservation, WalkFiles };
+module.exports = { ChooseTrainers, CopyCode, LeagueFileList, NeedsCompile, NewestUnfinished, SameObservation, WalkFiles };
