@@ -56,6 +56,10 @@ instances and tests share. Only the live `DraftLeagueLive` process may reach rea
 other process (tests, demos, verify instances) sends nothing unless `Discord:ApiBase` points at a
 local stub.
 
+A Development run against a local stub that sets `Discord:TestGuild:Id` and `Discord:TestGuild:Name`
+deletes the bot's own messages in every channel of that guild once at start, after Discord
+confirms the guild has exactly that id and name. The live process never runs it.
+
 ## The two keys, and their blast radius
 
 - **`Discord:ClientSecret`**: lets anyone exchange codes as your app.

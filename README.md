@@ -108,9 +108,12 @@ powershell -File tools/demo-season/Start.ps1 -Stop          # stop this data roo
 ```
 
 `demo-season.json` in the data root names the user (`User.DiscordId`, `User.Name`) and the
-Discord test server channels (`Discord.PickChannelId`, `Discord.MatchChannelId`). The user drafts and plays one regular
+Discord test server (`Discord.GuildId`, `Discord.GuildName`, `Discord.PickChannelId`,
+`Discord.MatchChannelId`). The user drafts and plays one regular
 match and their first playoff series; the bots draft after a random 60 to 120 s and play the
 rest. Discord calls go through a loopback relay that only reaches those channels and the user.
+With `GuildId` and `GuildName` set, each start first deletes the bot's own messages in the test
+server (see AUTH_SETUP.md); the relay lets those deletes reach only that guild's channels.
 
 ### Dev-only endpoints
 
