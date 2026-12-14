@@ -5,9 +5,11 @@ Stages and starts the demo season stack, then runs the season (tools/demo-season
 .DESCRIPTION
 Everything lives under the data root (env DRAFTLEAGUE_DEMO_ROOT, default %LOCALAPPDATA%\DraftLeague\demo-season):
 the staged site copy, the demo database, state.json (ports, report secret) and the logs. It never touches the
-live ports or the live site. Safe to run again: healthy processes are skipped, files are re-staged only with -Restage.
+live ports or the live site. Safe to run again: healthy processes are skipped. Every start refreshes the staged code
+from the repo (web always; battle-server when neither Node server is running; the .NET server when it is not
+running), keeping the client, node_modules and runtime state; only -Restage stages everything from scratch.
 
-  -Restage      stop the stack, rebuild and copy the site again
+  -Restage      stop the stack, rebuild and copy the whole site again, client and node_modules included
   -Stop         stop only this data root's processes and detached tasks
   -Detach       run this script as a throwaway scheduled task so it outlives the calling shell
   -NoSeason     start the stack, wait for health, but do not run the season driver
@@ -47,6 +49,8 @@ $RootKeyLength = 8
 $ForwardedVariables = @('DRAFTLEAGUE_DEMO_ROOT', 'DRAFTBOT_DIR', 'DEMO_BATTLE_SERVER_SOURCE')
 $OwnedProcessNames = @('node.exe', 'DraftLeague.Web.exe', 'dotnet.exe', 'Decide.exe', 'DraftDecide.exe', 'BuildHost.exe')
 $ProfileSyncMinutes = 60000
+$KeptBattleServerPaths = @('node_modules', 'client', 'logs', 'data')
+$KeptBattleServerFiles = @('.report-secret')
 
 function Invoke-Native {
     param([string]$File, [string[]]$Arguments, [string]$WorkingDirectory = $PWD.Path)
@@ -122,10 +126,11 @@ function Resolve-BattleServerSource {
 }
 
 function Copy-Tree {
-    param([string]$From, [string]$To, [string[]]$Exclude = @())
+    param([string]$From, [string]$To, [string[]]$Exclude = @(), [string[]]$ExcludeFiles = @())
     $threads = [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount * $CpuFraction))
     $arguments = @($From, $To, '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', "/MT:$threads")
     if ($Exclude.Count -gt 0) { $arguments += @('/XD') + $Exclude }
+    if ($ExcludeFiles.Count -gt 0) { $arguments += @('/XF') + $ExcludeFiles }
     & robocopy @arguments | Out-Null
     if ($LASTEXITCODE -ge $RobocopyFailure) { throw "robocopy $From -> $To failed with exit code $LASTEXITCODE" }
     $global:LASTEXITCODE = 0
@@ -136,14 +141,27 @@ function Install-Site {
     Write-Host "staging the site into $SiteDir (client from $source)"
     if (Test-Path $SiteDir) { Remove-Item $SiteDir -Recurse -Force }
     New-Item -ItemType Directory -Path $SiteDir | Out-Null
-    Invoke-Native 'dotnet' @('build', (Join-Path $RepoRoot 'server\DraftLeague.Web.csproj'), '-c', 'Debug', '--nologo', '-o', (Join-Path $SiteDir 'server'))
-    Copy-Tree (Join-Path $RepoRoot 'web') (Join-Path $SiteDir 'web')
+    Build-Server
+    Update-Web
     $target = Join-Path $SiteDir 'battle-server'
     Copy-Tree (Join-Path $RepoRoot 'battle-server') $target @('node_modules', 'client')
     Copy-Tree (Join-Path $source 'client') (Join-Path $target 'client')
     $modules = Join-Path $source 'node_modules'
     if (Test-Path $modules) { Copy-Tree $modules (Join-Path $target 'node_modules') } else { Invoke-Native 'npm' @('ci', '--no-audit', '--no-fund') $target }
     Set-Content -Path $StagedMarker -Value (Get-Date -Format o)
+}
+
+function Build-Server {
+    Invoke-Native 'dotnet' @('build', (Join-Path $RepoRoot 'server\DraftLeague.Web.csproj'), '-c', 'Debug', '--nologo', '-o', (Join-Path $SiteDir 'server'))
+}
+
+function Update-Web {
+    Copy-Tree (Join-Path $RepoRoot 'web') (Join-Path $SiteDir 'web')
+}
+
+function Update-BattleServer {
+    $target = Join-Path $SiteDir 'battle-server'
+    Copy-Tree (Join-Path $RepoRoot 'battle-server') $target @($KeptBattleServerPaths | ForEach-Object { Join-Path $target $_ }) @($KeptBattleServerFiles | ForEach-Object { Join-Path $target $_ })
 }
 
 function Read-BotToken {
@@ -221,6 +239,12 @@ function Start-Stack {
     $clientUrl = "http://${LoopbackHost}:$($ports.Client)"
     $relayBase = "http://${LoopbackHost}:$($ports.Relay)/api/v10/"
     $engine = Join-Path $SiteDir 'battle-server\client\caches\pokemon-showdown'
+    Update-Web
+    if ((Test-Port $ports.Showdown) -or (Test-Port $ports.Client)) {
+        Write-Host 'battle-server code left as staged: a Node server is running (-Stop first to refresh it)'
+    } else {
+        Update-BattleServer
+    }
     $battleServer = Join-Path $SiteDir 'battle-server'
     Set-Content -Path (Join-Path $battleServer '.report-secret') -Value $Chosen.ReportSecret -NoNewline
     $node = (Get-Command node).Source
@@ -231,6 +255,7 @@ function Start-Stack {
     Wait-Healthy 'relay' { Test-Port $ports.Relay }
 
     if (-not (Test-Http $ports.Dotnet)) {
+        Build-Server
         $token = Read-BotToken
         $pickChannel = Get-DiscordSetting $Config 'PickChannelId'
         $environment = @{
