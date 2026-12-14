@@ -2,6 +2,7 @@ using DraftLeague.Web.Data;
 using DraftLeague.Web.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
+using System.Web;
 
 namespace DraftLeague.Web.Services;
 
@@ -15,6 +16,9 @@ public static class DiscordReminderPlanner
     private const string PickUpContent = "Your pick is up!";
     private const int OneHour = 1;
     private const string MarkdownSpecials = "\\*_~`|>";
+    private const string TabParameter = "tab";
+    private const string DraftTab = "draft";
+    private const string ScheduleTab = "schedule";
 
     public static async Task<List<Planned>> PlanAsync(
         AppDbContext db,
@@ -71,9 +75,17 @@ public static class DiscordReminderPlanner
         return hours == OneHour ? $"{hours} hour" : $"{hours} hours";
     }
 
-    /// <summary>A masked link showing the site's host; the angle brackets stop Discord
-    /// adding a preview card under every reminder.</summary>
-    public static string SiteLink(string url) => $"[{new Uri(url).Host}](<{url}>)";
+    /// <summary>A masked link showing the site's host, opening <paramref name="tab"/>; the
+    /// angle brackets stop Discord adding a preview card under every reminder. Any query
+    /// and fragment already in <paramref name="url"/> are kept.</summary>
+    public static string SiteLink(string url, string tab)
+    {
+        var target = new UriBuilder(url);
+        var query = HttpUtility.ParseQueryString(target.Query);
+        query[TabParameter] = tab;
+        target.Query = query.ToString();
+        return $"[{target.Host}](<{target.Uri.AbsoluteUri}>)";
+    }
 
     private static void PlanDraft(
         DiscordNotifyOptions options,
@@ -93,7 +105,7 @@ public static class DiscordReminderPlanner
                 league.Id,
                 team.CoachId,
                 DiscordReminderKind.PickUp,
-                $"{PickUpContent}\n{SiteLink(options.SiteUrl)}"));
+                $"{PickUpContent}\n{SiteLink(options.SiteUrl, DraftTab)}"));
         }
     }
 
@@ -182,7 +194,7 @@ public static class DiscordReminderPlanner
             var label = Label(match, rounds);
 
             var unix = due.ToUnixTimeSeconds();
-            var link = SiteLink(options.SiteUrl);
+            var link = SiteLink(options.SiteUrl, ScheduleTab);
             var saturday = now >= ReminderAt(due, options);
             foreach (var (team, opponent) in new[] { (home, away), (away, home) })
             {

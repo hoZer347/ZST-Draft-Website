@@ -13,7 +13,10 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
 {
     private const string LeagueName = "ZST Test";
     private const string SiteUrl = "https://zst.loomhozer.ca/";
-    private const string SiteLink = "[zst.loomhozer.ca](<https://zst.loomhozer.ca/>)";
+    private const string DraftLink = "[zst.loomhozer.ca](<https://zst.loomhozer.ca/?tab=draft>)";
+    private const string ScheduleLink = "[zst.loomhozer.ca](<https://zst.loomhozer.ca/?tab=schedule>)";
+    private const string DemoSiteUrl = "http://localhost:5230/?as=" + CoachA;
+    private const string SeasonFragment = "#ZST%205";
     private const string CoachA = "100000000000000001";
     private const string CoachB = "100000000000000002";
     private const string CoachC = "100000000000000003";
@@ -48,7 +51,7 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
         var picks = planned.Where(p => p.Kind == DiscordReminderKind.PickUp).OrderBy(p => p.Key).ToList();
         Assert.Equal([CoachA, CoachB], picks.Select(p => p.UserId));
         Assert.Equal($"pick:{draftId}:0:{Now.ToUnixTimeSeconds()}", picks[0].Key);
-        Assert.All(picks, p => Assert.Equal($"Your pick is up!\n{SiteLink}", p.Content));
+        Assert.All(picks, p => Assert.Equal($"Your pick is up!\n{DraftLink}", p.Content));
         Assert.All(picks, p => Assert.Equal(leagueId, p.LeagueId));
         Assert.Equal(2, planned.Count);
     }
@@ -113,7 +116,7 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
         Assert.Equal($"match:{matchId}:{teams[0]}", notices[0].Key);
         var due = SundayDue.ToUnixTimeSeconds();
         Assert.Equal(
-            $"Week {Week} of {LeagueName}: your match against Coach B is due <t:{due}:F> (<t:{due}:R>).\n{SiteLink}",
+            $"Week {Week} of {LeagueName}: your match against Coach B is due <t:{due}:F> (<t:{due}:R>).\n{ScheduleLink}",
             notices[0].Content);
         Assert.Contains("against Coach A", notices[1].Content);
         Assert.DoesNotContain(planned, p => p.Kind == DiscordReminderKind.MatchSaturday);
@@ -169,7 +172,7 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
         Assert.Equal([CoachA, CoachB], reminders.Select(p => p.UserId));
         Assert.Equal($"saturday:{matchId}:{teams[0]}", reminders[0].Key);
         Assert.Equal(
-            $"Reminder: your Week {Week} match against Coach B in {LeagueName} hasn't been played yet. Due in 34 hours.\n{SiteLink}",
+            $"Reminder: your Week {Week} match against Coach B in {LeagueName} hasn't been played yet. Due in 34 hours.\n{ScheduleLink}",
             reminders[0].Content);
     }
 
@@ -184,9 +187,28 @@ public sealed class DiscordReminderPlannerTests : IAsyncLifetime
     }
 
     [Fact]
-    public void TheSiteIsAMaskedLinkWithoutAPreview()
+    public void TheSiteIsAMaskedLinkWithoutAPreviewToTheTabItNames()
     {
-        Assert.Equal(SiteLink, DiscordReminderPlanner.SiteLink(SiteUrl));
+        Assert.Equal(DraftLink, DiscordReminderPlanner.SiteLink(SiteUrl, "draft"));
+    }
+
+    [Fact]
+    public async Task APickNoticeOnTheDemoSiteOpensTheDraftTabAsTheCoach()
+    {
+        var (leagueId, teams) = await SeedLeagueAsync();
+        await SeedDraftAsync(leagueId, teams, done: 0, active: [0], Now.AddSeconds(PickSeconds));
+
+        var pick = Assert.Single(await PlanAsync(new DiscordNotifyOptions { SiteUrl = DemoSiteUrl }));
+
+        Assert.Equal($"Your pick is up!\n[localhost](<{DemoSiteUrl}&tab=draft>)", pick.Content);
+    }
+
+    [Fact]
+    public void ASiteLinkKeepsTheSeasonItNames()
+    {
+        Assert.Equal(
+            $"[zst.loomhozer.ca](<{SiteUrl}?tab=draft{SeasonFragment}>)",
+            DiscordReminderPlanner.SiteLink(SiteUrl + SeasonFragment, "draft"));
     }
 
     [Fact]
