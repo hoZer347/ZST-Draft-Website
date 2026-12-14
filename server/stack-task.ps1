@@ -16,6 +16,16 @@ function Get-StackTaskName {
     return $StackSessionTaskName
 }
 
+function Repair-StackBootTask {
+    $task = Get-ScheduledTask -TaskName $StackBootTaskName -ErrorAction SilentlyContinue
+    if (-not $task) { return 'missing' }
+    if ($task.State -eq 'Disabled') {
+        Enable-ScheduledTask -TaskName $StackBootTaskName | Out-Null
+        return 'enabled'
+    }
+    return 'ok'
+}
+
 function Register-StackSessionTask {
     $me = [Security.Principal.WindowsIdentity]::GetCurrent()
     $action = New-ScheduledTaskAction -Execute 'conhost.exe' `

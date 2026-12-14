@@ -64,6 +64,11 @@ $misses = @{}
 . (Join-Path $root 'port-check.ps1')
 . (Join-Path $root 'live-code.ps1')
 . (Join-Path $root 'archive-site.ps1')
+. (Join-Path $root 'stack-task.ps1')
+
+$bootTaskCheckSeconds = 60
+$bootTaskCheckedAt = $null
+$bootTaskOutcome = 'ok'
 
 function Start-Stamped([string]$name, [scriptblock]$launch) {
     $hash = ''
@@ -195,6 +200,20 @@ while ($true) {
         }
     } catch {
         Log "ERR: $($_.Exception.Message)"
+    }
+    if (-not $bootTaskCheckedAt -or ((Get-Date) - $bootTaskCheckedAt).TotalSeconds -ge $bootTaskCheckSeconds) {
+        $bootTaskCheckedAt = Get-Date
+        try {
+            $repair = Repair-StackBootTask
+            if ($repair -eq 'enabled') { Log "re-enabled boot task $StackBootTaskName" }
+            $outcome = $repair
+        } catch {
+            $outcome = "failed: $($_.Exception.Message)"
+        }
+        if ($outcome -ne $bootTaskOutcome -and ($outcome -eq 'missing' -or $outcome.StartsWith('failed'))) {
+            Log "WARN: boot task ${StackBootTaskName}: $outcome"
+        }
+        $bootTaskOutcome = $outcome
     }
     Start-Sleep -Seconds 5
 }

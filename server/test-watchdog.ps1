@@ -10,7 +10,7 @@ $liveSweepLoops = 50
 $fakeProcessId = 999999
 $stubbed = @(
     'taskkill', 'taskkill.exe', 'Stop-Process', 'Get-WmiObject', 'Get-CimInstance', 'Get-Process',
-    'Get-ScheduledTask', 'Start-ScheduledTask', 'Register-ScheduledTask', 'New-ScheduledTaskAction',
+    'Get-ScheduledTask', 'Start-ScheduledTask', 'Enable-ScheduledTask', 'Register-ScheduledTask', 'New-ScheduledTaskAction',
     'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Start-Sleep', 'Get-NetTCPConnection', 'netstat', 'node'
 )
 
@@ -81,7 +81,7 @@ function Test-DefinesProbe([string]$path) {
 
 # Loaded first, so a script's first scheduled-task call can't autoload the module over the stubs.
 Import-Module ScheduledTasks
-$global:stub = @{ Killed = @(); ExitCode = 0; TaskNames = @(); Registered = @(); TaskMissing = $false }
+$global:stub = @{ Killed = @(); ExitCode = 0; TaskNames = @(); Registered = @(); Enabled = @(); TaskMissing = $false; TaskState = 'Ready'; EnableFails = $false }
 
 function global:taskkill { $global:stub.Killed += ,$args[-1]; $global:LASTEXITCODE = $global:stub.ExitCode }
 function global:taskkill.exe { taskkill @args }
@@ -99,7 +99,14 @@ function global:Get-Process {
 }
 function global:Get-ScheduledTask {
     param($TaskName, $ErrorAction)
-    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ State = 'Ready' } }
+    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ State = $global:stub.TaskState } }
+}
+function global:Enable-ScheduledTask {
+    param($TaskName)
+    if ($global:stub.EnableFails) { throw 'Access is denied.' }
+    $global:stub.Enabled += ,$TaskName
+    $global:stub.TaskState = 'Ready'
+    [pscustomobject]@{ State = 'Ready' }
 }
 function global:Start-ScheduledTask { param($TaskName) $global:stub.TaskNames += ,$TaskName; & $global:stub.StartTask }
 function global:Register-ScheduledTask {
@@ -132,6 +139,57 @@ try {
     Assert-That ((Get-CodeText (Join-Path $root 'keep-server-up.ps1')) -notmatch 'taskkill|Stop-Process|Kill') 'the watchdog has no way to stop a process'
     foreach ($name in 'keep-server-up.ps1', 'restart-node.ps1') {
         Assert-That (Test-SourcesPortCheck (Join-Path $root $name)) "$name sources port-check.ps1"
+    }
+
+    #endregion
+
+    #region The boot task is kept enabled
+
+    . (Join-Path $root 'stack-task.ps1')
+    function Reset-BootTask([string]$state) {
+        $global:stub.TaskMissing = $false
+        $global:stub.TaskState = $state
+        $global:stub.EnableFails = $false
+        $global:stub.Enabled = @()
+    }
+
+    Reset-BootTask 'Disabled'
+    Assert-That ((Repair-StackBootTask) -eq 'enabled') 'a disabled boot task is reported as re-enabled'
+    Assert-That (($global:stub.Enabled -join ',') -eq 'DraftLeagueBoot') 'a disabled boot task is re-enabled'
+    Assert-That ((Repair-StackBootTask) -eq 'ok') 'a re-enabled boot task is left alone after'
+
+    Reset-BootTask 'Ready'
+    Assert-That ((Repair-StackBootTask) -eq 'ok') 'an enabled boot task is ok'
+    Assert-That ($global:stub.Enabled.Count -eq 0) 'an enabled boot task is not touched'
+
+    Reset-BootTask 'Running'
+    Assert-That ((Repair-StackBootTask) -eq 'ok') 'a running boot task is ok'
+    Assert-That ($global:stub.Enabled.Count -eq 0) 'a running boot task is not touched'
+
+    Reset-BootTask 'Ready'
+    $global:stub.TaskMissing = $true
+    Assert-That ((Repair-StackBootTask) -eq 'missing') 'a missing boot task is reported, not registered'
+    Assert-That ($global:stub.Registered.Count -eq 0) 'a missing boot task is not registered unelevated'
+
+    Reset-BootTask 'Disabled'
+    $global:stub.EnableFails = $true
+    Assert-Throws { Repair-StackBootTask } '*denied*' 'a boot task that will not enable is an error'
+    Reset-BootTask 'Ready'
+
+    $loop = (Get-ScriptAst (Join-Path $root 'keep-server-up.ps1')).FindAll({
+        param($node)
+        $node -is [System.Management.Automation.Language.WhileStatementAst]
+    }, $true)[0]
+    $repairs = @($loop.FindAll({
+        param($node)
+        $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Repair-StackBootTask'
+    }, $true))
+    Assert-That ($repairs.Count -gt 0) 'the watchdog loop checks the boot task'
+    $loopTry = $loop.Body.Statements[0]
+    foreach ($repair in $repairs) {
+        $guard = $repair.Parent
+        while ($guard -and $guard -isnot [System.Management.Automation.Language.TryStatementAst]) { $guard = $guard.Parent }
+        Assert-That ($guard -and $guard -ne $loopTry -and $guard.CatchClauses.Count -gt 0) 'the boot task check has a catch of its own, so it never costs the loop its pass'
     }
 
     #endregion
