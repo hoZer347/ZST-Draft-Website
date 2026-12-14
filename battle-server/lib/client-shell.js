@@ -41,12 +41,18 @@
 //    redirects to. Our patched megas and icon sheet live on disk, so they still win.
 //    originRelativeAssets also makes those `https://` + routes.client expressions
 //    `location.origin`, so on localhost they keep the port and scheme.
+//  - storage.js's `Storage.origin`, which initPrefs compares with the page's protocol
+//    and hostname to decide the page is same-origin. storageOriginFollowsProtocol makes
+//    its scheme `location.protocol`, so plain http on loopback is same-origin instead of
+//    waiting on an https crossdomain.php iframe that never loads (no teams, and the
+//    insecure-teambuilding warning).
 
 const SERVE_LOCALLY = /\.(js|css)$/;
 const SHOWDOWN_CDN = process.env.SHOWDOWN_CDN || 'https://play.pokemonshowdown.com/';
 const BATTLEDATA_TAG = /<script[^>]*\bsrc=(["'])(?:\/\/play\.pokemonshowdown\.com)?\/js\/battledata\.js\?[^"']*\1[^>]*><\/script>/i;
 const CDN_FALLBACK_PATH = /^\/(?:sprites\/|audio\/|data\/sets\/)/;
 const CLIENT_ORIGIN_EXPRESSION = /https:\/\/(["'])\s*\+\s*Config\.routes\.client\s*\+/g;
+const STORAGE_ORIGIN_ASSIGNMENT = /Storage\.origin\s*=\s*(["'])https:\/\/\1\s*\+\s*Config\.routes\.client\s*;/g;
 const FX_PATH = '/fx/';
 const CDN_REDIRECT_CACHE = 'public, max-age=86400';
 
@@ -105,9 +111,25 @@ function originRelativeAssets(js) {
   return { text, count };
 }
 
+/**
+ * @param {string} js  js/oldclient/storage.js source
+ * @returns {{ text: string, count: number }} the source with
+ *   `Storage.origin = 'https://' + Config.routes.client` made
+ *   `location.protocol + '//' + Config.routes.client`, and how many there were
+ */
+function storageOriginFollowsProtocol(js) {
+  let count = 0;
+  const text = String(js).replace(STORAGE_ORIGIN_ASSIGNMENT, () => {
+    count++;
+    return "Storage.origin = location.protocol + '//' + Config.routes.client;";
+  });
+  return { text, count };
+}
+
 module.exports = {
   rewriteCdnAssets,
   originRelativeAssets,
+  storageOriginFollowsProtocol,
   injectDexPrefixes,
   cdnFallbackUrl,
   SHOWDOWN_CDN,

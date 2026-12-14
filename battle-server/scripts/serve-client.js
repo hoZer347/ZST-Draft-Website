@@ -27,6 +27,7 @@ const zlib = require('zlib');
 const {
   rewriteCdnAssets,
   originRelativeAssets,
+  storageOriginFollowsProtocol,
   injectDexPrefixes,
   cdnFallbackUrl,
   SHOWDOWN_CDN,
@@ -40,6 +41,7 @@ const { moveAliasesFrom, expandBans, leagueBansScript } = require('../lib/client
 
 const ROOT = path.join(__dirname, '..', 'client', 'play.pokemonshowdown.com');
 const MAINMENU_FILE = path.join(ROOT, 'js', 'oldclient', 'client-mainmenu.js');
+const STORAGE_FILE = path.join(ROOT, 'js', 'oldclient', 'storage.js');
 const ORIGIN_ASSET_FILES = new Set([
   path.join(ROOT, 'js', 'battle-animations-moves.js'),
   path.join(ROOT, 'js', 'battle-sound.js'),
@@ -626,6 +628,13 @@ function load(file) {
     const { text, missing } = patchMainMenu(raw.toString('utf8'));
     if (missing.length)
       console.error(`[serve-client] client-mainmenu.js changed upstream: could not patch ${missing.join(', ')}; serving it unpatched, so format dropdowns start on Random Battle.`);
+    else
+      raw = Buffer.from(text, 'utf8');
+  }
+  if (file === STORAGE_FILE) {
+    const { text, count } = storageOriginFollowsProtocol(raw.toString('utf8'));
+    if (count === 0)
+      console.error('[serve-client] js/oldclient/storage.js changed upstream: no Storage.origin = "https://" + Config.routes.client left to follow the page protocol; serving it unpatched, so over plain http on localhost the team list never loads and the insecure-teambuilding warning shows.');
     else
       raw = Buffer.from(text, 'utf8');
   }
