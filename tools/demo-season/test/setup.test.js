@@ -25,9 +25,9 @@ test('concurrency stays at about 80% of the cores, two per battle, at least one'
   assert.equal(defaultConcurrency(1), 1);
 });
 
-test('bot delays default to 60 to 120 seconds and the file then env override them', () => {
-  assert.equal(DEFAULTS.BotDelayMinSeconds, 60);
-  assert.equal(DEFAULTS.BotDelayMaxSeconds, 120);
+test('bot delays default to 1 to 2 seconds and the file then env override them', () => {
+  assert.equal(DEFAULTS.BotDelayMinSeconds, 1);
+  assert.equal(DEFAULTS.BotDelayMaxSeconds, 2);
   const root = tempRoot({ BotDelayMinSeconds: 5, BotDelayMaxSeconds: 10 });
   assert.equal(loadConfig({ dataRoot: root, env: {}, cores: 16 }).BotDelayMaxSeconds, 10);
   const fromEnv = loadConfig({ dataRoot: root, env: { DEMO_BOT_DELAY_MIN_SECONDS: '1', DEMO_BOT_DELAY_MAX_SECONDS: '2' }, cores: 16 });

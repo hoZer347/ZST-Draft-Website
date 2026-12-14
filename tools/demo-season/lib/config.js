@@ -18,8 +18,8 @@ const DEFAULT_PORTS = Object.freeze({ Dotnet: 5230, Showdown: 8830, Client: 8831
 const DEFAULT_MAX_SENDS = 40;
 
 const DEFAULTS = Object.freeze({
-  BotDelayMinSeconds: 60,
-  BotDelayMaxSeconds: 120,
+  BotDelayMinSeconds: 1,
+  BotDelayMaxSeconds: 2,
   CoachCount: 8,
   Weeks: 7,
   PickTimerSeconds: 86400,
