@@ -69,6 +69,7 @@ $misses = @{}
 $bootTaskCheckSeconds = 60
 $bootTaskCheckedAt = $null
 $bootTaskOutcome = 'ok'
+$bootLogonWarnedOn = $null
 
 function Start-Stamped([string]$name, [scriptblock]$launch) {
     $hash = ''
@@ -212,6 +213,19 @@ while ($true) {
         }
         if ($outcome -ne $bootTaskOutcome -and ($outcome -eq 'missing' -or $outcome.StartsWith('failed'))) {
             Log "WARN: boot task ${StackBootTaskName}: $outcome"
+        }
+        if ($outcome -ne $bootTaskOutcome -and $outcome -eq 'unsafe') {
+            Log "WARN: boot task ${StackBootTaskName} does not log on with a stored password, so it was left disabled; re-run server/install-boot-task.ps1"
+        }
+        if ($outcome -eq 'ok' -and $bootLogonWarnedOn -ne (Get-Date).Date) {
+            try {
+                if (Test-StackBootLogonFailed) {
+                    $bootLogonWarnedOn = (Get-Date).Date
+                    Log "WARN: boot task ${StackBootTaskName} last failed to log on (password changed?); re-run server/install-boot-task.ps1"
+                }
+            } catch {
+                Log "WARN: could not read boot task ${StackBootTaskName} last result: $($_.Exception.Message)"
+            }
         }
         $bootTaskOutcome = $outcome
     }

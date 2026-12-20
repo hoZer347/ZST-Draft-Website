@@ -10,7 +10,7 @@ $liveSweepLoops = 50
 $fakeProcessId = 999999
 $stubbed = @(
     'taskkill', 'taskkill.exe', 'Stop-Process', 'Get-WmiObject', 'Get-CimInstance', 'Get-Process',
-    'Get-ScheduledTask', 'Start-ScheduledTask', 'Enable-ScheduledTask', 'Register-ScheduledTask', 'New-ScheduledTaskAction',
+    'Get-ScheduledTask', 'Start-ScheduledTask', 'Enable-ScheduledTask', 'Disable-ScheduledTask', 'Get-ScheduledTaskInfo', 'Register-ScheduledTask', 'New-ScheduledTaskAction',
     'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Start-Sleep', 'Get-NetTCPConnection', 'netstat', 'node'
 )
 
@@ -81,7 +81,9 @@ function Test-DefinesProbe([string]$path) {
 
 # Loaded first, so a script's first scheduled-task call can't autoload the module over the stubs.
 Import-Module ScheduledTasks
-$global:stub = @{ Killed = @(); ExitCode = 0; TaskNames = @(); Registered = @(); Enabled = @(); TaskMissing = $false; TaskState = 'Ready'; EnableFails = $false }
+$ownerName = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$passwordPrincipal = [pscustomobject]@{ UserId = $ownerName; LogonType = 'Password' }
+$global:stub = @{ Killed = @(); ExitCode = 0; TaskNames = @(); Registered = @(); Enabled = @(); Disabled = @(); TaskMissing = $false; TaskState = 'Ready'; TaskPrincipal = $passwordPrincipal; TaskLastResult = [uint32]0; EnableFails = $false }
 
 function global:taskkill { $global:stub.Killed += ,$args[-1]; $global:LASTEXITCODE = $global:stub.ExitCode }
 function global:taskkill.exe { taskkill @args }
@@ -99,7 +101,17 @@ function global:Get-Process {
 }
 function global:Get-ScheduledTask {
     param($TaskName, $ErrorAction)
-    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ State = $global:stub.TaskState } }
+    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ State = $global:stub.TaskState; Principal = $global:stub.TaskPrincipal } }
+}
+function global:Get-ScheduledTaskInfo {
+    param($TaskName, $ErrorAction)
+    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ LastTaskResult = $global:stub.TaskLastResult } }
+}
+function global:Disable-ScheduledTask {
+    param($TaskName)
+    $global:stub.Disabled += ,$TaskName
+    $global:stub.TaskState = 'Disabled'
+    [pscustomobject]@{ State = 'Disabled' }
 }
 function global:Enable-ScheduledTask {
     param($TaskName)
@@ -110,7 +122,7 @@ function global:Enable-ScheduledTask {
 }
 function global:Start-ScheduledTask { param($TaskName) $global:stub.TaskNames += ,$TaskName; & $global:stub.StartTask }
 function global:Register-ScheduledTask {
-    param($TaskName, $Action, $Principal, $Settings, [switch]$Force)
+    param($TaskName, $Action, $Trigger, $Principal, $User, $Password, $RunLevel, $Settings, [switch]$Force)
     $global:stub.Registered += ,$TaskName
     $global:stub.TaskMissing = $false
 }
@@ -146,11 +158,14 @@ try {
     #region The boot task is kept enabled
 
     . (Join-Path $root 'stack-task.ps1')
-    function Reset-BootTask([string]$state) {
+    function Reset-BootTask([string]$state, $principal = $passwordPrincipal) {
         $global:stub.TaskMissing = $false
         $global:stub.TaskState = $state
+        $global:stub.TaskPrincipal = $principal
         $global:stub.EnableFails = $false
         $global:stub.Enabled = @()
+        $global:stub.Disabled = @()
+        $global:stub.TaskLastResult = [uint32]0
     }
 
     Reset-BootTask 'Disabled'
@@ -175,6 +190,56 @@ try {
     $global:stub.EnableFails = $true
     Assert-Throws { Repair-StackBootTask } '*denied*' 'a boot task that will not enable is an error'
     Reset-BootTask 'Ready'
+
+    #endregion
+
+    #region The boot task logs the owner on only with their password
+
+    foreach ($logonType in 'S4U', 'Interactive', 'InteractiveOrPassword', 'None', 'ServiceAccount', 'Group', '') {
+        $what = "a boot task logging on by '$logonType'"
+        $principal = [pscustomobject]@{ UserId = $ownerName; LogonType = $logonType }
+        Reset-BootTask 'Disabled' $principal
+        Assert-That ((Repair-StackBootTask) -eq 'unsafe') "$what is reported unsafe"
+        Assert-That ($global:stub.Enabled.Count -eq 0) "$what is never re-enabled"
+        Assert-That ($global:stub.Disabled.Count -eq 0) "$what that is already disabled is left disabled"
+        Reset-BootTask 'Ready' $principal
+        Assert-That ((Repair-StackBootTask) -eq 'unsafe') "$what that is enabled is reported unsafe"
+        Assert-That (($global:stub.Disabled -join ',') -eq 'DraftLeagueBoot') "$what that is enabled is disabled"
+    }
+    Reset-BootTask 'Disabled'
+    Assert-That ((Repair-StackBootTask) -eq 'enabled') 'a disabled boot task logging on by password is re-enabled'
+    Assert-That ($global:stub.Disabled.Count -eq 0) 'a boot task logging on by password is never disabled'
+    Reset-BootTask 'Ready'
+
+    $repoScripts = Get-ChildItem (Split-Path $root) -Recurse -Include *.ps1, *.psm1, *.xml, *.vbs, *.cmd -File |
+        Where-Object { $_.FullName -notmatch '\\(node_modules|caches|\.git|bin|obj|run)\\' -and $_.FullName -ne $PSCommandPath }
+    foreach ($file in $repoScripts) {
+        $code = if ($file.Extension -in '.ps1', '.psm1') { Get-CodeText $file.FullName } else { Get-Content -Raw $file.FullName }
+        Assert-That ($code -notmatch 'S4U') "$($file.Name) never registers an S4U logon"
+    }
+
+    $logonFailures = @{ 'a wrong password' = '8007052E'; 'an expired password' = '80070533'; 'a missing batch logon right' = '80070569' }
+    foreach ($cause in $logonFailures.Keys) {
+        $global:stub.TaskLastResult = [Convert]::ToUInt32($logonFailures[$cause], 16)
+        Assert-That (Test-StackBootLogonFailed) "a boot task that failed to log on with $cause is flagged"
+    }
+    foreach ($result in '0', '41301', '1', '8007052F') {
+        $global:stub.TaskLastResult = [Convert]::ToUInt32($result, 16)
+        Assert-That (-not (Test-StackBootLogonFailed)) "a boot task that last ended with $result is not flagged as a logon failure"
+    }
+    $global:stub.TaskMissing = $true
+    Assert-That (-not (Test-StackBootLogonFailed)) 'a missing boot task is not flagged as a logon failure'
+    Reset-BootTask 'Ready'
+
+    $install = Get-ScriptAst (Join-Path $root 'install-boot-task.ps1')
+    $registers = @($install.FindAll({
+        param($node)
+        $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Register-ScheduledTask'
+    }, $true))
+    Assert-That ($registers.Count -eq 1) 'install-boot-task.ps1 registers one task'
+    $bound = [System.Management.Automation.Language.StaticParameterBinder]::BindCommand($registers[0]).BoundParameters
+    Assert-That (-not $bound.ContainsKey('Principal')) 'the boot task is registered with no passwordless principal'
+    Assert-That ($bound.ContainsKey('User') -and $bound.ContainsKey('Password')) 'the boot task logs the owner on with their password'
 
     $loop = (Get-ScriptAst (Join-Path $root 'keep-server-up.ps1')).FindAll({
         param($node)
