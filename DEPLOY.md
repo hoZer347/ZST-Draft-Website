@@ -23,7 +23,10 @@ Showdown targets by hostname (localhost, `*.loomhozer.ca`, else legacy).
 
 `server/keep-server-up.ps1` is the watchdog, launched at boot (before sign-in) by the
 `DraftLeagueBoot` scheduled task (install with `server/install-boot-task.ps1`) and at
-sign-in from the user Startup folder. The watchdog re-enables the boot task if it is found disabled.
+sign-in from the user Startup folder. The boot task logs on as the owner with a stored password, never
+S4U (an S4U logon at boot locks the owner out of their DPAPI secrets, losing every saved login); after a
+password change re-run `server/install-boot-task.ps1`. The watchdog re-enables the boot task if it is
+found disabled, but disables an S4U one and warns.
 Every ~5s it relaunches anything down: the .NET server, `cloudflared`, both Node
 servers, the pay-page server on :8080 and the personal-site server on :8082. It never kills a live
 process: a Node server that stops answering is logged and left running, and is relaunched

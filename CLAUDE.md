@@ -11,6 +11,7 @@
 - After any change, restart the server and leave it up; never end a turn with :5211 down. Health check: `curl -s -o /dev/null -w "%{http_code}" http://localhost:5211/` (expect `200`).
 - Live runs `server/run/DraftLeagueLive.exe`, a renamed copy, not the build output (`bin/Debug/net9.0`), so a `dotnet build` does not go live on its own. The process is `DraftLeagueLive`, never `DraftLeague.Web`.
 - To promote a build: `dotnet build` in `server/`, then `powershell -File server/deploy-run.ps1` (sets `.server-paused`, kills live, robocopies to `run/`, re-creates the exe, clears the flag; the watchdog relaunches).
+- `DraftLeagueBoot` logs on as the owner with a stored password, never S4U (S4U at boot locks the owner out of their DPAPI secrets). After a password change re-run `server/install-boot-task.ps1`.
 - A stack in another session (the boot task's session 0) denies the kill, so the script hands the deploy to `DraftLeagueBoot` itself. A stack in your own session is killed directly. Don't kill live by hand.
 - Never leave `server/.server-paused` behind (it silently keeps the server down); if :5211 is off, delete any stale one first.
 - Config or appsettings-only changes still need `deploy-run.ps1` (config lives in `run/` too) but no rebuild.
