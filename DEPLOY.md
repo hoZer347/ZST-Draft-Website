@@ -20,9 +20,9 @@ Showdown targets by hostname (localhost, `*.loomhozer.ca`, else legacy).
 
 ## Keeping it up
 
-`server/keep-server-up.ps1` is the watchdog, launched at boot (before sign-in) by the
-`DraftLeagueBoot` scheduled task (install with `server/install-boot-task.ps1`) and at
-sign-in from the user Startup folder.
+`server/keep-server-up.ps1` is the watchdog, launched only at sign-in from the user Startup
+folder (via `start-server.ps1`). Nothing logs on as the owner by itself: no boot task, no
+stored password, no S4U, so a restart leaves the sites down until you sign in.
 Every ~5s it relaunches anything down: the .NET server, `cloudflared`, both Node
 servers, the pay-page server on :8080 and the personal-site server on :8082. It never kills a live
 process: a Node server that stops answering is logged and left running, and is relaunched
@@ -34,7 +34,7 @@ profile so the draft clock keeps firing while unattended. Manage it by its
 `.watchdog.pid` / `.watchdog.alive` files, never by matching command lines (a match
 would kill the watchdog itself).
 
-After editing the watchdog, `Start-ScheduledTask DraftLeagueBoot`: `start-server.ps1`
+After editing the watchdog, sign out and in: `start-server.ps1` (from the Startup `.vbs`)
 replaces a watchdog whose stamp in `server/.live` no longer matches its code.
 
 Relaunch it by hand with the script path quoted, or the space in "Pokemon Draft League"
@@ -61,17 +61,16 @@ dotnet build
 powershell -File deploy-run.ps1   # pauses + kills live, copies bin/Debug/net9.0 to run/, re-creates the exe, unpauses
 ```
 
-The watchdog relaunches from `run/` within ~5s. When the boot task started the stack it
-runs in session 0, where a normal shell can't kill it, so `deploy-run.ps1` drops a
-`.deploy-requested` flag and starts `DraftLeagueBoot`, whose `start-server.ps1` runs the
-deploy there. `restart-node.ps1 <port>` restarts the Node servers (:8787, :8791) the same
-way, through a `.node-restart-requested` flag. Config/appsettings-only changes still
+The watchdog relaunches from `run/` within ~5s. A live server in another session than your
+shell's denies the stop, and `deploy-run.ps1` then fails: nothing logs on as the owner by itself
+to deploy for you. `restart-node.ps1 <port>` restarts the Node servers (:8787, :8791) and fails
+the same way. Config/appsettings-only changes still
 need `deploy-run.ps1` (config lives in `run/` too) but no `dotnet build`. See CLAUDE.md
-for the full handshake and the `.server-paused` caveat.
+for the `.server-paused` caveat.
 
 `deploy-live.ps1` takes the watchdog, `config.yml` and the Node servers live. The watchdog
 stamps each launch in `server/.live` with its pid, start time and code hash. The script
-restarts what no longer matches the disk, fails if anything stays stale, then holds sockets
+restarts the stale Node servers, fails if anything stays stale (a stale watchdog or tunnel restarts only at sign-in, so it fails the deploy), then holds sockets
 through the tunnel for five minutes and fails on a closed socket or a relaunch. A live
 battle stops it before any restart, unless `-Force` is given, and it counts them with
 `/livebattles` from `live-battles.js`. A stamp follows the process the watchdog launched, so
