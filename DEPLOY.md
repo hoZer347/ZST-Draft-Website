@@ -21,12 +21,10 @@ Showdown targets by hostname (localhost, `*.loomhozer.ca`, else legacy).
 
 ## Keeping it up
 
-`server/keep-server-up.ps1` is the watchdog, launched at boot (before sign-in) by the
-`DraftLeagueBoot` scheduled task (install with `server/install-boot-task.ps1`) and at
-sign-in from the user Startup folder. The boot task logs on as the owner with a stored password, never
-S4U (an S4U logon at boot locks the owner out of their DPAPI secrets, losing every saved login); after a
-password change re-run `server/install-boot-task.ps1`. The watchdog re-enables the boot task if it is
-found disabled, but disables an S4U one and warns.
+`server/keep-server-up.ps1` is the watchdog, launched only at sign-in by
+`DraftLeagueServerWatchdog.vbs` in the user Startup folder. Nothing logs on as the owner by itself
+(a boot-time logon wrecks their cached passwords), so there is no boot task and no stored password;
+the watchdog unregisters a leftover `DraftLeagueBoot` task and logs it.
 Every ~5s it relaunches anything down: the .NET server, `cloudflared`, both Node
 servers, the pay-page server on :8080 and the personal-site server on :8082. It never kills a live
 process: a Node server that stops answering is logged and left running, and is relaunched
@@ -40,9 +38,8 @@ would kill the watchdog itself).
 
 After editing the watchdog, run `server/deploy-live.ps1`: it starts the task that owns
 the running stack (`stack-task.ps1`) and `start-server.ps1` replaces a watchdog whose
-stamp in `server/.live` no longer matches its code. That task is `DraftLeagueBoot` when the
-watchdog runs in session 0, else `DraftLeagueSession`, which registers itself unelevated on
-first use and runs `start-server.ps1` in your session, since a process a shell spawns dies
+stamp in `server/.live` no longer matches its code. That task is `DraftLeagueSession`, which
+registers itself unelevated on first use and runs `start-server.ps1` in your session, since a process a shell spawns dies
 with the shell's job object.
 
 Relaunch it by hand with the script path quoted, or the space in "Pokemon Draft League"
@@ -69,9 +66,9 @@ dotnet build
 powershell -File deploy-run.ps1   # pauses + kills live, copies bin/Debug/net9.0 to run/, re-creates the exe, unpauses
 ```
 
-The watchdog relaunches from `run/` within ~5s. When the boot task started the stack it
-runs in session 0, where a normal shell can't kill it, so `deploy-run.ps1` drops a
-`.deploy-requested` flag and starts `DraftLeagueBoot`, whose `start-server.ps1` runs the
+The watchdog relaunches from `run/` within ~5s. When the watchdog runs in another session
+than your shell, a normal shell can't kill the stack, so `deploy-run.ps1` drops a
+`.deploy-requested` flag and starts `DraftLeagueSession`, whose `start-server.ps1` runs the
 deploy there. `restart-node.ps1 <port>` restarts the Node servers (:8787, :8791) the same
 way, through a `.node-restart-requested` flag. Config/appsettings-only changes still
 need `deploy-run.ps1` (config lives in `run/` too) but no `dotnet build`. See CLAUDE.md

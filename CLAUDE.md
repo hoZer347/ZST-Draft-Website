@@ -11,8 +11,8 @@
 - After any change, restart the server and leave it up; never end a turn with :5211 down. Health check: `curl -s -o /dev/null -w "%{http_code}" http://localhost:5211/` (expect `200`).
 - Live runs `server/run/DraftLeagueLive.exe`, a renamed copy, not the build output (`bin/Debug/net9.0`), so a `dotnet build` does not go live on its own. The process is `DraftLeagueLive`, never `DraftLeague.Web`.
 - To promote a build: `dotnet build` in `server/`, then `powershell -File server/deploy-run.ps1` (sets `.server-paused`, kills live, robocopies to `run/`, re-creates the exe, clears the flag; the watchdog relaunches).
-- `DraftLeagueBoot` logs on as the owner with a stored password, never S4U (S4U at boot locks the owner out of their DPAPI secrets). After a password change re-run `server/install-boot-task.ps1`.
-- A stack in another session (the boot task's session 0) denies the kill, so the script hands the deploy to `DraftLeagueBoot` itself. A stack in your own session is killed directly. Don't kill live by hand.
+- Nothing may log on as the owner by itself (that wrecks their cached passwords): no boot task, no stored password, no S4U. The stack starts only at sign-in, and the watchdog unregisters a leftover `DraftLeagueBoot`.
+- A watchdog in another session than your shell's denies the kill, so the script hands the deploy to the `DraftLeagueSession` task. A stack in your own session is killed directly. Don't kill live by hand.
 - Never leave `server/.server-paused` behind (it silently keeps the server down); if :5211 is off, delete any stale one first.
 - Config or appsettings-only changes still need `deploy-run.ps1` (config lives in `run/` too) but no rebuild.
 - Never recreate the DB: it holds the live season. New tables and columns are added by `server/Data/SchemaPatcher.cs`.
@@ -21,7 +21,7 @@
 ## Battle servers
 
 - The Node servers in `battle-server/` load their code once at start: the Showdown battle server (`scripts/showdown.js`, :8787) and the client static server (`scripts/serve-client.js`, :8791, the Teambuilder at `play.loomhozer.ca` / `127.0.0.1:8791`).
-- After editing any `battle-server/scripts/*.js` or a lib it requires, restart it: `powershell -File server/restart-node.ps1 8791` (or `8787`, or `8791,8787`). It kills the process for the watchdog to relaunch, handing off to `DraftLeagueBoot` like `deploy-run.ps1` only when the stack is in session 0 and the shell is not.
+- After editing any `battle-server/scripts/*.js` or a lib it requires, restart it: `powershell -File server/restart-node.ps1 8791` (or `8787`, or `8791,8787`). It kills the process for the watchdog to relaunch, handing off to `DraftLeagueSession` like `deploy-run.ps1` only when the watchdog is in another session than the shell.
 - Confirm a client-server edit landed: `curl -s http://127.0.0.1:8791/teambuilder | grep <new-token>`.
 
 ## A server fix is done only once it is live

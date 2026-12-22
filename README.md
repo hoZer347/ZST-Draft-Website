@@ -76,10 +76,9 @@ at `localhost:8787`.
 On the dev machine the whole stack (server, Cloudflare tunnel, both Showdown
 servers) is kept alive by `server/keep-server-up.ps1`. `server/start-server.ps1`
 boots it: it clears a stale pause flag, starts the watchdog if none is running,
-then waits for `:5211` and reports what came up. It runs at boot, before anyone signs
-in (the `DraftLeagueBoot` task from `server/install-boot-task.ps1`, so a Windows
-Update restart doesn't leave the sites down; it logs on as you with your stored password, never S4U), at logon (hidden, from
-`DraftLeagueServerWatchdog.vbs` in the user's Startup folder) and on demand from
+then waits for `:5211` and reports what came up. It runs only at sign-in (hidden, from
+`DraftLeagueServerWatchdog.vbs` in the user's Startup folder; nothing logs on as you by
+itself, and the watchdog unregisters a leftover `DraftLeagueBoot` task) and on demand from
 the `Start Draft League Server.cmd` desktop shortcut. Running it while the stack
 is already up is a no-op, it never starts a second watchdog (one running older
 code than `keep-server-up.ps1` is replaced).
