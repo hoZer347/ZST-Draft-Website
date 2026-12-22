@@ -1,7 +1,7 @@
 # Tests for the watchdog, restart-node.ps1, deploy-live.ps1 and start-server.ps1. Run by WatchdogScriptTests in
 # server.Tests, or alone: powershell -ExecutionPolicy Bypass -File server\test-watchdog.ps1
 #
-# Everything that could stop a process or start the boot task is replaced by a
+# Everything that could stop a process or touch a scheduled task is replaced by a
 # stub first, and the script refuses to go on unless every stub took effect.
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -88,11 +88,10 @@ function global:Get-CimInstance { $global:stub.Nodes }
 function global:Get-Process {
     param($Id, $ErrorAction, $Name)
     if ($Name) { return @($global:stub.Processes | Where-Object { $_.Name -eq $Name }) }
-    if ($Id -eq $PID) { return [pscustomobject]@{ SessionId = $global:stub.Session } }
     if ($Id) { return @($global:stub.Processes | Where-Object { $_.Id -eq $Id }) }
 }
-function global:Get-ScheduledTask { [pscustomobject]@{ State = 'Ready' } }
-function global:Start-ScheduledTask { param($TaskName) & $global:stub.StartTask }
+function global:Get-ScheduledTask { throw 'read a scheduled task' }
+function global:Start-ScheduledTask { throw 'start a scheduled task' }
 function global:Start-Sleep { }
 function global:Get-NetTCPConnection { throw 'read the TCP table' }
 function global:netstat { throw 'read the TCP table' }
@@ -115,6 +114,22 @@ try {
     Assert-That ((Get-CodeText (Join-Path $root 'keep-server-up.ps1')) -notmatch 'taskkill|Stop-Process|Kill') 'the watchdog has no way to stop a process'
     foreach ($name in 'keep-server-up.ps1', 'restart-node.ps1') {
         Assert-That (Test-SourcesPortCheck (Join-Path $root $name)) "$name sources port-check.ps1"
+    }
+
+    #endregion
+
+    #region Nothing logs the owner on by itself
+
+    $repoScripts = Get-ChildItem (Split-Path $root) -Recurse -Include *.ps1, *.psm1, *.xml, *.vbs, *.cmd -File |
+        Where-Object { $_.FullName -notmatch '\\(node_modules|caches|\.git|bin|obj|run)\\' -and $_.FullName -ne $PSCommandPath }
+    Assert-That (@($repoScripts).Count -gt 0) 'the repo scripts are found'
+    Assert-That (-not (Test-Path (Join-Path $root 'install-boot-task.ps1'))) 'no boot task installer exists'
+    foreach ($file in $repoScripts) {
+        $code = if ($file.Extension -in '.ps1', '.psm1') { Get-CodeText $file.FullName } else { Get-Content -Raw $file.FullName }
+        Assert-That ($code -notmatch 'AtStartup|BootTrigger') "$($file.Name) never starts a task at boot, before the owner signs in"
+        Assert-That ($code -notmatch 'S4U|LogonType\s+Password|Get-Credential|-Password\b') "$($file.Name) never logs the owner on by itself"
+        Assert-That ($code -notmatch 'Enable-ScheduledTask') "$($file.Name) never enables a task"
+        Assert-That ($code -notmatch 'DraftLeagueBoot') "$($file.Name) never names the retired boot task"
     }
 
     #endregion
@@ -239,76 +254,45 @@ try {
     Copy-Item (Join-Path $root 'restart-node.ps1') $sandbox
     Set-Content (Join-Path $sandbox 'port-check.ps1') 'function Test-Listening([int]$port) { & $global:stub.PortAnswers $port }'
     $restart = Join-Path $sandbox 'restart-node.ps1'
-    $flag = Join-Path $sandbox '.node-restart-requested'
 
     function Reset-Restart {
         $global:stub.Killed = @()
         $global:stub.ExitCode = 0
-        $global:stub.Session = 1
         $global:stub.PortAnswers = { $true }
-        $global:stub.Handoffs = @()
-        $global:stub.StartTask = {
-            $global:stub.Handoffs += (Get-Content $flag -Raw).Trim()
-            Remove-Item $flag -Force
-        }
         $global:stub.Nodes = @(
             [pscustomobject]@{ ProcessId = 101; CommandLine = '"node.exe" scripts\serve-client.js' },
             [pscustomobject]@{ ProcessId = 102; CommandLine = '"node.exe" scripts\showdown.js' },
             [pscustomobject]@{ ProcessId = 103; CommandLine = '"node.exe" something-else.js' }
         )
-        Remove-Item $flag -Force -ErrorAction SilentlyContinue
     }
 
     Reset-Restart
     & $restart -Port 8791 6>$null
     Assert-That (($stub.Killed -join ',') -eq '101') 'only the named server is stopped'
-    Assert-That ($stub.Handoffs.Count -eq 0) 'a stop that works needs no handoff'
 
     Reset-Restart
     Assert-Throws { & $restart -Port 8080 } '*8080*' 'a port with no server script is refused'
     Assert-That ($stub.Killed.Count -eq 0) 'a refused port stops nothing'
 
     Reset-Restart
-    $stub.Session = 0
     $stub.Nodes = @()
     $stub.PortAnswers = { $false }
     Assert-Throws { & $restart -Port 8791 } '*not running*' 'a port with no server is an error, not a restart'
     Assert-That ($stub.Killed.Count -eq 0) 'a port with no server stops nothing'
 
     Reset-Restart
-    $stub.Session = 0
     $stub.PortAnswers = { $stub.Killed.Count -gt 0 }
     & $restart -Port 8791 6>$null
     Assert-That (($stub.Killed -join ',') -eq '101') 'a hung server is stopped on request'
 
     Reset-Restart
     $stub.Nodes = @()
-    $stub.PortAnswers = { $stub.Handoffs.Count -gt 0 }
-    & $restart -Port 8791 6>$null
-    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a hung server out of reach goes to the boot task'
-
-    Reset-Restart
-    $stub.Nodes = @()
-    & $restart -Port 8791 6>$null
-    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a session 0 stack is handed to the boot task once'
-    Assert-That ($stub.Killed.Count -eq 0) 'the handoff stops nothing itself'
+    Assert-Throws { & $restart -Port 8791 } '*find or stop*' 'a server out of sight is an error, never handed to a task'
+    Assert-That ($stub.Killed.Count -eq 0) 'an unseen server stops nothing'
 
     Reset-Restart
     $stub.ExitCode = 1
-    & $restart -Port 8791 6>$null
-    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a denied stop is handed to the boot task once'
-
-    Reset-Restart
-    $stub.Nodes = @()
-    $stub.Session = 0
-    Assert-Throws { & $restart -Port 8791 } '*find or stop*' 'session 0 reports what it cannot find'
-    Assert-That (-not (Test-Path $flag)) 'session 0 does not hand off to itself'
-
-    Reset-Restart
-    $stub.Nodes = @()
-    $stub.StartTask = { throw 'task is gone' }
-    Assert-Throws { & $restart -Port 8791 } '*DraftLeagueBoot*' 'a task that will not start is an error'
-    Assert-That (-not (Test-Path $flag)) 'that failure leaves no flag behind'
+    Assert-Throws { & $restart -Port 8791 } '*find or stop*' 'a denied stop is an error, never handed to a task'
 
     Reset-Restart
     $serverScripts = @{}
@@ -346,7 +330,6 @@ try {
         $treeLog = Join-Path $treeServer 'keep-server-up.log'
         $liveStart = Get-Date '2026-10-31T09:00:00'
         $liveNames = 'watchdog', 'tunnel', '8787', '8791'
-        $tunnelRequest = Join-Path $treeServer '.tunnel-restart-requested'
 
         function Set-Stamps {
             $global:stub.Nodes = @([pscustomobject]@{ ProcessId = $fakeProcessId; CreationDate = $liveStart })
@@ -358,11 +341,8 @@ try {
             $global:stub.PortAnswers = { $true }
             $global:stub.Battles = 0
             $global:stub.HoldExit = 0
-            $global:stub.Tasks = 0
             $global:stub.Restarts = @()
             $global:stub.Holds = 0
-            $global:stub.TunnelRequested = $false
-            $global:stub.StartTask = { $global:stub.Tasks++; $global:stub.TunnelRequested = Test-Path $tunnelRequest }
             $global:stub.Restart = { param($ports) $global:stub.Restarts += ,($ports -join ',') }
             $global:stub.Node = {
                 if ($args[1] -eq 'battles') {
@@ -387,7 +367,7 @@ try {
 
         Reset-Deploy
         Assert-That ((Invoke-Deploy) -eq 0) 'a current stack passes'
-        Assert-That (($stub.Tasks -eq 0) -and ($stub.Restarts.Count -eq 0)) 'a current stack restarts nothing'
+        Assert-That ($stub.Restarts.Count -eq 0) 'a current stack restarts nothing'
         Assert-That ($stub.Holds -eq 1) 'a pass holds sockets through the tunnel'
 
         Reset-Deploy
@@ -410,22 +390,20 @@ try {
         Reset-Deploy
         Remove-Item (Join-Path $liveDir 'tunnel.json')
         Assert-That ((Get-StaleReason 'tunnel') -like '*no stamp*') 'a process with no stamp is stale'
-        Assert-That ((Invoke-Deploy) -eq 1) 'a boot task that replaces nothing fails the deploy'
-        Assert-That ($stub.Tasks -eq 1) 'a stale tunnel goes to the boot task'
-        Assert-That $stub.TunnelRequested 'a stale tunnel is requested of the boot task'
-        Assert-That (-not (Test-Path $tunnelRequest)) 'a failed deploy leaves no request behind'
+        Assert-That ((Invoke-Deploy) -eq 1) 'a stale tunnel fails the deploy until sign-in'
+        Assert-That ($stub.Restarts.Count -eq 0) 'a stale tunnel restarts nothing'
 
         Reset-Deploy
         Set-Content $tunnelConfig 'protocol: quic'
         Assert-That ((Get-StaleReason 'tunnel') -like '*changed*') 'an edited tunnel config makes the tunnel stale'
         $stub.Battles = 1
         Assert-That ((Invoke-Deploy) -eq 1) 'a live battle refuses a tunnel restart'
-        Assert-That ($stub.Tasks -eq 0) 'a live battle never reaches the boot task'
+        Assert-That ($stub.Restarts.Count -eq 0) 'a live battle restarts nothing'
 
         Reset-Deploy
         Remove-Item (Join-Path $liveDir 'watchdog.json')
-        $null = Invoke-Deploy
-        Assert-That (($stub.Tasks -eq 1) -and -not $stub.TunnelRequested) 'a stale watchdog alone leaves the tunnel running'
+        Assert-That ((Invoke-Deploy) -eq 1) 'a stale watchdog fails the deploy until sign-in'
+        Assert-That ($stub.Restarts.Count -eq 0) 'a stale watchdog is left for sign-in'
 
         Reset-Deploy
         Set-Content (Join-Path $treeBattle 'lib\auto-login.js') 'changed'
@@ -517,13 +495,7 @@ try {
             Reset-Boot
             Remove-Item (Join-Path $liveDir 'tunnel.json')
             & $boot 6>$null
-            Assert-That ($stub.Killed.Count -eq 0) 'a handoff alone leaves a stale tunnel running'
-
-            Reset-Boot
-            Set-Content $tunnelRequest ''
-            & $boot 6>$null
-            Assert-That ($stub.Killed.Count -eq 1) 'a tunnel request stops the tunnel'
-            Assert-That (-not (Test-Path $tunnelRequest)) 'a tunnel request is cleared'
+            Assert-That ($stub.Killed.Count -eq 0) 'a stale tunnel is left running'
 
             Reset-Boot
             Set-Content (Join-Path $treeServer 'live-code.ps1') ((Get-Content (Join-Path $treeServer 'live-code.ps1') -Raw) + ' ')
