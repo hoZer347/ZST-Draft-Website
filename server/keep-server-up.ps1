@@ -1,7 +1,7 @@
 # Watchdog: keeps the local DraftLeague.Web dev server running.
 #
-# Launched at boot by the DraftLeagueBoot task (install-boot-task.ps1) and at
-# sign-in by the Startup-folder .vbs, both via start-server.ps1. Every few
+# Launched at sign-in by the Startup-folder .vbs via start-server.ps1 (nothing
+# starts it at boot, since nothing may log on as the owner by itself). Every few
 # seconds it relaunches the server if it isn't up, unless the pause flag exists. During a rebuild the server must be stopped to
 # unlock the exe, so the rebuild flow creates `.server-paused` before killing
 # the server and deletes it after, while that file exists the watchdog stands

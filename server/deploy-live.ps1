@@ -1,8 +1,9 @@
 # Takes the watchdog, the tunnel config and the Node servers live, and proves it.
-# Restarts only what is stale, through DraftLeagueBoot since the stack runs in
-# session 0, then checks every stamp against the code on disk and holds sockets
-# through the tunnel. Exits nonzero unless all of that passes. The .NET server has
-# its own deploy, deploy-run.ps1.
+# Restarts the stale Node servers (the watchdog and tunnel restart only at sign-in,
+# since nothing may log on as the owner by itself, so a stale one fails the deploy),
+# then checks every stamp against the code on disk and holds sockets through the
+# tunnel. Exits nonzero unless all of that passes. The .NET server has its own
+# deploy, deploy-run.ps1.
 #
 #   powershell -ExecutionPolicy Bypass -File server\deploy-live.ps1
 #
@@ -15,7 +16,6 @@ $root = $PSScriptRoot
 $probe = Join-Path $battleDir 'scripts\live-probe.js'
 $logf  = Join-Path $root 'keep-server-up.log'
 $alive = Join-Path $root '.watchdog.alive'
-$tunnelRequest = Join-Path $root '.tunnel-restart-requested'
 $names = 'watchdog', 'tunnel', '8787', '8791'
 $livePorts = 5211, 8787, 8791
 $heartbeatLimitSec = 30
@@ -51,16 +51,9 @@ try {
         if ($battles -gt 0) { throw "$battles battle(s) are live, and restarting drops them. Nothing was restarted." }
     }
 
-    if ($stale -contains 'watchdog' -or $stale -contains 'tunnel') {
-        $busyUntil = (Get-Date).AddSeconds($TimeoutSec)
-        while ((Get-ScheduledTask -TaskName 'DraftLeagueBoot').State -eq 'Running' -and (Get-Date) -lt $busyUntil) { Start-Sleep -Seconds 1 }
-        if ($stale -contains 'tunnel') { Set-Content $tunnelRequest '' }
-        try {
-            Start-ScheduledTask -TaskName 'DraftLeagueBoot'
-            Wait-Current 'watchdog', 'tunnel'
-        } finally {
-            Remove-Item $tunnelRequest -Force -ErrorAction SilentlyContinue
-        }
+    $sessionBound = @($stale | Where-Object { $_ -in 'watchdog', 'tunnel' })
+    if ($sessionBound.Count -gt 0) {
+        throw "$($sessionBound -join ' and ') restart only at sign-in (start-server.ps1 from the Startup .vbs). Sign out and in, then re-run."
     }
 
     $nodePorts = @($stale | Where-Object { $_ -in '8787', '8791' } | ForEach-Object { [int]$_ })

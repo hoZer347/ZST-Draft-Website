@@ -1,4 +1,4 @@
-# Boot the whole local stack by hand (the same thing the boot task and logon .vbs do).
+# Boot the whole local stack by hand (the same thing the logon .vbs does).
 #
 # Nothing here starts the server directly: the watchdog (keep-server-up.ps1) owns
 # that, plus cloudflared and the two Node servers, and it relaunches anything that
@@ -7,8 +7,8 @@
 #
 # Safe to run twice. A live watchdog is left alone unless its stamp in .live no
 # longer matches its code, and never gets a second one beside it, because two would
-# race to relaunch the same processes. The tunnel restarts only on deploy-live.ps1's
-# .tunnel-restart-requested flag, which that script drops after its battle check.
+# race to relaunch the same processes. Nothing may log on as the owner by itself, so
+# this runs only at sign-in (the Startup .vbs), by hand, or from the desktop shortcut.
 
 $ErrorActionPreference = 'Continue'
 $root  = $PSScriptRoot
@@ -29,29 +29,6 @@ if (Test-Path $pause) {
     Write-Host "  cleared a stale .server-paused flag" -ForegroundColor Yellow
 }
 
-# deploy-run.ps1 hands its deploy here when it can't reach a session-0 stack.
-$deploy = Join-Path $root '.deploy-requested'
-if (Test-Path $deploy) {
-    try {
-        & (Join-Path $root 'deploy-run.ps1')
-    } catch {
-        Write-Host "  requested deploy failed: $($_.Exception.Message)" -ForegroundColor Red
-    } finally {
-        Remove-Item $deploy -Force -ErrorAction SilentlyContinue
-    }
-}
-
-# restart-node.ps1 hands its restart here the same way.
-$nodeRestart = Join-Path $root '.node-restart-requested'
-if (Test-Path $nodeRestart) {
-    try {
-        & (Join-Path $root 'restart-node.ps1') -Port ([int[]]((Get-Content $nodeRestart -Raw).Trim() -split ','))
-        Remove-Item $nodeRestart -Force -ErrorAction SilentlyContinue
-    } catch {
-        Write-Host "  requested Node restart failed: $($_.Exception.Message)" -ForegroundColor Red
-    }
-}
-
 # Is a watchdog already up? Identify it by its own PID file, never by string
 # matching command lines (this script's name would match itself).
 $running = $false
@@ -67,7 +44,7 @@ if (Test-Path $pidf) {
                 $running = $false
                 Write-Host "  stopped a stale watchdog (pid $wpid)" -ForegroundColor Yellow
             } catch {
-                Write-Host "  stale watchdog (pid $wpid) is out of reach; Start-ScheduledTask DraftLeagueBoot replaces it" -ForegroundColor Yellow
+                Write-Host "  stale watchdog (pid $wpid) is out of reach; sign out and in to replace it" -ForegroundColor Yellow
             }
         }
         if ($running) { Write-Host "  watchdog already running (pid $wpid)" -ForegroundColor Green }
@@ -78,18 +55,6 @@ if (-not $running) {
     Start-Process powershell.exe -WindowStyle Hidden -ArgumentList `
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$watch`""
     Write-Host "  started the watchdog" -ForegroundColor Green
-}
-
-$tunnelRestart = Join-Path $root '.tunnel-restart-requested'
-if (Test-Path $tunnelRestart) {
-    try {
-        Get-Process -Name 'cloudflared' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction Stop
-        Write-Host "  stopped the tunnel for the watchdog to relaunch" -ForegroundColor Yellow
-    } catch {
-        Write-Host "  requested tunnel restart failed: $($_.Exception.Message)" -ForegroundColor Red
-    } finally {
-        Remove-Item $tunnelRestart -Force -ErrorAction SilentlyContinue
-    }
 }
 
 # The watchdog launches on a 5s loop, so give it a couple of cycles plus the
