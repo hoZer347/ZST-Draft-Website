@@ -11,8 +11,8 @@
 # server folder, then .\deploy-run.ps1 -Archive. The live server keeps running.
 #
 # Uses the pause flag so the watchdog stands down while run\ is unlocked + copied.
-# When the stack runs in another session (the boot task's session 0) it is out of
-# this shell's reach, so the deploy is handed to that task (start-server.ps1 runs
+# When the watchdog runs in another session than this shell's, the stack is out of
+# this shell's reach, so the deploy is handed to the session task (start-server.ps1 runs
 # this script there when .deploy-requested exists, passing -Archive when it says so).
 # A stack in this shell's own session is stopped directly; a failure there is an error.
 param([switch]$Archive)
@@ -40,7 +40,7 @@ if (-not (Test-Path (Join-Path $src 'DraftLeague.Web.dll'))) {
 }
 
 $stackTask = Get-StackTaskName
-$outOfReach = $stackTask -eq $StackBootTaskName -and (Get-Process -Id $PID).SessionId -ne $StackBootSessionId
+$outOfReach = Test-StackOutOfReach
 $handoff = $false
 New-Item -ItemType File -Path $pause -Force | Out-Null   # watchdog stands down
 try {

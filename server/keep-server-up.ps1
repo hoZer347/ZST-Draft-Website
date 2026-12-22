@@ -1,7 +1,7 @@
 # Watchdog: keeps the local DraftLeague.Web dev server running.
 #
-# Launched at boot by the DraftLeagueBoot task (install-boot-task.ps1) and at
-# sign-in by the Startup-folder .vbs, both via start-server.ps1. Every few
+# Launched at sign-in by the Startup-folder .vbs via start-server.ps1 (nothing
+# starts it at boot, since nothing may log on as the owner by itself). Every few
 # seconds it relaunches the server if it isn't up, unless the pause flag exists. During a rebuild the server must be stopped to
 # unlock the exe, so the rebuild flow creates `.server-paused` before killing
 # the server and deletes it after, while that file exists the watchdog stands
@@ -68,8 +68,7 @@ $misses = @{}
 
 $bootTaskCheckSeconds = 60
 $bootTaskCheckedAt = $null
-$bootTaskOutcome = 'ok'
-$bootLogonWarnedOn = $null
+$bootTaskOutcome = 'none'
 
 function Start-Stamped([string]$name, [scriptblock]$launch) {
     $hash = ''
@@ -205,27 +204,13 @@ while ($true) {
     if (-not $bootTaskCheckedAt -or ((Get-Date) - $bootTaskCheckedAt).TotalSeconds -ge $bootTaskCheckSeconds) {
         $bootTaskCheckedAt = Get-Date
         try {
-            $repair = Repair-StackBootTask
-            if ($repair -eq 'enabled') { Log "re-enabled boot task $StackBootTaskName" }
-            $outcome = $repair
+            $outcome = Remove-StackBootTask
+            if ($outcome -eq 'removed') { Log "removed boot task $StackLegacyBootTaskName" }
         } catch {
             $outcome = "failed: $($_.Exception.Message)"
         }
-        if ($outcome -ne $bootTaskOutcome -and ($outcome -eq 'missing' -or $outcome.StartsWith('failed'))) {
-            Log "WARN: boot task ${StackBootTaskName}: $outcome"
-        }
-        if ($outcome -ne $bootTaskOutcome -and $outcome -eq 'unsafe') {
-            Log "WARN: boot task ${StackBootTaskName} does not log on with a stored password, so it was left disabled; re-run server/install-boot-task.ps1"
-        }
-        if ($outcome -eq 'ok' -and $bootLogonWarnedOn -ne (Get-Date).Date) {
-            try {
-                if (Test-StackBootLogonFailed) {
-                    $bootLogonWarnedOn = (Get-Date).Date
-                    Log "WARN: boot task ${StackBootTaskName} last failed to log on (password changed?); re-run server/install-boot-task.ps1"
-                }
-            } catch {
-                Log "WARN: could not read boot task ${StackBootTaskName} last result: $($_.Exception.Message)"
-            }
+        if ($outcome -ne $bootTaskOutcome -and $outcome.StartsWith('failed')) {
+            Log "WARN: could not remove boot task ${StackLegacyBootTaskName}: $outcome"
         }
         $bootTaskOutcome = $outcome
     }

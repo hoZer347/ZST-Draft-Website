@@ -1,4 +1,4 @@
-# Boot the whole local stack by hand (the same thing the boot task and logon .vbs do).
+# Boot the whole local stack by hand (the same thing the sign-in .vbs and the session task do).
 #
 # Nothing here starts the server directly: the watchdog (keep-server-up.ps1) owns
 # that, plus cloudflared and the two Node servers, and it relaunches anything that

@@ -3,8 +3,8 @@
 #
 #   .\restart-node.ps1 8791          # or 8787, or 8791,8787
 #
-# When the stack runs in another session (the boot task's session 0) it is out of
-# this shell's reach, so the restart is handed to that task (start-server.ps1 runs
+# When the watchdog runs in another session than this shell's, the stack is out of
+# this shell's reach, so the restart is handed to the session task (start-server.ps1 runs
 # this script there when .node-restart-requested exists, and deletes it on success).
 # A stack in this shell's own session is stopped directly; a failure there is an error.
 param([Parameter(Mandatory)][ValidateSet(8787, 8791)][int[]]$Port)
@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $request = Join-Path $PSScriptRoot '.node-restart-requested'
 $handoffTimeoutSec = 90
 $stackTask = Get-StackTaskName
-$outOfReach = $stackTask -eq $StackBootTaskName -and (Get-Process -Id $PID).SessionId -ne $StackBootSessionId
+$outOfReach = Test-StackOutOfReach
 $serverScripts = @{ 8787 = 'scripts\showdown.js'; 8791 = 'scripts\serve-client.js' }
 
 function Get-ServerProcessId([int]$p)
