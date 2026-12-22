@@ -10,7 +10,7 @@ $liveSweepLoops = 50
 $fakeProcessId = 999999
 $stubbed = @(
     'taskkill', 'taskkill.exe', 'Stop-Process', 'Get-WmiObject', 'Get-CimInstance', 'Get-Process',
-    'Get-ScheduledTask', 'Start-ScheduledTask', 'Enable-ScheduledTask', 'Disable-ScheduledTask', 'Get-ScheduledTaskInfo', 'Register-ScheduledTask', 'New-ScheduledTaskAction',
+    'Get-ScheduledTask', 'Start-ScheduledTask', 'Unregister-ScheduledTask', 'Register-ScheduledTask', 'New-ScheduledTaskAction',
     'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Start-Sleep', 'Get-NetTCPConnection', 'netstat', 'node'
 )
 
@@ -81,9 +81,7 @@ function Test-DefinesProbe([string]$path) {
 
 # Loaded first, so a script's first scheduled-task call can't autoload the module over the stubs.
 Import-Module ScheduledTasks
-$ownerName = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$passwordPrincipal = [pscustomobject]@{ UserId = $ownerName; LogonType = 'Password' }
-$global:stub = @{ Killed = @(); ExitCode = 0; TaskNames = @(); Registered = @(); Enabled = @(); Disabled = @(); TaskMissing = $false; TaskState = 'Ready'; TaskPrincipal = $passwordPrincipal; TaskLastResult = [uint32]0; EnableFails = $false }
+$global:stub = @{ Killed = @(); ExitCode = 0; TaskNames = @(); Registered = @(); TaskMissing = $false; TaskState = 'Ready'; Unregistered = @(); UnregisterFails = $false }
 
 function global:taskkill { $global:stub.Killed += ,$args[-1]; $global:LASTEXITCODE = $global:stub.ExitCode }
 function global:taskkill.exe { taskkill @args }
@@ -101,24 +99,13 @@ function global:Get-Process {
 }
 function global:Get-ScheduledTask {
     param($TaskName, $ErrorAction)
-    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ State = $global:stub.TaskState; Principal = $global:stub.TaskPrincipal } }
+    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ State = $global:stub.TaskState } }
 }
-function global:Get-ScheduledTaskInfo {
-    param($TaskName, $ErrorAction)
-    if (-not $global:stub.TaskMissing) { [pscustomobject]@{ LastTaskResult = $global:stub.TaskLastResult } }
-}
-function global:Disable-ScheduledTask {
-    param($TaskName)
-    $global:stub.Disabled += ,$TaskName
-    $global:stub.TaskState = 'Disabled'
-    [pscustomobject]@{ State = 'Disabled' }
-}
-function global:Enable-ScheduledTask {
-    param($TaskName)
-    if ($global:stub.EnableFails) { throw 'Access is denied.' }
-    $global:stub.Enabled += ,$TaskName
-    $global:stub.TaskState = 'Ready'
-    [pscustomobject]@{ State = 'Ready' }
+function global:Unregister-ScheduledTask {
+    param($TaskName, [switch]$Confirm)
+    if ($global:stub.UnregisterFails) { throw 'Access is denied.' }
+    $global:stub.Unregistered += ,$TaskName
+    $global:stub.TaskMissing = $true
 }
 function global:Start-ScheduledTask { param($TaskName) $global:stub.TaskNames += ,$TaskName; & $global:stub.StartTask }
 function global:Register-ScheduledTask {
@@ -155,91 +142,51 @@ try {
 
     #endregion
 
-    #region The boot task is kept enabled
-
-    . (Join-Path $root 'stack-task.ps1')
-    function Reset-BootTask([string]$state, $principal = $passwordPrincipal) {
-        $global:stub.TaskMissing = $false
-        $global:stub.TaskState = $state
-        $global:stub.TaskPrincipal = $principal
-        $global:stub.EnableFails = $false
-        $global:stub.Enabled = @()
-        $global:stub.Disabled = @()
-        $global:stub.TaskLastResult = [uint32]0
-    }
-
-    Reset-BootTask 'Disabled'
-    Assert-That ((Repair-StackBootTask) -eq 'enabled') 'a disabled boot task is reported as re-enabled'
-    Assert-That (($global:stub.Enabled -join ',') -eq 'DraftLeagueBoot') 'a disabled boot task is re-enabled'
-    Assert-That ((Repair-StackBootTask) -eq 'ok') 'a re-enabled boot task is left alone after'
-
-    Reset-BootTask 'Ready'
-    Assert-That ((Repair-StackBootTask) -eq 'ok') 'an enabled boot task is ok'
-    Assert-That ($global:stub.Enabled.Count -eq 0) 'an enabled boot task is not touched'
-
-    Reset-BootTask 'Running'
-    Assert-That ((Repair-StackBootTask) -eq 'ok') 'a running boot task is ok'
-    Assert-That ($global:stub.Enabled.Count -eq 0) 'a running boot task is not touched'
-
-    Reset-BootTask 'Ready'
-    $global:stub.TaskMissing = $true
-    Assert-That ((Repair-StackBootTask) -eq 'missing') 'a missing boot task is reported, not registered'
-    Assert-That ($global:stub.Registered.Count -eq 0) 'a missing boot task is not registered unelevated'
-
-    Reset-BootTask 'Disabled'
-    $global:stub.EnableFails = $true
-    Assert-Throws { Repair-StackBootTask } '*denied*' 'a boot task that will not enable is an error'
-    Reset-BootTask 'Ready'
-
-    #endregion
-
-    #region The boot task logs the owner on only with their password
-
-    foreach ($logonType in 'S4U', 'Interactive', 'InteractiveOrPassword', 'None', 'ServiceAccount', 'Group', '') {
-        $what = "a boot task logging on by '$logonType'"
-        $principal = [pscustomobject]@{ UserId = $ownerName; LogonType = $logonType }
-        Reset-BootTask 'Disabled' $principal
-        Assert-That ((Repair-StackBootTask) -eq 'unsafe') "$what is reported unsafe"
-        Assert-That ($global:stub.Enabled.Count -eq 0) "$what is never re-enabled"
-        Assert-That ($global:stub.Disabled.Count -eq 0) "$what that is already disabled is left disabled"
-        Reset-BootTask 'Ready' $principal
-        Assert-That ((Repair-StackBootTask) -eq 'unsafe') "$what that is enabled is reported unsafe"
-        Assert-That (($global:stub.Disabled -join ',') -eq 'DraftLeagueBoot') "$what that is enabled is disabled"
-    }
-    Reset-BootTask 'Disabled'
-    Assert-That ((Repair-StackBootTask) -eq 'enabled') 'a disabled boot task logging on by password is re-enabled'
-    Assert-That ($global:stub.Disabled.Count -eq 0) 'a boot task logging on by password is never disabled'
-    Reset-BootTask 'Ready'
+    #region Nothing logs the owner on by itself
 
     $repoScripts = Get-ChildItem (Split-Path $root) -Recurse -Include *.ps1, *.psm1, *.xml, *.vbs, *.cmd -File |
         Where-Object { $_.FullName -notmatch '\\(node_modules|caches|\.git|bin|obj|run)\\' -and $_.FullName -ne $PSCommandPath }
     foreach ($file in $repoScripts) {
         $code = if ($file.Extension -in '.ps1', '.psm1') { Get-CodeText $file.FullName } else { Get-Content -Raw $file.FullName }
-        Assert-That ($code -notmatch 'S4U') "$($file.Name) never registers an S4U logon"
+        Assert-That ($code -notmatch 'AtStartup|BootTrigger') "$($file.Name) never starts a task at boot, before the owner signs in"
+        Assert-That ($code -notmatch 'S4U|LogonType\s+Password|Get-Credential|-Password\b') "$($file.Name) never logs the owner on by itself"
+        Assert-That ($code -notmatch 'Enable-ScheduledTask') "$($file.Name) never re-enables a task"
     }
 
-    $logonFailures = @{ 'a wrong password' = '8007052E'; 'an expired password' = '80070533'; 'a missing batch logon right' = '80070569' }
-    foreach ($cause in $logonFailures.Keys) {
-        $global:stub.TaskLastResult = [Convert]::ToUInt32($logonFailures[$cause], 16)
-        Assert-That (Test-StackBootLogonFailed) "a boot task that failed to log on with $cause is flagged"
+    . (Join-Path $root 'stack-task.ps1')
+    function Reset-BootTask([bool]$present) {
+        $global:stub.TaskMissing = -not $present
+        $global:stub.TaskState = 'Disabled'
+        $global:stub.Unregistered = @()
+        $global:stub.UnregisterFails = $false
     }
-    foreach ($result in '0', '41301', '1', '8007052F') {
-        $global:stub.TaskLastResult = [Convert]::ToUInt32($result, 16)
-        Assert-That (-not (Test-StackBootLogonFailed)) "a boot task that last ended with $result is not flagged as a logon failure"
-    }
-    $global:stub.TaskMissing = $true
-    Assert-That (-not (Test-StackBootLogonFailed)) 'a missing boot task is not flagged as a logon failure'
-    Reset-BootTask 'Ready'
 
-    $install = Get-ScriptAst (Join-Path $root 'install-boot-task.ps1')
-    $registers = @($install.FindAll({
-        param($node)
-        $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Register-ScheduledTask'
-    }, $true))
-    Assert-That ($registers.Count -eq 1) 'install-boot-task.ps1 registers one task'
-    $bound = [System.Management.Automation.Language.StaticParameterBinder]::BindCommand($registers[0]).BoundParameters
-    Assert-That (-not $bound.ContainsKey('Principal')) 'the boot task is registered with no passwordless principal'
-    Assert-That ($bound.ContainsKey('User') -and $bound.ContainsKey('Password')) 'the boot task logs the owner on with their password'
+    Reset-BootTask $true
+    Assert-That ((Remove-StackBootTask) -eq 'removed') 'a leftover boot task is reported removed'
+    Assert-That (($global:stub.Unregistered -join ',') -eq 'DraftLeagueBoot') 'a leftover boot task is unregistered'
+    Assert-That ((Remove-StackBootTask) -eq 'none') 'a removed boot task is not removed twice'
+
+    Reset-BootTask $false
+    Assert-That ((Remove-StackBootTask) -eq 'none') 'no boot task is reported as none'
+    Assert-That ($global:stub.Unregistered.Count -eq 0) 'no boot task unregisters nothing'
+
+    Reset-BootTask $true
+    $global:stub.UnregisterFails = $true
+    Assert-Throws { Remove-StackBootTask } '*denied*' 'a boot task that will not unregister is an error'
+    Reset-BootTask $false
+
+    $global:stub.Processes = @([pscustomobject]@{ Name = 'powershell'; Id = $fakeProcessId; SessionId = 0 })
+    $realPidFile = $StackWatchdogPidFile
+    $StackWatchdogPidFile = Join-Path ([IO.Path]::GetTempPath()) "test-watchdog-pid-$PID"
+    Set-Content $StackWatchdogPidFile "$fakeProcessId"
+    Assert-That ((Get-StackTaskName) -eq 'DraftLeagueSession') 'a session 0 stack is reached through the session task'
+    Remove-Item $StackWatchdogPidFile -Force
+    $StackWatchdogPidFile = $realPidFile
+    $global:stub.Processes = @()
+    $global:stub.TaskMissing = $false
+    $global:stub.TaskState = 'Ready'
+
+    #endregion
 
     $loop = (Get-ScriptAst (Join-Path $root 'keep-server-up.ps1')).FindAll({
         param($node)
@@ -247,14 +194,14 @@ try {
     }, $true)[0]
     $repairs = @($loop.FindAll({
         param($node)
-        $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Repair-StackBootTask'
+        $node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -eq 'Remove-StackBootTask'
     }, $true))
-    Assert-That ($repairs.Count -gt 0) 'the watchdog loop checks the boot task'
+    Assert-That ($repairs.Count -gt 0) 'the watchdog loop removes a leftover boot task'
     $loopTry = $loop.Body.Statements[0]
     foreach ($repair in $repairs) {
         $guard = $repair.Parent
         while ($guard -and $guard -isnot [System.Management.Automation.Language.TryStatementAst]) { $guard = $guard.Parent }
-        Assert-That ($guard -and $guard -ne $loopTry -and $guard.CatchClauses.Count -gt 0) 'the boot task check has a catch of its own, so it never costs the loop its pass'
+        Assert-That ($guard -and $guard -ne $loopTry -and $guard.CatchClauses.Count -gt 0) 'the boot task removal has a catch of its own, so it never costs the loop its pass'
     }
 
     #endregion
@@ -429,18 +376,18 @@ try {
     $stub.Nodes = @()
     $stub.PortAnswers = { $stub.Handoffs.Count -gt 0 }
     & $restart -Port 8791 6>$null
-    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a hung server out of reach goes to the boot task'
+    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a hung server out of reach goes to the session task'
 
     Reset-Restart
     $stub.Nodes = @()
     & $restart -Port 8791 6>$null
-    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a session 0 stack is handed to the boot task once'
+    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a stack in another session is handed to the session task once'
     Assert-That ($stub.Killed.Count -eq 0) 'the handoff stops nothing itself'
 
     Reset-Restart
     $stub.ExitCode = 1
     & $restart -Port 8791 6>$null
-    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a denied stop is handed to the boot task once'
+    Assert-That (($stub.Handoffs -join ',') -eq '8791') 'a denied stop is handed to the session task once'
 
     Reset-Restart
     $stub.Nodes = @()
@@ -451,7 +398,7 @@ try {
     Reset-Restart
     $stub.Nodes = @()
     $stub.StartTask = { throw 'task is gone' }
-    Assert-Throws { & $restart -Port 8791 } '*DraftLeagueBoot*' 'a task that will not start is an error'
+    Assert-Throws { & $restart -Port 8791 } '*DraftLeagueSession*' 'a task that will not start is an error'
     Assert-That (-not (Test-Path $flag)) 'that failure leaves no flag behind'
 
     Reset-Restart
@@ -572,9 +519,9 @@ try {
         Reset-Deploy
         Remove-Item (Join-Path $liveDir 'tunnel.json')
         Assert-That ((Get-StaleReason 'tunnel') -like '*no stamp*') 'a process with no stamp is stale'
-        Assert-That ((Invoke-Deploy) -eq 1) 'a boot task that replaces nothing fails the deploy'
-        Assert-That ($stub.Tasks -eq 1) 'a stale tunnel goes to the boot task'
-        Assert-That $stub.TunnelRequested 'a stale tunnel is requested of the boot task'
+        Assert-That ((Invoke-Deploy) -eq 1) 'a stack task that replaces nothing fails the deploy'
+        Assert-That ($stub.Tasks -eq 1) 'a stale tunnel goes to the stack task'
+        Assert-That $stub.TunnelRequested 'a stale tunnel is requested of the stack task'
         Assert-That (-not (Test-Path $tunnelRequest)) 'a failed deploy leaves no request behind'
 
         Reset-Deploy
@@ -589,13 +536,13 @@ try {
         Assert-That ((Get-StaleReason 'tunnel') -like '*changed*') 'an edited tunnel config makes the tunnel stale'
         $stub.Battles = 1
         Assert-That ((Invoke-Deploy) -eq 1) 'a live battle refuses a tunnel restart'
-        Assert-That ($stub.Tasks -eq 0) 'a live battle never reaches the boot task'
+        Assert-That ($stub.Tasks -eq 0) 'a live battle never reaches the stack task'
 
         Reset-Deploy
         Remove-Item (Join-Path $liveDir 'watchdog.json')
         $null = Invoke-Deploy
         Assert-That (($stub.Tasks -eq 1) -and -not $stub.TunnelRequested) 'a stale watchdog alone leaves the tunnel running'
-        Assert-That (($stub.TaskNames -join ',') -eq 'DraftLeagueBoot') 'a session 0 watchdog is replaced through the boot task'
+        Assert-That (($stub.TaskNames -join ',') -eq 'DraftLeagueSession') 'a session 0 watchdog is replaced through the session task'
 
         Reset-Deploy
         $stub.Processes[0].SessionId = 1
